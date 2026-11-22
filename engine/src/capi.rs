@@ -1,0 +1,825 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The C interface in include/inkleaf_engine.h. The header is where each
+//! function is explained; this file only turns C's pointers and strings into
+//! Rust's types and back.
+//!
+//! Every function catches panics, so a bug in the engine becomes an error
+//! the app can show instead of bringing the app down with it.
+
+#![allow(clippy::missing_safety_doc)]
+
+use crate::document::{Document, Version};
+use crate::editor::{DrawOptions, Editor};
+use crate::export;
+use crate::model::{Annot, Decor, FormValue, OutlineItem, Rect};
+use crate::pdf;
+use crate::pdfium::{Bitmap, OpenError, PageText, PdfDocument, Pdfium, PixelOrder, RenderRequest};
+use std::cell::RefCell;
+use std::ffi::{c_char, c_int, CStr, CString};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+pub const IK_OK: c_int = 0;
+pub const IK_ERR_FAILED: c_int = -1;
+pub const IK_ERR_PASSWORD: c_int = -2;
+pub const IK_ERR_DAMAGED: c_int = -3;
+pub const IK_ERR_SECURITY: c_int = -4;
+pub const IK_ERR_NO_PDFIUM: c_int = -5;
+pub const IK_ERR_CANCELLED: c_int = -6;
+pub const IK_ERR_ARGUMENT: c_int = -7;
+
+const DRAW_NO_ANNOTATIONS: c_int = 1 << 0;
+const DRAW_LCD_TEXT: c_int = 1 << 1;
+const DRAW_GRAYSCALE: c_int = 1 << 2;
+const DRAW_PRINTING: c_int = 1 << 3;
+
+// --- errors ---------------------------------------------------------------------------
+
+thread_local! {
+    static LAST_ERROR: RefCell<CString> = RefCell::new(CString::default());
+}
+
+/// Remembers why a call failed and hands back its code.
+fn fail(code: c_int, why: impl Into<String>) -> c_int {
+    let why = why.into().replace('\0', " ");
+    LAST_ERROR.with(|e| *e.borrow_mut() = CString::new(why).unwrap_or_default());
+    code
+}
+
+fn open_error(e: OpenError) -> c_int {
+    let code = match e {
+        OpenError::Password => IK_ERR_PASSWORD,
+        OpenError::Damaged => IK_ERR_DAMAGED,
+        OpenError::Security => IK_ERR_SECURITY,
+        OpenError::Other(_) => IK_ERR_FAILED,
+    };
+    fail(code, e.to_string())
+}
+
+/// Runs `f`, turning a panic into `fallback` and an error message.
+fn guard<T>(fallback: T, f: impl FnOnce() -> T) -> T {
+    catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| {
+        fail(IK_ERR_FAILED, "Something went wrong inside InkLeaf's PDF engine.");
+        fallback
+    })
+}
+
+/// For calls that return a status: `Ok` is IK_OK, `Err` a code already recorded.
+fn status(f: impl FnOnce() -> Result<c_int, c_int>) -> c_int {
+    guard(IK_ERR_FAILED, || f().unwrap_or_else(|code| code))
+}
+
+/// For calls that hand back a pointer: null on failure.
+fn pointer<T>(f: impl FnOnce() -> Result<*mut T, c_int>) -> *mut T {
+    guard(std::ptr::null_mut(), || f().unwrap_or(std::ptr::null_mut()))
+}
+
+#[no_mangle]
+pub extern "C" fn ik_last_error() -> *const c_char {
+    LAST_ERROR.with(|e| e.borrow().as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn ik_version() -> *const c_char {
+    concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast()
+}
+
+// --- reading what the app passes in -------------------------------------------------------
+
+unsafe fn bytes_in<'a>(data: *const u8, len: usize) -> Result<&'a [u8], c_int> {
+    match (data.is_null(), len) {
+        (_, 0) => Ok(&[]),
+        (true, _) => Err(fail(IK_ERR_ARGUMENT, "No data was given.")),
+        // SAFETY: the caller promises `len` readable bytes at `data`
+        (false, _) => Ok(std::slice::from_raw_parts(data, len)),
+    }
+}
+
+unsafe fn text_in<'a>(text: *const c_char, what: &str) -> Result<&'a str, c_int> {
+    if text.is_null() {
+        return Err(fail(IK_ERR_ARGUMENT, format!("No {what} was given.")));
+    }
+    // SAFETY: the caller promises a zero-terminated string
+    CStr::from_ptr(text).to_str().map_err(|_| fail(IK_ERR_ARGUMENT, format!("The {what} isn't valid UTF-8.")))
+}
+
+unsafe fn optional_text_in<'a>(text: *const c_char, what: &str) -> Result<Option<&'a str>, c_int> {
+    if text.is_null() { Ok(None) } else { text_in(text, what).map(Some) }
+}
+
+unsafe fn json_in<T: serde::de::DeserializeOwned>(text: *const c_char, what: &str) -> Result<T, c_int> {
+    let text = text_in(text, what)?;
+    serde_json::from_str(text).map_err(|e| fail(IK_ERR_ARGUMENT, format!("The {what} doesn't fit: {e}")))
+}
+
+unsafe fn ids_in(text: *const c_char) -> Result<Vec<String>, c_int> {
+    json_in::<Vec<String>>(text, "page list")
+}
+
+unsafe fn out<'a, T>(ptr: *mut T) -> Result<&'a mut T, c_int> {
+    // SAFETY: the caller gives somewhere valid to write, or null
+    ptr.as_mut().ok_or_else(|| fail(IK_ERR_ARGUMENT, "Nowhere was given to put the result."))
+}
+
+unsafe fn editor<'a>(editor: *const IkEditor) -> Result<&'a IkEditor, c_int> {
+    // SAFETY: the caller passes an editor from ik_editor_open, or null
+    editor.as_ref().ok_or_else(|| fail(IK_ERR_ARGUMENT, "No document was given."))
+}
+
+unsafe fn editor_mut<'a>(editor: *mut IkEditor) -> Result<&'a mut IkEditor, c_int> {
+    // SAFETY: as above, and the caller doesn't share it between threads mid-call
+    editor.as_mut().ok_or_else(|| fail(IK_ERR_ARGUMENT, "No document was given."))
+}
+
+fn failed(why: String) -> c_int {
+    fail(IK_ERR_FAILED, why)
+}
+
+/// 1 if something changed, 0 if not.
+fn changed(yes: bool) -> Result<c_int, c_int> {
+    Ok(yes as c_int)
+}
+
+// --- handing things back -----------------------------------------------------------------
+
+#[repr(C)]
+pub struct IkBytes {
+    pub data: *mut u8,
+    pub len: usize,
+}
+
+fn bytes_out(bytes: Vec<u8>) -> IkBytes {
+    let boxed = bytes.into_boxed_slice();
+    let len = boxed.len();
+    IkBytes { data: Box::into_raw(boxed).cast(), len }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_bytes_free(bytes: IkBytes) {
+    if !bytes.data.is_null() {
+        // SAFETY: made by bytes_out with this exact length
+        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(bytes.data, bytes.len)));
+    }
+}
+
+fn string_out(text: String) -> *mut c_char {
+    CString::new(text.replace('\0', " ")).unwrap_or_default().into_raw()
+}
+
+fn json_out<T: serde::Serialize>(value: &T) -> Result<*mut c_char, c_int> {
+    serde_json::to_string(value).map(string_out).map_err(|e| failed(format!("Couldn't write JSON: {e}")))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_string_free(text: *mut c_char) {
+    if !text.is_null() {
+        // SAFETY: made by string_out
+        drop(CString::from_raw(text));
+    }
+}
+
+#[repr(C)]
+pub struct IkBitmap {
+    pub pixels: *mut u8,
+    pub width: u32,
+    pub height: u32,
+}
+
+fn bitmap_out(bitmap: Bitmap) -> IkBitmap {
+    let IkBytes { data, .. } = bytes_out(bitmap.pixels);
+    IkBitmap { pixels: data, width: bitmap.width, height: bitmap.height }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_bitmap_free(bitmap: IkBitmap) {
+    let len = bitmap.width as usize * bitmap.height as usize * 4;
+    ik_bytes_free(IkBytes { data: bitmap.pixels, len });
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct IkChar {
+    pub ch: u32,
+    pub left: f32,
+    pub bottom: f32,
+    pub right: f32,
+    pub top: f32,
+    pub font_size: f32,
+    pub angle: f32,
+    pub font: u32,
+    pub generated: u8,
+}
+
+pub struct IkText {
+    chars: Vec<IkChar>,
+    fonts: Vec<CString>,
+}
+
+fn text_out(text: PageText) -> *mut IkText {
+    let chars = text
+        .chars
+        .iter()
+        .map(|c| IkChar {
+            ch: c.ch as u32,
+            left: c.bounds[0] as f32,
+            bottom: c.bounds[1] as f32,
+            right: c.bounds[2] as f32,
+            top: c.bounds[3] as f32,
+            font_size: c.font_size as f32,
+            angle: c.angle as f32,
+            font: c.font as u32,
+            generated: c.generated as u8,
+        })
+        .collect();
+    let fonts = text.fonts.into_iter().map(|f| CString::new(f.replace('\0', " ")).unwrap_or_default()).collect();
+    Box::into_raw(Box::new(IkText { chars, fonts }))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_text_count(text: *const IkText) -> usize {
+    text.as_ref().map_or(0, |t| t.chars.len())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_text_chars(text: *const IkText) -> *const IkChar {
+    text.as_ref().map_or(std::ptr::null(), |t| t.chars.as_ptr())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_text_font(text: *const IkText, index: usize) -> *const c_char {
+    text.as_ref().and_then(|t| t.fonts.get(index)).map_or(std::ptr::null(), |f| f.as_ptr())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_text_free(text: *mut IkText) {
+    if !text.is_null() {
+        // SAFETY: made by text_out
+        drop(Box::from_raw(text));
+    }
+}
+
+// --- starting up and cancelling ----------------------------------------------------------------
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_start(library: *const c_char) -> c_int {
+    status(|| {
+        let path = optional_text_in(library, "PDFium path")?;
+        Pdfium::start(path.map(Path::new)).map(|_| IK_OK).map_err(|why| fail(IK_ERR_NO_PDFIUM, why))
+    })
+}
+
+fn pdfium() -> Result<Pdfium, c_int> {
+    Pdfium::running().ok_or_else(|| fail(IK_ERR_NO_PDFIUM, "PDFium hasn't been started."))
+}
+
+pub struct IkCancel(Arc<AtomicBool>);
+
+#[no_mangle]
+pub extern "C" fn ik_cancel_new() -> *mut IkCancel {
+    Box::into_raw(Box::new(IkCancel(Arc::new(AtomicBool::new(false)))))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_cancel_set(cancel: *mut IkCancel) {
+    if let Some(c) = cancel.as_ref() {
+        c.0.store(true, Ordering::Relaxed);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_cancel_free(cancel: *mut IkCancel) {
+    if !cancel.is_null() {
+        // SAFETY: made by ik_cancel_new. A request still holding the flag keeps its own Arc.
+        drop(Box::from_raw(cancel));
+    }
+}
+
+unsafe fn cancel_in(cancel: *const IkCancel) -> Option<Arc<AtomicBool>> {
+    cancel.as_ref().map(|c| c.0.clone())
+}
+
+fn order_in(order: c_int) -> PixelOrder {
+    if order == 1 { PixelOrder::Rgba } else { PixelOrder::Bgra }
+}
+
+fn tile_in(x: c_int, y: c_int, w: c_int, h: c_int) -> Option<(i32, i32, i32, i32)> {
+    (w > 0 && h > 0).then_some((x, y, w, h))
+}
+
+fn drawn(result: Result<Option<Bitmap>, String>, into: &mut IkBitmap) -> Result<c_int, c_int> {
+    match result.map_err(failed)? {
+        Some(bitmap) => {
+            *into = bitmap_out(bitmap);
+            Ok(IK_OK)
+        }
+        None => Err(fail(IK_ERR_CANCELLED, "Cancelled.")),
+    }
+}
+
+// --- a PDF on its own ---------------------------------------------------------------------------
+
+pub struct IkPdf(PdfDocument);
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_pdf_open(data: *const u8, len: usize, password: *const c_char, error: *mut c_int) -> *mut IkPdf {
+    let mut code = IK_OK;
+    let pdf = pointer(|| {
+        let result = (|| {
+            let bytes = bytes_in(data, len)?;
+            let password = optional_text_in(password, "password")?;
+            let doc = pdfium()?.open(bytes.into(), password).map_err(open_error)?;
+            Ok(Box::into_raw(Box::new(IkPdf(doc))))
+        })();
+        if let Err(c) = result {
+            code = c;
+        }
+        result
+    });
+    if let Some(e) = error.as_mut() {
+        *e = if pdf.is_null() && code == IK_OK { IK_ERR_FAILED } else { code };
+    }
+    pdf
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_pdf_close(pdf: *mut IkPdf) {
+    if !pdf.is_null() {
+        guard((), || drop(Box::from_raw(pdf)));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_pdf_page_count(pdf: *const IkPdf) -> c_int {
+    guard(0, || pdf.as_ref().map_or(0, |p| p.0.page_count() as c_int))
+}
+
+unsafe fn pdf_in<'a>(pdf: *const IkPdf) -> Result<&'a PdfDocument, c_int> {
+    pdf.as_ref().map(|p| &p.0).ok_or_else(|| fail(IK_ERR_ARGUMENT, "No PDF was given."))
+}
+
+fn page_in(page: c_int) -> Result<usize, c_int> {
+    usize::try_from(page).map_err(|_| fail(IK_ERR_ARGUMENT, "No such page."))
+}
+
+#[repr(C)]
+pub struct IkPageGeometry {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub rotate: i32,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_pdf_page_geometry(pdf: *const IkPdf, page: c_int, into: *mut IkPageGeometry) -> c_int {
+    status(|| {
+        let g = pdf_in(pdf)?.geometry(page_in(page)?).map_err(failed)?;
+        *out(into)? = IkPageGeometry { x: g.view.x, y: g.view.y, width: g.view.w, height: g.view.h, rotate: g.rotate };
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_pdf_draw(
+    pdf: *const IkPdf,
+    page: c_int,
+    rotation: c_int,
+    scale: f64,
+    tile_x: c_int,
+    tile_y: c_int,
+    tile_width: c_int,
+    tile_height: c_int,
+    order: c_int,
+    flags: c_int,
+    cancel: *const IkCancel,
+    into: *mut IkBitmap,
+) -> c_int {
+    status(|| {
+        let into = out(into)?;
+        let request = RenderRequest {
+            rotation: (rotation >= 0).then_some(rotation),
+            tile: tile_in(tile_x, tile_y, tile_width, tile_height),
+            order: order_in(order),
+            annotations: flags & DRAW_NO_ANNOTATIONS == 0,
+            lcd_text: flags & DRAW_LCD_TEXT != 0,
+            grayscale: flags & DRAW_GRAYSCALE != 0,
+            for_printing: flags & DRAW_PRINTING != 0,
+            cancel: cancel_in(cancel),
+            ..RenderRequest::page(page_in(page)?, scale)
+        };
+        drawn(pdf_in(pdf)?.render(request), into)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_pdf_text(pdf: *const IkPdf, page: c_int, into: *mut *mut IkText) -> c_int {
+    status(|| {
+        let into = out(into)?;
+        *into = text_out(pdf_in(pdf)?.text(page_in(page)?).map_err(failed)?);
+        Ok(IK_OK)
+    })
+}
+
+// --- whole-file tools ------------------------------------------------------------------------------
+
+#[repr(C)]
+pub struct IkInspection {
+    pub encrypted: u8,
+    pub opens_without_password: u8,
+    pub page_count: u32,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_file_inspect(data: *const u8, len: usize, into: *mut IkInspection) -> c_int {
+    status(|| {
+        let into = out(into)?;
+        let i = pdf::inspect(bytes_in(data, len)?).map_err(|why| fail(IK_ERR_DAMAGED, why))?;
+        *into = IkInspection {
+            encrypted: i.encrypted as u8,
+            opens_without_password: i.opens_without_password as u8,
+            page_count: i.page_count as u32,
+        };
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_file_decrypt(data: *const u8, len: usize, password: *const c_char, into: *mut IkBytes) -> c_int {
+    status(|| {
+        let into = out(into)?;
+        let password = optional_text_in(password, "password")?.unwrap_or("");
+        *into = bytes_out(pdf::decrypt(bytes_in(data, len)?, password).map_err(|why| fail(IK_ERR_PASSWORD, why))?);
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_file_repair(data: *const u8, len: usize, into: *mut IkBytes) -> c_int {
+    status(|| {
+        let into = out(into)?;
+        let (bytes, _pages) = pdf::repair(bytes_in(data, len)?).map_err(|why| fail(IK_ERR_DAMAGED, why))?;
+        *into = bytes_out(bytes);
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_file_compress(data: *const u8, len: usize, level: c_int, into: *mut IkBytes, report: *mut *mut c_char) -> c_int {
+    status(|| {
+        let into = out(into)?;
+        let level = match level {
+            0 => pdf::compress::Level::Light,
+            2 => pdf::compress::Level::Strong,
+            _ => pdf::compress::Level::Balanced,
+        };
+        let (bytes, what) = pdf::compress_pdf(bytes_in(data, len)?, level).map_err(failed)?;
+        if let Some(r) = report.as_mut() {
+            *r = json_out(&what)?;
+        }
+        *into = bytes_out(bytes);
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_file_protect(data: *const u8, len: usize, request: *const c_char, into: *mut IkBytes) -> c_int {
+    status(|| {
+        let into = out(into)?;
+        let request: pdf::ProtectRequest = json_in(request, "protection settings")?;
+        *into = bytes_out(pdf::protect(bytes_in(data, len)?, &request).map_err(failed)?);
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_file_redact(data: *const u8, len: usize, jobs: *const c_char, into: *mut IkBytes, report: *mut *mut c_char) -> c_int {
+    status(|| {
+        let into = out(into)?;
+        let jobs: Vec<pdf::RedactJob> = json_in(jobs, "redaction boxes")?;
+        let (bytes, what) = pdf::redact(bytes_in(data, len)?, &jobs).map_err(failed)?;
+        if let Some(r) = report.as_mut() {
+            *r = json_out(&what)?;
+        }
+        *into = bytes_out(bytes);
+        Ok(IK_OK)
+    })
+}
+
+// --- editing ---------------------------------------------------------------------------------------
+
+pub struct IkEditor(Editor);
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_open(data: *const u8, len: usize, name: *const c_char, path: *const c_char, error: *mut c_int) -> *mut IkEditor {
+    let mut code = IK_OK;
+    let editor = pointer(|| {
+        let result = (|| {
+            let bytes = bytes_in(data, len)?.to_vec();
+            let name = text_in(name, "file name")?;
+            let path = optional_text_in(path, "path")?;
+            let pdfium = pdfium()?;
+            let doc = Document::open(bytes, name, path).map_err(|why| fail(IK_ERR_DAMAGED, why))?;
+            Ok(Box::into_raw(Box::new(IkEditor(Editor::new(doc, pdfium)))))
+        })();
+        if let Err(c) = result {
+            code = c;
+        }
+        result
+    });
+    if let Some(e) = error.as_mut() {
+        *e = if editor.is_null() && code == IK_OK { IK_ERR_FAILED } else { code };
+    }
+    editor
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_free(editor: *mut IkEditor) {
+    if !editor.is_null() {
+        guard((), || drop(Box::from_raw(editor)));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_pages(e: *const IkEditor) -> *mut c_char {
+    pointer(|| json_out(&editor(e)?.0.doc.pages()))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_marks(e: *const IkEditor, page_id: *const c_char) -> *mut c_char {
+    pointer(|| json_out(&editor(e)?.0.doc.annots(text_in(page_id, "page id")?)))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_forms(e: *const IkEditor) -> *mut c_char {
+    pointer(|| json_out(editor(e)?.0.doc.forms()))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_decor(e: *const IkEditor) -> *mut c_char {
+    pointer(|| json_out(editor(e)?.0.doc.decor()))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_outline(e: *const IkEditor) -> *mut c_char {
+    pointer(|| json_out(&editor(e)?.0.doc.outline()))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_sources(e: *const IkEditor) -> *mut c_char {
+    pointer(|| {
+        let sources: Vec<serde_json::Value> = editor(e)?
+            .0
+            .doc
+            .sources()
+            .map(|s| serde_json::json!({ "id": s.id, "name": s.name, "pages": s.pages }))
+            .collect();
+        json_out(&sources)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_page_pixels(e: *const IkEditor, page_id: *const c_char, scale: f64, width: *mut u32, height: *mut u32) -> c_int {
+    status(|| {
+        let (w, h) = editor(e)?.0.page_pixels(text_in(page_id, "page id")?, scale).ok_or_else(|| fail(IK_ERR_ARGUMENT, "No such page."))?;
+        *out(width)? = w;
+        *out(height)? = h;
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_draw(
+    e: *mut IkEditor,
+    page_id: *const c_char,
+    scale: f64,
+    tile_x: c_int,
+    tile_y: c_int,
+    tile_width: c_int,
+    tile_height: c_int,
+    order: c_int,
+    flags: c_int,
+    cancel: *const IkCancel,
+    into: *mut IkBitmap,
+) -> c_int {
+    status(|| {
+        let into = out(into)?;
+        let options = DrawOptions {
+            scale,
+            tile: tile_in(tile_x, tile_y, tile_width, tile_height),
+            order: order_in(order),
+            hide_saved_annotations: flags & DRAW_NO_ANNOTATIONS != 0,
+            lcd_text: flags & DRAW_LCD_TEXT != 0,
+            grayscale: flags & DRAW_GRAYSCALE != 0,
+            for_printing: flags & DRAW_PRINTING != 0,
+            cancel: cancel_in(cancel),
+        };
+        drawn(editor_mut(e)?.0.draw(text_in(page_id, "page id")?, &options), into)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_text(e: *mut IkEditor, page_id: *const c_char, into: *mut *mut IkText) -> c_int {
+    status(|| {
+        let into = out(into)?;
+        *into = text_out(editor_mut(e)?.0.text(text_in(page_id, "page id")?).map_err(failed)?);
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_add_mark(e: *mut IkEditor, page_id: *const c_char, annot: *const c_char) -> c_int {
+    status(|| {
+        let doc = &mut editor_mut(e)?.0.doc;
+        let page = text_in(page_id, "page id")?;
+        if doc.page(page).is_none() {
+            return Err(fail(IK_ERR_ARGUMENT, "No such page."));
+        }
+        doc.add_annot(page, json_in::<Annot>(annot, "mark")?);
+        changed(true)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_update_mark(e: *mut IkEditor, page_id: *const c_char, annot: *const c_char) -> c_int {
+    status(|| changed(editor_mut(e)?.0.doc.update_annot(text_in(page_id, "page id")?, json_in::<Annot>(annot, "mark")?)))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_remove_mark(e: *mut IkEditor, page_id: *const c_char, annot_id: *const c_char) -> c_int {
+    status(|| changed(editor_mut(e)?.0.doc.remove_annot(text_in(page_id, "page id")?, text_in(annot_id, "mark id")?)))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_bring_to_front(e: *mut IkEditor, page_id: *const c_char, annot_id: *const c_char) -> c_int {
+    status(|| changed(editor_mut(e)?.0.doc.bring_to_front(text_in(page_id, "page id")?, text_in(annot_id, "mark id")?)))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_set_form(e: *mut IkEditor, name: *const c_char, value: *const c_char) -> c_int {
+    status(|| changed(editor_mut(e)?.0.doc.set_form(text_in(name, "field name")?, json_in::<FormValue>(value, "field value")?)))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_set_decor(e: *mut IkEditor, decor: *const c_char) -> c_int {
+    status(|| changed(editor_mut(e)?.0.doc.set_decor(json_in::<Decor>(decor, "decor")?)))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_set_outline(e: *mut IkEditor, outline: *const c_char) -> c_int {
+    status(|| changed(editor_mut(e)?.0.doc.set_outline(json_in::<Option<Vec<OutlineItem>>>(outline, "bookmarks")?)))
+}
+
+fn as_strs(ids: &[String]) -> Vec<&str> {
+    ids.iter().map(String::as_str).collect()
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_set_crop(e: *mut IkEditor, page_ids: *const c_char, crop: *const c_char) -> c_int {
+    status(|| {
+        let ids = ids_in(page_ids)?;
+        let crop = json_in::<Option<Rect>>(crop, "crop box")?;
+        changed(editor_mut(e)?.0.doc.set_crop(&as_strs(&ids), crop))
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_rotate_pages(e: *mut IkEditor, page_ids: *const c_char, degrees: c_int) -> c_int {
+    status(|| {
+        if degrees % 90 != 0 {
+            return Err(fail(IK_ERR_ARGUMENT, "Pages turn in quarter turns."));
+        }
+        let ids = ids_in(page_ids)?;
+        changed(editor_mut(e)?.0.doc.rotate_pages(&as_strs(&ids), degrees))
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_delete_pages(e: *mut IkEditor, page_ids: *const c_char) -> c_int {
+    status(|| {
+        let ids = ids_in(page_ids)?;
+        changed(editor_mut(e)?.0.doc.delete_pages(&as_strs(&ids)).map_err(failed)?)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_move_pages(e: *mut IkEditor, page_ids: *const c_char, to: c_int) -> c_int {
+    status(|| {
+        let ids = ids_in(page_ids)?;
+        changed(editor_mut(e)?.0.doc.move_pages(&as_strs(&ids), to.max(0) as usize))
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_add_source(e: *mut IkEditor, data: *const u8, len: usize, name: *const c_char) -> *mut c_char {
+    pointer(|| {
+        let bytes = bytes_in(data, len)?.to_vec();
+        let name = text_in(name, "file name")?;
+        let id = editor_mut(e)?.0.doc.add_source(bytes, name).map_err(|why| fail(IK_ERR_DAMAGED, why))?;
+        Ok(string_out(id))
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_insert_pages(e: *mut IkEditor, at: c_int, pages: *const c_char) -> *mut c_char {
+    pointer(|| {
+        let pages: Vec<(String, usize)> = json_in(pages, "page list")?;
+        let created = editor_mut(e)?.0.doc.insert_pages(at.max(0) as usize, &pages, None);
+        if created.is_empty() && !pages.is_empty() {
+            return Err(fail(IK_ERR_ARGUMENT, "None of those pages exist."));
+        }
+        json_out(&created)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_add_picture(e: *mut IkEditor, data: *const u8, len: usize) -> *mut c_char {
+    pointer(|| {
+        let bytes = bytes_in(data, len)?.to_vec();
+        let id = editor_mut(e)?.0.doc.add_asset(bytes).map_err(|why| fail(IK_ERR_ARGUMENT, why))?;
+        Ok(string_out(id))
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_commit(e: *mut IkEditor) -> c_int {
+    status(|| changed(editor_mut(e)?.0.doc.commit()))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_revert(e: *mut IkEditor) {
+    guard((), || {
+        if let Ok(e) = editor_mut(e) {
+            e.0.doc.revert();
+        }
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_undo(e: *mut IkEditor) -> c_int {
+    status(|| changed(editor_mut(e)?.0.doc.undo()))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_redo(e: *mut IkEditor) -> c_int {
+    status(|| changed(editor_mut(e)?.0.doc.redo()))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_can_undo(e: *const IkEditor) -> c_int {
+    guard(0, || editor(e).map_or(0, |e| e.0.doc.can_undo() as c_int))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_can_redo(e: *const IkEditor) -> c_int {
+    guard(0, || editor(e).map_or(0, |e| e.0.doc.can_redo() as c_int))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_is_dirty(e: *const IkEditor) -> c_int {
+    guard(0, || editor(e).map_or(0, |e| e.0.doc.is_dirty() as c_int))
+}
+
+// --- saving ----------------------------------------------------------------------------------------
+
+pub struct IkSavePoint(Version);
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_save_point(e: *const IkEditor) -> *mut IkSavePoint {
+    pointer(|| Ok(Box::into_raw(Box::new(IkSavePoint(editor(e)?.0.doc.version())))))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_save_point_free(point: *mut IkSavePoint) {
+    if !point.is_null() {
+        // SAFETY: made by ik_editor_save_point
+        drop(Box::from_raw(point));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_save(e: *const IkEditor, page_ids: *const c_char, into: *mut IkBytes, warnings: *mut *mut c_char) -> c_int {
+    status(|| {
+        let into = out(into)?;
+        let doc = &editor(e)?.0.doc;
+        let ids = if page_ids.is_null() { None } else { Some(ids_in(page_ids)?) };
+        let saved = export::export(doc, ids.as_deref()).map_err(failed)?;
+        if let Some(w) = warnings.as_mut() {
+            *w = json_out(&saved.warnings)?;
+        }
+        *into = bytes_out(saved.bytes);
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_mark_saved(e: *mut IkEditor, name: *const c_char, path: *const c_char, point: *const IkSavePoint) -> c_int {
+    status(|| {
+        let name = text_in(name, "file name")?;
+        let path = optional_text_in(path, "path")?;
+        let point = point.as_ref().ok_or_else(|| fail(IK_ERR_ARGUMENT, "No save point was given."))?;
+        editor_mut(e)?.0.doc.mark_saved(name, path, point.0.clone());
+        Ok(IK_OK)
+    })
+}

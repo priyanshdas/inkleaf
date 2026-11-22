@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Uses the engine the way the desktop app will: only through
+// inkleaf_engine.h, from C++. Run by engine/tests/c/run.sh.
+//
+//   smoke <pdfium library> <fixtures folder>
+
+#include "inkleaf_engine.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <thread>
+#include <vector>
+
+static int failures = 0;
+
+static void check(bool ok, const char *what) {
+    std::printf("%s %s\n", ok ? "ok  " : "FAIL", what);
+    if (!ok) {
+        std::printf("     last error: %s\n", ik_last_error());
+        failures++;
+    }
+}
+
+static std::vector<uint8_t> read(const std::string &path) {
+    std::ifstream in(path, std::ios::binary);
+    return std::vector<uint8_t>(std::istreambuf_iterator<char>(in), {});
+}
+
+/** Takes a JSON string from the engine, frees it, and hands back a copy. */
+static std::string take(char *json) {
+    std::string copy = json ? json : "";
+    ik_string_free(json);
+    return copy;
+}
+
+/** The first page id in a pages list, the cheap way (the app uses a JSON library). */
+static std::string first_page_id(const std::string &pages) {
+    auto start = pages.find("\"id\":\"") + 6;
+    return pages.substr(start, pages.find('"', start) - start);
+}
+
+int main(int argc, char **argv) {
+    if (argc < 3) {
+        std::fprintf(stderr, "usage: smoke <pdfium library> <fixtures folder>\n");
+        return 2;
+    }
+    std::string fixtures = argv[2];
+    std::printf("engine %s\n", ik_version());
+
+    // before PDFium is started, opening says so instead of crashing
+    auto sample = read(fixtures + "/sample.pdf");
+    int error = 0;
+    check(ik_pdf_open(sample.data(), sample.size(), nullptr, &error) == nullptr && error == IK_ERR_NO_PDFIUM,
+          "asks for PDFium to be started first");
+    check(ik_start(argv[1]) == IK_OK, "starts PDFium");
+    check(ik_start(argv[1]) == IK_OK, "starting twice is fine");
+
+    // --- whole-file tools ---
+    auto locked = read(fixtures + "/password.pdf");
+    IkInspection info{};
+    check(ik_file_inspect(locked.data(), locked.size(), &info) == IK_OK && info.encrypted && !info.opens_without_password,
+          "sees that password.pdf needs a password");
+    check(ik_pdf_open(locked.data(), locked.size(), nullptr, &error) == nullptr && error == IK_ERR_PASSWORD,
+          "won't open it without one");
+    IkBytes unlocked{};
+    check(ik_file_decrypt(locked.data(), locked.size(), "wrong", &unlocked) == IK_ERR_PASSWORD, "rejects a wrong password");
+    check(std::strlen(ik_last_error()) > 0, "and says why");
+    check(ik_file_decrypt(locked.data(), locked.size(), "open-sesame", &unlocked) == IK_OK && unlocked.len > 0,
+          "unlocks it with the right one");
+
+    // --- viewing ---
+    IkPdf *pdf = ik_pdf_open(unlocked.data, unlocked.len, nullptr, &error);
+    ik_bytes_free(unlocked);
+    check(pdf != nullptr && error == IK_OK, "opens the unlocked copy");
+    check(ik_pdf_page_count(pdf) == 3, "three pages");
+    IkPageGeometry g{};
+    check(ik_pdf_page_geometry(pdf, 0, &g) == IK_OK && g.width > 500 && g.height > 800, "A4-ish page");
+    IkBitmap bitmap{};
+    check(ik_pdf_draw(pdf, 0, -1, 1.0, 0, 0, 0, 0, IK_BGRA, 0, nullptr, &bitmap) == IK_OK, "draws page 1");
+    check(bitmap.width == static_cast<uint32_t>(g.width + 0.5) && bitmap.height == static_cast<uint32_t>(g.height + 0.5),
+          "at one pixel per point");
+    ik_bitmap_free(bitmap);
+    check(ik_pdf_draw(pdf, 99, -1, 1.0, 0, 0, 0, 0, IK_BGRA, 0, nullptr, &bitmap) == IK_ERR_FAILED, "page 100 doesn't exist");
+
+    IkCancel *cancel = ik_cancel_new();
+    ik_cancel_set(cancel);
+    check(ik_pdf_draw(pdf, 0, -1, 1.0, 0, 0, 0, 0, IK_BGRA, 0, cancel, &bitmap) == IK_ERR_CANCELLED, "a cancelled draw is skipped");
+    ik_cancel_free(cancel);
+
+    IkText *text = nullptr;
+    check(ik_pdf_text(pdf, 0, &text) == IK_OK && ik_text_count(text) > 20, "reads page 1's text");
+    std::string words;
+    for (size_t i = 0; i < ik_text_count(text); i++) words += static_cast<char>(ik_text_chars(text)[i].ch & 0x7f);
+    check(words.find("Invoice number") != std::string::npos, "and finds \"Invoice number\" in it");
+    check(ik_text_font(text, 0) != nullptr && ik_text_font(text, 1000) == nullptr, "names its fonts");
+    ik_text_free(text);
+    ik_pdf_close(pdf);
+
+    // --- editing ---
+    IkEditor *editor = ik_editor_open(sample.data(), sample.size(), "sample.pdf", nullptr, &error);
+    check(editor != nullptr, "opens sample.pdf for editing");
+    std::string page = first_page_id(take(ik_editor_pages(editor)));
+    uint32_t w = 0, h = 0;
+    ik_editor_page_pixels(editor, page.c_str(), 1.0, &w, &h);
+    std::string ids = "[\"" + page + "\"]";
+    check(ik_editor_rotate_pages(editor, ids.c_str(), 90) == 1, "turns page 1 a quarter");
+    check(ik_editor_draw(editor, page.c_str(), 1.0, 0, 0, 0, 0, IK_RGBA, 0, nullptr, &bitmap) == IK_OK &&
+              bitmap.width == h && bitmap.height == w,
+          "and draws it turned");
+    ik_bitmap_free(bitmap);
+
+    std::string mark = R"({"id":"w1","type":"whiteout","x":10,"y":10,"w":50,"h":20,"color":"#ffffff"})";
+    check(ik_editor_add_mark(editor, page.c_str(), mark.c_str()) == 1 && ik_editor_commit(editor) == 1, "adds a whiteout");
+    check(take(ik_editor_marks(editor, page.c_str())).find("\"whiteout\"") != std::string::npos, "and lists it");
+    check(ik_editor_add_mark(editor, page.c_str(), "{\"type\":\"nonsense\"}") == IK_ERR_ARGUMENT, "rejects a mark that doesn't fit");
+    check(ik_editor_is_dirty(editor) == 1 && ik_editor_undo(editor) == 1 && ik_editor_undo(editor) == 1, "undoes both steps");
+    check(ik_editor_is_dirty(editor) == 0 && ik_editor_can_redo(editor) == 1, "back to as opened");
+    check(ik_editor_delete_pages(editor, "[]") == 0, "deleting nothing changes nothing");
+
+    // --- saving ---
+    check(ik_editor_redo(editor) == 1 && ik_editor_redo(editor) == 1, "redoes the turn and the whiteout");
+    IkSavePoint *point = ik_editor_save_point(editor);
+    IkBytes saved{};
+    char *warnings = nullptr;
+    check(ik_editor_save(editor, nullptr, &saved, &warnings) == IK_OK && saved.len > 1000, "saves the document");
+    check(take(warnings) == "[]", "with nothing to warn about");
+    IkPdf *reopened = ik_pdf_open(saved.data, saved.len, nullptr, &error);
+    IkPageGeometry turned{};
+    check(reopened && ik_pdf_page_geometry(reopened, 0, &turned) == IK_OK && turned.rotate == 90, "the saved page 1 is turned");
+    ik_pdf_close(reopened);
+    ik_bytes_free(saved);
+    check(ik_editor_mark_saved(editor, "sample.pdf", "/tmp/sample.pdf", point) == IK_OK && ik_editor_is_dirty(editor) == 0,
+          "and is marked saved");
+    ik_save_point_free(point);
+    std::string text_mark = R"({"id":"t1","type":"text","text":"Hi","size":12,"font":"sans","bold":false,"italic":false,"color":"#000","x":50,"y":50,"angle":0})";
+    ik_editor_add_mark(editor, page.c_str(), text_mark.c_str());
+    check(ik_editor_save(editor, nullptr, &saved, nullptr) == IK_ERR_FAILED && std::string(ik_last_error()).find("text") != std::string::npos,
+          "text can't be saved yet, and it says so");
+
+    // drawing from several threads at once, as a thumbnail strip and the main view would
+    std::vector<std::thread> threads;
+    int drawn = 0;
+    for (int t = 0; t < 4; t++) {
+        threads.emplace_back([&sample, &drawn] {
+            int err = 0;
+            IkPdf *own = ik_pdf_open(sample.data(), sample.size(), nullptr, &err);
+            for (int i = 0; i < 5; i++) {
+                IkBitmap b{};
+                if (ik_pdf_draw(own, i % 3, -1, 0.5, 0, 0, 0, 0, IK_BGRA, 0, nullptr, &b) == IK_OK) {
+                    __atomic_add_fetch(&drawn, 1, __ATOMIC_RELAXED);
+                    ik_bitmap_free(b);
+                }
+            }
+            ik_pdf_close(own);
+        });
+    }
+    for (auto &t : threads) t.join();
+    check(drawn == 20, "draws from four threads at once");
+
+    ik_editor_free(editor);
+    check(ik_editor_undo(nullptr) == IK_ERR_ARGUMENT, "a missing document is an error, not a crash");
+
+    std::printf(failures ? "\n%d failed\n" : "\nall good\n", failures);
+    return failures ? 1 : 0;
+}

@@ -1,0 +1,98 @@
+# InkLeaf Native
+
+InkLeaf PDF 4.0, rebuilt as native apps: Qt Widgets on Windows and Linux,
+Jetpack Compose on Android, both on one shared engine. The rest of the
+InkLeaf Suite (Docs, then spreadsheets, slides and notes) will follow on
+the same engine.
+
+InkLeaf 3.x (Electron) stays the released version until 4.0 does
+everything it does.
+
+## What's here
+
+```
+engine/            the shared engine (Rust)
+  include/         inkleaf_engine.h, the C interface the apps use
+  src/pdfium/      drawing pages and reading their text, with PDFium
+  src/model.rs     every kind of edit, the same JSON shape as 3.x
+  src/document.rs  an open document: pages, marks, forms, undo
+  src/editor.rs    a document drawn the way the editor shows it
+  src/export.rs    saving: bakes the edits into a new PDF
+  src/pdf/         whole-file tools from 3.x: unlock, redact, repair,
+                   compress, protect
+  src/capi.rs      the C interface itself
+  tests/           Rust tests, and tests/c for a C++ program using the header
+tests/fixtures/    sample PDFs the tests use
+tools/             fetch-pdfium.mjs, and the script behind base14.rs
+```
+
+Still to come: `desktop/` (Qt) and `android/` (Compose).
+
+## How the engine fits together
+
+PDFium (the PDF engine in Chrome) draws pages. Our own code, built on
+lopdf, does everything that changes a file. Rust owns both and gives the
+apps one C interface, so the desktop app calls it directly and the Android
+app goes through a thin JNI layer. Both get the same behaviour.
+
+PDFium isn't thread-safe, so the engine gives it a thread of its own and
+queues every call there. The apps can ask for pages from any thread. A
+request can carry a cancel flag, so pages scrolled past are skipped instead
+of delaying the one you stop on.
+
+Edits work the way they did in 3.x: the PDF files never change while you
+work. Everything is recorded as a layer over the original pages, with cheap
+undo, and only written into a new PDF when you save.
+
+## Building and testing
+
+You need Rust (stable) and Node.js (only to fetch PDFium).
+
+```sh
+node tools/fetch-pdfium.mjs        # PDFium for this computer, checked against its hash
+cargo test                         # the engine's tests
+engine/tests/c/run.sh              # C++ through the header (Linux)
+```
+
+`node tools/fetch-pdfium.mjs all` fetches every platform. PDFium is the
+same build 3.x ships (chromium/8057), from
+[pdfium-binaries](https://github.com/bblanchon/pdfium-binaries).
+
+`cargo build --release` makes `inkleaf_engine.dll` on Windows and
+`libinkleaf_engine.so` on Linux and Android. PDFium is loaded at run time
+from beside the program, so ship `pdfium.dll` / `libpdfium.so` next to it.
+
+To see a page the way the engine draws it:
+
+```sh
+INKLEAF_PDFIUM=third_party/pdfium/linux-x64/lib/libpdfium.so \
+  cargo run --example draw -- some.pdf 1 1.5 page.ppm
+```
+
+## Where 4.0 stands
+
+Step 1 is the shared engine. Done so far:
+
+- drawing with PDFium: any page, any zoom, InkLeaf's own crop and turns,
+  tiles for deep zoom, BGRA for Qt or RGBA for Android, cancelling
+- page text with positions and fonts, for selecting, searching and editing
+- the edit model and undo, ported from 3.x's document.ts
+- 3.x's Rust core: unlock, true redaction, repair, compress, protect
+- saving: page order, pages from other files, turns, crops, redaction,
+  sticky notes, bookmarks, and pen, line, arrow, box, ellipse, highlight
+  and whiteout marks
+- the C interface, used from C++ in tests/c
+
+Next in the engine: saving text (with 3.x's font handling), stamps,
+pictures and signatures, form fields and filled-in forms, and watermarks,
+page numbers, headers and footers. Until those land, saving a document that
+uses them stops with a message saying what can't be saved yet, rather than
+dropping it.
+
+Then: the Qt desktop app, then the Android app.
+
+## Licence
+
+GPL-3.0-or-later, like the rest of InkLeaf. PDFium is BSD-3-Clause and
+Apache-2.0; its licences come with each download in
+`third_party/pdfium/<platform>/licenses`.

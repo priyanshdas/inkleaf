@@ -1,0 +1,314 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/*
+ * InkLeaf's PDF engine, as the apps see it.
+ *
+ * The desktop app (Qt) includes this directly; the Android app reaches the
+ * same functions through a thin JNI layer. Everything else about InkLeaf
+ * 4.0's PDF handling lives behind these calls.
+ *
+ * A few rules hold throughout:
+ *
+ * - Text going in and out is UTF-8. Strings the engine hands back are freed
+ *   with ik_string_free, byte buffers with ik_bytes_free, pictures with
+ *   ik_bitmap_free, page text with ik_text_free.
+ * - Calls that can fail return IK_OK (0) or a negative IK_ERR_* code.
+ *   ik_last_error() then says what went wrong, in words fit to show the user.
+ *   It belongs to the thread that made the failing call.
+ * - Anything structured (marks, page lists, decor, bookmarks) goes in and out
+ *   as JSON, in the same shape InkLeaf 3.x used (see engine/src/model.rs).
+ *   Drawing and page text, which happen constantly, use plain structs.
+ * - Coordinates on a page are PDF points in the page's own user space:
+ *   origin bottom-left, y going up, before any rotation.
+ * - Every function may be called from any thread. Drawing is queued on the
+ *   engine's own PDFium thread. A single IkEditor must not be changed from
+ *   two threads at once, though; give each tab one owner.
+ */
+
+#ifndef INKLEAF_ENGINE_H
+#define INKLEAF_ENGINE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* --- errors ------------------------------------------------------------------- */
+
+enum {
+    IK_OK = 0,
+    /* Something went wrong; ik_last_error() says what. */
+    IK_ERR_FAILED = -1,
+    /* The PDF needs a password, or the one given is wrong. */
+    IK_ERR_PASSWORD = -2,
+    /* Not a PDF, or too damaged to open. ik_pdf_repair may help. */
+    IK_ERR_DAMAGED = -3,
+    /* Protected in a way the engine can't open. */
+    IK_ERR_SECURITY = -4,
+    /* PDFium hasn't been started (ik_start), or couldn't be. */
+    IK_ERR_NO_PDFIUM = -5,
+    /* A request was cancelled before it began. Not really an error. */
+    IK_ERR_CANCELLED = -6,
+    /* A bad argument: a null pointer, an unknown id, JSON that doesn't fit. */
+    IK_ERR_ARGUMENT = -7
+};
+
+/* What went wrong in this thread's last failed call. Valid until its next call. */
+const char *ik_last_error(void);
+
+/* The engine's version, such as "4.0.0-dev". */
+const char *ik_version(void);
+
+/* --- memory the engine hands back --------------------------------------------- */
+
+typedef struct IkBytes {
+    uint8_t *data;
+    size_t len;
+} IkBytes;
+
+void ik_bytes_free(IkBytes bytes);
+void ik_string_free(char *text);
+
+/* --- starting up -------------------------------------------------------------- */
+
+/*
+ * Loads PDFium and starts its thread. `library` is the path to pdfium.dll or
+ * libpdfium.so, or NULL to look beside the program (on Android, among the
+ * app's own libraries). Safe to call more than once; later calls do nothing.
+ */
+int ik_start(const char *library);
+
+/* --- cancelling ---------------------------------------------------------------- */
+
+/*
+ * A flag to call off drawing that hasn't started yet: when someone scrolls
+ * past a page, cancel its request so the page they stop on comes sooner.
+ */
+typedef struct IkCancel IkCancel;
+
+IkCancel *ik_cancel_new(void);
+void ik_cancel_set(IkCancel *cancel);
+void ik_cancel_free(IkCancel *cancel);
+
+/* --- pictures and text ----------------------------------------------------------- */
+
+/* Pixel byte order. Qt's ARGB32 images want BGRA; Android's bitmaps want RGBA. */
+enum { IK_BGRA = 0, IK_RGBA = 1 };
+
+/* Flags for drawing. */
+enum {
+    /* Leave out the annotations saved in the file. */
+    IK_DRAW_NO_ANNOTATIONS = 1 << 0,
+    /* Text smoothed for an LCD screen. */
+    IK_DRAW_LCD_TEXT = 1 << 1,
+    IK_DRAW_GRAYSCALE = 1 << 2,
+    /* For a printer: annotations marked "don't print" stay off. */
+    IK_DRAW_PRINTING = 1 << 3
+};
+
+/* A drawn page: 4 bytes a pixel, rows top first, `width * 4` bytes each, opaque. */
+typedef struct IkBitmap {
+    uint8_t *pixels;
+    uint32_t width;
+    uint32_t height;
+} IkBitmap;
+
+void ik_bitmap_free(IkBitmap bitmap);
+
+/* One character on a page. */
+typedef struct IkChar {
+    /* The Unicode code point. */
+    uint32_t ch;
+    /* Where it sits, in user space. */
+    float left, bottom, right, top;
+    float font_size;
+    /* Degrees counter-clockwise, as the text runs. */
+    float angle;
+    /* Index of its font in ik_text_font. */
+    uint32_t font;
+    /* 1 for a space or line break PDFium added to keep words apart. */
+    uint8_t generated;
+} IkChar;
+
+typedef struct IkText IkText;
+
+size_t ik_text_count(const IkText *text);
+/* All the characters, in reading order; `ik_text_count` of them. */
+const IkChar *ik_text_chars(const IkText *text);
+/* A font's name as embedded, such as "ABCDEF+Calibri-Bold". NULL past the end. */
+const char *ik_text_font(const IkText *text, size_t index);
+void ik_text_free(IkText *text);
+
+/* --- a PDF on its own, for viewing ----------------------------------------------- */
+
+typedef struct IkPdf IkPdf;
+
+/* Where a page sits and how it's turned, as the file says. */
+typedef struct IkPageGeometry {
+    /* The visible area (crop box inside media box), in user space. */
+    double x, y, width, height;
+    /* The file's own turn, in degrees clockwise: 0, 90, 180 or 270. */
+    int32_t rotate;
+} IkPageGeometry;
+
+/*
+ * Opens a PDF for drawing. The engine copies `data`. `password` may be NULL.
+ * On failure, returns NULL and puts the IK_ERR_* code in `*error` (if given).
+ */
+IkPdf *ik_pdf_open(const uint8_t *data, size_t len, const char *password, int *error);
+void ik_pdf_close(IkPdf *pdf);
+int ik_pdf_page_count(const IkPdf *pdf);
+int ik_pdf_page_geometry(const IkPdf *pdf, int page, IkPageGeometry *out);
+
+/*
+ * Draws a page (0-based) turned `rotation` degrees clockwise in total (or -1
+ * for the file's own turn), at `scale` pixels per point. Only the
+ * `tile_width` × `tile_height` part starting at (tile_x, tile_y) is drawn;
+ * pass 0 for both sizes to draw it all. `cancel` may be NULL.
+ */
+int ik_pdf_draw(const IkPdf *pdf, int page, int rotation, double scale, int tile_x, int tile_y, int tile_width,
+                int tile_height, int order, int flags, const IkCancel *cancel, IkBitmap *out);
+
+int ik_pdf_text(const IkPdf *pdf, int page, IkText **out);
+
+/* --- whole-file tools ------------------------------------------------------------ */
+
+/* What a file is like before opening it. */
+typedef struct IkInspection {
+    uint8_t encrypted;
+    /* Protected, but only against changes: opens without asking for a password. */
+    uint8_t opens_without_password;
+    uint32_t page_count;
+} IkInspection;
+
+int ik_file_inspect(const uint8_t *data, size_t len, IkInspection *out);
+/* An unprotected copy. `password` may be "" for owner-only protection. */
+int ik_file_decrypt(const uint8_t *data, size_t len, const char *password, IkBytes *out);
+/* Rebuilds a damaged file from whatever can be found in it. */
+int ik_file_repair(const uint8_t *data, size_t len, IkBytes *out);
+
+enum { IK_COMPRESS_LIGHT = 0, IK_COMPRESS_BALANCED = 1, IK_COMPRESS_STRONG = 2 };
+
+/* A smaller copy. `report` (may be NULL) gets JSON saying what changed. */
+int ik_file_compress(const uint8_t *data, size_t len, int level, IkBytes *out, char **report);
+
+/*
+ * A copy locked with AES-256. `request` is JSON:
+ * {"userPassword": "...", "ownerPassword": "...", "allowPrint": true, "allowCopy": false, "allowEdit": false}
+ */
+int ik_file_protect(const uint8_t *data, size_t len, const char *request, IkBytes *out);
+
+/*
+ * True redaction: removes the text under the boxes from the file itself.
+ * `jobs` is JSON: [{"page": 0, "rects": [{"x0": 0, "y0": 0, "x1": 100, "y1": 20}]}].
+ * `report` (may be NULL) gets JSON with what was removed and any warnings.
+ */
+int ik_file_redact(const uint8_t *data, size_t len, const char *jobs, IkBytes *out, char **report);
+
+/* --- editing ---------------------------------------------------------------------- */
+
+/*
+ * An open document: its pages, the marks on them, form values, decor and
+ * bookmarks, with undo. Nothing is written to a file until it's saved.
+ */
+typedef struct IkEditor IkEditor;
+
+/*
+ * Opens unlocked PDF bytes for editing (run ik_file_decrypt first on a
+ * protected file). `name` is shown to the user; `path` may be NULL.
+ */
+IkEditor *ik_editor_open(const uint8_t *data, size_t len, const char *name, const char *path, int *error);
+void ik_editor_free(IkEditor *editor);
+
+/* Reading. Each returns JSON to free with ik_string_free, or NULL on failure. */
+char *ik_editor_pages(const IkEditor *editor);         /* [PageRef] */
+char *ik_editor_marks(const IkEditor *editor, const char *page_id); /* [Annot] */
+char *ik_editor_forms(const IkEditor *editor);         /* {name: value} */
+char *ik_editor_decor(const IkEditor *editor);         /* Decor */
+char *ik_editor_outline(const IkEditor *editor);       /* [OutlineItem] or null */
+/* {"id", "name", "pages": [{"view": [x0, y0, x1, y1], "rotate"}]} for each source file. */
+char *ik_editor_sources(const IkEditor *editor);
+
+/* The size in pixels a whole page comes out at `scale`, as the editor shows it. */
+int ik_editor_page_pixels(const IkEditor *editor, const char *page_id, double scale, uint32_t *width, uint32_t *height);
+
+/* Draws a page as the editor shows it (its crop and turns included). Tiles as in ik_pdf_draw. */
+int ik_editor_draw(IkEditor *editor, const char *page_id, double scale, int tile_x, int tile_y, int tile_width,
+                   int tile_height, int order, int flags, const IkCancel *cancel, IkBitmap *out);
+int ik_editor_text(IkEditor *editor, const char *page_id, IkText **out);
+
+/*
+ * Marks. These change what's shown but don't make an undo step by themselves:
+ * call ik_editor_commit when a gesture ends, or ik_editor_revert to drop it.
+ * Each returns 1 if something changed, 0 if not, or a negative error.
+ */
+int ik_editor_add_mark(IkEditor *editor, const char *page_id, const char *annot);
+int ik_editor_update_mark(IkEditor *editor, const char *page_id, const char *annot);
+int ik_editor_remove_mark(IkEditor *editor, const char *page_id, const char *annot_id);
+int ik_editor_bring_to_front(IkEditor *editor, const char *page_id, const char *annot_id);
+/* `value` is JSON: a string, or true/false for a tick box. */
+int ik_editor_set_form(IkEditor *editor, const char *name, const char *value);
+
+/* Each of these is its own undo step. Same return values as above. */
+int ik_editor_set_decor(IkEditor *editor, const char *decor);
+/* JSON bookmarks, or "null" to go back to the file's own. */
+int ik_editor_set_outline(IkEditor *editor, const char *outline);
+/* `page_ids` is a JSON array; `crop` a JSON {x, y, w, h}, or "null" to uncrop. */
+int ik_editor_set_crop(IkEditor *editor, const char *page_ids, const char *crop);
+int ik_editor_rotate_pages(IkEditor *editor, const char *page_ids, int degrees);
+int ik_editor_delete_pages(IkEditor *editor, const char *page_ids);
+/* Moves pages so they start at `to`, counting with them still in place. */
+int ik_editor_move_pages(IkEditor *editor, const char *page_ids, int to);
+
+/* Adds another PDF to take pages from. Returns its id (ik_string_free), or NULL. */
+char *ik_editor_add_source(IkEditor *editor, const uint8_t *data, size_t len, const char *name);
+/*
+ * Puts pages in at `at`. `pages` is JSON: [["source id", page index], ...].
+ * Returns the new pages' ids as JSON (ik_string_free), or NULL.
+ */
+char *ik_editor_insert_pages(IkEditor *editor, int at, const char *pages);
+/* Adds a PNG or JPEG for image marks and signatures. Returns its id, or NULL. */
+char *ik_editor_add_picture(IkEditor *editor, const uint8_t *data, size_t len);
+
+/* Undo. */
+int ik_editor_commit(IkEditor *editor);
+void ik_editor_revert(IkEditor *editor);
+int ik_editor_undo(IkEditor *editor);
+int ik_editor_redo(IkEditor *editor);
+int ik_editor_can_undo(const IkEditor *editor);
+int ik_editor_can_redo(const IkEditor *editor);
+/* 1 when there are changes not yet saved. */
+int ik_editor_is_dirty(const IkEditor *editor);
+
+/* --- saving --------------------------------------------------------------------------- */
+
+/*
+ * Which state of the document a save was made from. Saving and writing the
+ * file take a moment; edits made meanwhile mustn't be marked as saved.
+ */
+typedef struct IkSavePoint IkSavePoint;
+
+IkSavePoint *ik_editor_save_point(const IkEditor *editor);
+void ik_save_point_free(IkSavePoint *point);
+
+/*
+ * Builds the PDF with every edit baked in. `page_ids` is NULL for the whole
+ * document, or a JSON array of page ids to save just those (Extract), kept in
+ * document order. `warnings` (may be NULL) gets a JSON array of things the
+ * user should hear about; the file was still made.
+ *
+ * Work this build can't save yet (text, stamps, pictures, new form fields,
+ * filled-in forms, watermarks and page numbers) fails the save with a message
+ * saying so, rather than leaving it out of the file.
+ */
+int ik_editor_save(const IkEditor *editor, const char *page_ids, IkBytes *out, char **warnings);
+
+/* After the file is written: the document as of `point` is now saved as `name` (at `path`, which may be NULL). */
+int ik_editor_mark_saved(IkEditor *editor, const char *name, const char *path, const IkSavePoint *point);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* INKLEAF_ENGINE_H */

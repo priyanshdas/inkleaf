@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The engine under InkLeaf 4.0, shared by the desktop app (Qt, which calls
+//! the C interface in capi.rs directly) and the Android app (through JNI).
+//!
+//! - `pdfium`: drawing pages and reading their text, with PDFium.
+//! - `model` and `document`: what you've done to a document, with undo.
+//! - `editor`: a document together with PDFium, drawn the way the editor shows it.
+//! - `capi`: the C interface the apps call (see include/inkleaf_engine.h).
+//! - `pdf`: work on whole files: unlock, redact, repair, compress, protect.
+//! - `export`: bakes a document's edits into a new PDF on save.
+
+pub mod capi;
+pub mod document;
+pub mod editor;
+pub mod export;
+pub mod geometry;
+pub mod model;
+pub mod pdf;
+pub mod pdfium;

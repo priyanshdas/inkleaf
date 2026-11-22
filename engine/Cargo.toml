@@ -1,0 +1,25 @@
+[package]
+name = "inkleaf-engine"
+version = "4.0.0-dev"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The PDF engine under InkLeaf 4.0: PDFium for drawing pages, our own code for editing and saving them."
+publish = false
+
+[lib]
+name = "inkleaf_engine"
+# rlib for our own tests and tools, cdylib for the apps (inkleaf_engine.dll /
+# libinkleaf_engine.so), staticlib for anyone who'd rather link it in.
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[dependencies]
+lopdf = { version = "0.45", default-features = false }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+jpeg-decoder = { version = "0.3", default-features = false }
+jpeg-encoder = { version = "0.6", default-features = false, features = ["std"] }
+sha2 = "0.11"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+getrandom = "0.4"
+libloading = "0.8"
