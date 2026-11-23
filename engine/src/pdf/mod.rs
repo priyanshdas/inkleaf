@@ -432,3 +432,20 @@ pub(crate) fn page_info_of(doc: &Document, id: ObjectId) -> PageInfo {
     let rotate = if rotate % 90 == 0 { rotate.rem_euclid(360) } else { 0 };
     PageInfo { view, rotate }
 }
+
+/// A PDF of `count` empty pages, `width` × `height` points each.
+pub fn blank_pages(count: usize, width: f64, height: f64) -> CoreResult<Vec<u8>> {
+    let mut doc = Document::with_version("1.7");
+    let pages_id = doc.new_object_id();
+    let size = vec![Object::Integer(0), Object::Integer(0), Object::Real(width as f32), Object::Real(height as f32)];
+    let kids: Vec<Object> = (0..count)
+        .map(|_| {
+            let page = lopdf::dictionary! { "Type" => "Page", "Parent" => pages_id, "MediaBox" => size.clone(), "Resources" => lopdf::Dictionary::new() };
+            Object::Reference(doc.add_object(page))
+        })
+        .collect();
+    doc.objects.insert(pages_id, Object::Dictionary(lopdf::dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => count as i64 }));
+    let catalog = doc.add_object(lopdf::dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+    doc.trailer.set("Root", catalog);
+    save(&mut doc)
+}

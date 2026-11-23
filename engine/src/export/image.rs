@@ -16,16 +16,21 @@ fn embed(out: &mut Document, writer: &mut Writer, asset: &Asset) -> Result<Objec
     if let Some(id) = writer.images.get(&asset.id) {
         return Ok(*id);
     }
-    let id = match asset.kind {
-        ImageKind::Jpeg => jpeg(out, asset)?,
-        ImageKind::Png => png(out, asset)?,
-    };
+    let id = embed_bytes(out, &asset.bytes, asset.kind)?;
     writer.images.insert(asset.id.clone(), id);
     Ok(id)
 }
 
-fn jpeg(out: &mut Document, asset: &Asset) -> Result<ObjectId, String> {
-    let mut decoder = jpeg_decoder::Decoder::new(&asset.bytes[..]);
+/// Puts a PNG or JPEG into a file as an image object.
+pub(crate) fn embed_bytes(out: &mut Document, bytes: &[u8], kind: ImageKind) -> Result<ObjectId, String> {
+    match kind {
+        ImageKind::Jpeg => jpeg(out, bytes),
+        ImageKind::Png => png(out, bytes),
+    }
+}
+
+fn jpeg(out: &mut Document, bytes: &[u8]) -> Result<ObjectId, String> {
+    let mut decoder = jpeg_decoder::Decoder::new(bytes);
     decoder.read_info().map_err(|e| format!("A JPEG picture couldn't be read: {e}"))?;
     let info = decoder.info().ok_or("A JPEG picture couldn't be read.")?;
     let mut dict = dictionary! {
@@ -45,11 +50,11 @@ fn jpeg(out: &mut Document, asset: &Asset) -> Result<ObjectId, String> {
         }
         jpeg_decoder::PixelFormat::RGB24 => dict.set("ColorSpace", "DeviceRGB"),
     }
-    Ok(out.add_object(Stream::new(dict, asset.bytes.to_vec())))
+    Ok(out.add_object(Stream::new(dict, bytes.to_vec())))
 }
 
-fn png(out: &mut Document, asset: &Asset) -> Result<ObjectId, String> {
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(&asset.bytes[..]));
+fn png(out: &mut Document, bytes: &[u8]) -> Result<ObjectId, String> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     // palettes and low bit depths become plain 8-bit samples
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().map_err(|e| format!("A PNG picture couldn't be read: {e}"))?;
@@ -93,7 +98,7 @@ fn png(out: &mut Document, asset: &Asset) -> Result<ObjectId, String> {
 
 /// Draws a picture filling its box: the box is always upright, and the
 /// picture is turned `angle` degrees inside it.
-pub fn draw_image(canvas: &mut Canvas, out: &mut Document, writer: &mut Writer, doc: &crate::document::Document, a: &Image) {
+pub(super) fn draw_image(canvas: &mut Canvas, out: &mut Document, writer: &mut Writer, doc: &crate::document::Document, a: &Image) {
     let Some(asset) = doc.asset(&a.asset) else {
         writer.warnings.insert("A picture couldn't be found, so it was left out.".into());
         return;

@@ -172,7 +172,26 @@ int ik_pdf_draw(const IkPdf *pdf, int page, int rotation, double scale, int tile
 
 int ik_pdf_text(const IkPdf *pdf, int page, IkText **out);
 
+enum { IK_PICTURE_PNG = 0, IK_PICTURE_JPEG = 1 };
+
+/*
+ * A page as a picture file at `dpi` (36 to 1200): PNG, or JPEG at `quality`
+ * (1 to 100; 3.x used 90). For PDF to JPG, save the document first
+ * (ik_editor_save) and open the result, so the pictures carry every edit.
+ */
+int ik_pdf_page_picture(const IkPdf *pdf, int page, double dpi, int format, int quality, IkBytes *out);
+
 /* --- whole-file tools ------------------------------------------------------------ */
+
+enum { IK_FIT_A4 = 0, IK_FIT_NATURAL = 1 };
+
+/*
+ * JPG to PDF: a new PDF with one picture per page, in order. Pictures are
+ * PNG or JPEG (turn WebP, GIF and BMP into PNG first). IK_FIT_A4 centres
+ * each on an A4 page turned to suit it; IK_FIT_NATURAL makes each page
+ * exactly the picture (taken as 96 dpi).
+ */
+int ik_images_to_pdf(const IkBytes *images, size_t count, int fit, IkBytes *out);
 
 /* What a file is like before opening it. */
 typedef struct IkInspection {
@@ -310,6 +329,11 @@ char *ik_editor_add_source(IkEditor *editor, const uint8_t *data, size_t len, co
  * JSON (ik_string_free), or NULL.
  */
 char *ik_editor_insert_pages(IkEditor *editor, int at, const char *pages);
+/*
+ * Puts `count` blank pages of `width` × `height` points in at `at`. One undo
+ * step. Returns the new pages' ids as JSON, or NULL.
+ */
+char *ik_editor_insert_blank_pages(IkEditor *editor, int at, int count, double width, double height);
 /* Adds a PNG or JPEG for image marks and signatures. Returns its id, or NULL. */
 char *ik_editor_add_picture(IkEditor *editor, const uint8_t *data, size_t len);
 
@@ -350,6 +374,19 @@ char *ik_editor_replacement_at(IkEditor *editor, const char *page_id, double x, 
  * A space in the query matches any spaces and line breaks.
  */
 char *ik_editor_find(IkEditor *editor, const char *query, int match_case);
+
+/*
+ * Selecting text. A caret is a position between characters of a page's
+ * text (as ik_editor_text gives it). Each returns 1 when found, 0 when the
+ * point is nowhere near text, or a negative error.
+ */
+int ik_editor_caret_at(IkEditor *editor, const char *page_id, double x, double y, int *caret);
+/* The word under a point (a double click), as carets. */
+int ik_editor_word_at(IkEditor *editor, const char *page_id, double x, double y, int *start, int *end);
+/* The text between two carets, for copying (lines end with \n). */
+char *ik_editor_selected_text(IkEditor *editor, const char *page_id, int from, int to);
+/* Outlines around the text between two carets, one per line, as JSON quads. */
+char *ik_editor_selection_quads(IkEditor *editor, const char *page_id, int from, int to);
 
 /* --- what the file already holds ------------------------------------------------------------- */
 

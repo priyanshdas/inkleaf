@@ -263,6 +263,120 @@ impl Editor {
         Ok(found)
     }
 
+    // --- selecting text --------------------------------------------------------------
+
+    /// Where a text caret goes for a point (user space): a position between
+    /// characters, 0..=count, or None when the point is nowhere near text.
+    /// Dragging from one caret to another selects the characters between.
+    pub fn caret_at(&mut self, page_id: &str, x: f64, y: f64) -> Result<Option<usize>, String> {
+        let text = self.text(page_id)?;
+        let mut best: Option<(f64, usize)> = None;
+        for (i, c) in text.chars.iter().enumerate() {
+            if c.ch == '\r' || c.ch == '\n' {
+                continue;
+            }
+            // measure along the character's own line, so turned text works too
+            let size = c.font_size.max(1.0);
+            let to_frame = Affine::translate(-c.origin[0], -c.origin[1]).then(&Affine::rotate(-c.angle));
+            let (lx, ly) = to_frame.apply(x, y);
+            let [l, b, r, t] = c.bounds;
+            let width = [(l, b), (r, b), (l, t), (r, t)].iter().map(|&(px, py)| to_frame.apply(px, py).0).fold(0.0, f64::max);
+            // off the line (above its top or below its descenders) doesn't count
+            let above = ly - size * runs::ASCENT;
+            let below = -size * runs::DESCENT - ly;
+            let off_line = above.max(below).max(0.0);
+            if off_line > size * 0.6 {
+                continue;
+            }
+            let along = if lx < 0.0 { -lx } else if lx > width { lx - width } else { 0.0 };
+            let distance = along + off_line * 4.0;
+            if best.is_none_or(|(d, _)| distance < d) {
+                // the near half of a character puts the caret before it, the far half after
+                let caret = if lx < width / 2.0 { i } else { i + 1 };
+                best = Some((distance, caret));
+            }
+        }
+        Ok(best.filter(|(d, _)| *d < 72.0).map(|(_, caret)| caret))
+    }
+
+    /// The word under a point, as a caret range start..end (a double click).
+    pub fn word_at(&mut self, page_id: &str, x: f64, y: f64) -> Result<Option<(usize, usize)>, String> {
+        let Some(caret) = self.caret_at(page_id, x, y)? else { return Ok(None) };
+        let text = self.text(page_id)?;
+        let in_word = |c: char| !c.is_whitespace() && !c.is_ascii_punctuation() && !"“”‘’«»—–…।".contains(c);
+        let chars = &text.chars;
+        // start on the character the point is over
+        let mut at = caret.min(chars.len().saturating_sub(1));
+        if !in_word(chars[at].ch) && at > 0 && in_word(chars[at - 1].ch) {
+            at -= 1;
+        }
+        if !in_word(chars[at].ch) {
+            return Ok(Some((at, at + 1)));
+        }
+        let mut start = at;
+        while start > 0 && in_word(chars[start - 1].ch) {
+            start -= 1;
+        }
+        let mut end = at + 1;
+        while end < chars.len() && in_word(chars[end].ch) {
+            end += 1;
+        }
+        Ok(Some((start, end)))
+    }
+
+    /// The text between two carets, for copying: lines end with a line
+    /// break, words keep the spaces between them.
+    pub fn selected_text(&mut self, page_id: &str, from: usize, to: usize) -> Result<String, String> {
+        let text = self.text(page_id)?;
+        let (a, b) = (from.min(to).min(text.chars.len()), from.max(to).min(text.chars.len()));
+        let mut out: String = text.chars[a..b].iter().map(|c| c.ch).filter(|c| *c != '\r').collect();
+        // PDFium puts a space at the end of some lines as well as the break
+        while out.contains(" \n") {
+            out = out.replace(" \n", "\n");
+        }
+        Ok(out)
+    }
+
+    /// Outlines around the text between two carets, one per line, to show the selection.
+    pub fn selection_quads(&mut self, page_id: &str, from: usize, to: usize) -> Result<Vec<[[f64; 2]; 4]>, String> {
+        let text = self.text(page_id)?;
+        let (a, b) = (from.min(to).min(text.chars.len()), from.max(to).min(text.chars.len()));
+        Ok(quads(&text, a, b))
+    }
+
+    // --- blank pages ------------------------------------------------------------------
+
+    /// Puts `count` blank pages of `width` × `height` points in at `at`.
+    /// Returns their ids. One undo step.
+    pub fn insert_blank_pages(&mut self, at: usize, count: usize, width: f64, height: f64) -> Result<Vec<String>, String> {
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        if !(width >= 36.0 && height >= 36.0 && width <= 14_400.0 && height <= 14_400.0) {
+            return Err("A page has to be between half an inch and 200 inches across.".into());
+        }
+        let src = self.doc.add_source(pdf::blank_pages(count, width, height)?, "Blank pages")?;
+        let pages: Vec<(String, usize)> = (0..count).map(|i| (src.clone(), i)).collect();
+        Ok(self.doc.insert_pages(at, &pages, None))
+    }
+
+    // --- pages as pictures --------------------------------------------------------------
+
+    /// Pages (all, or these) with every edit baked in, as pictures at `dpi`.
+    pub fn page_pictures(&mut self, page_ids: Option<&[String]>, dpi: f64, format: crate::pictures::Format) -> Result<Vec<Vec<u8>>, String> {
+        if !(dpi.is_finite() && (36.0..=1200.0).contains(&dpi)) {
+            return Err("Pictures can be made at 36 to 1200 dpi.".into());
+        }
+        let saved = crate::export::export(&self.doc, page_ids)?;
+        let pdf = self.pdfium.open(saved.bytes.into(), None).map_err(|e| e.to_string())?;
+        (0..pdf.page_count())
+            .map(|i| {
+                let picture = pdf.render(RenderRequest::page(i, dpi / 72.0))?.ok_or("Cancelled.")?;
+                crate::pictures::encode(&picture, format)
+            })
+            .collect()
+    }
+
     // --- what the file already holds ---------------------------------------------------
 
     /// The first editor page showing a page of the main file.

@@ -1002,3 +1002,90 @@ pub unsafe extern "C" fn ik_editor_form_widgets(e: *const IkEditor) -> *mut c_ch
         json_out(&widgets)
     })
 }
+
+// --- selecting text, blank pages, pictures -----------------------------------------------------------
+
+fn caret_in(caret: c_int) -> Result<usize, c_int> {
+    usize::try_from(caret).map_err(|_| fail(IK_ERR_ARGUMENT, "A caret can't be negative."))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_caret_at(e: *mut IkEditor, page_id: *const c_char, x: f64, y: f64, caret: *mut c_int) -> c_int {
+    status(|| {
+        let into = out(caret)?;
+        match editor_mut(e)?.0.caret_at(text_in(page_id, "page id")?, x, y).map_err(failed)? {
+            Some(at) => {
+                *into = at as c_int;
+                Ok(1)
+            }
+            None => Ok(0),
+        }
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_word_at(e: *mut IkEditor, page_id: *const c_char, x: f64, y: f64, start: *mut c_int, end: *mut c_int) -> c_int {
+    status(|| {
+        let (start, end) = (out(start)?, out(end)?);
+        match editor_mut(e)?.0.word_at(text_in(page_id, "page id")?, x, y).map_err(failed)? {
+            Some((a, b)) => {
+                *start = a as c_int;
+                *end = b as c_int;
+                Ok(1)
+            }
+            None => Ok(0),
+        }
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_selected_text(e: *mut IkEditor, page_id: *const c_char, from: c_int, to: c_int) -> *mut c_char {
+    pointer(|| {
+        let text = editor_mut(e)?.0.selected_text(text_in(page_id, "page id")?, caret_in(from)?, caret_in(to)?).map_err(failed)?;
+        Ok(string_out(text))
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_selection_quads(e: *mut IkEditor, page_id: *const c_char, from: c_int, to: c_int) -> *mut c_char {
+    pointer(|| json_out(&editor_mut(e)?.0.selection_quads(text_in(page_id, "page id")?, caret_in(from)?, caret_in(to)?).map_err(failed)?))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_insert_blank_pages(e: *mut IkEditor, at: c_int, count: c_int, width: f64, height: f64) -> *mut c_char {
+    pointer(|| {
+        let count = usize::try_from(count).map_err(|_| fail(IK_ERR_ARGUMENT, "Can't add a negative number of pages."))?;
+        let ids = editor_mut(e)?.0.insert_blank_pages(at.max(0) as usize, count, width, height).map_err(|why| fail(IK_ERR_ARGUMENT, why))?;
+        json_out(&ids)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_pdf_page_picture(pdf: *const IkPdf, page: c_int, dpi: f64, format: c_int, quality: c_int, into: *mut IkBytes) -> c_int {
+    status(|| {
+        let into = out(into)?;
+        if !(dpi.is_finite() && (36.0..=1200.0).contains(&dpi)) {
+            return Err(fail(IK_ERR_ARGUMENT, "Pictures can be made at 36 to 1200 dpi."));
+        }
+        let format = if format == 1 { crate::pictures::Format::Jpeg(quality.clamp(1, 100) as u8) } else { crate::pictures::Format::Png };
+        let picture = pdf_in(pdf)?.render(RenderRequest::page(page_in(page)?, dpi / 72.0)).map_err(failed)?.ok_or_else(|| fail(IK_ERR_CANCELLED, "Cancelled."))?;
+        *into = bytes_out(crate::pictures::encode(&picture, format).map_err(failed)?);
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_images_to_pdf(images: *const IkBytes, count: usize, fit: c_int, into: *mut IkBytes) -> c_int {
+    status(|| {
+        let into = out(into)?;
+        if images.is_null() && count > 0 {
+            return Err(fail(IK_ERR_ARGUMENT, "No pictures were given."));
+        }
+        // SAFETY: the caller gives `count` IkBytes, each pointing at its picture
+        let list = if count == 0 { &[][..] } else { std::slice::from_raw_parts(images, count) };
+        let pictures: Vec<Vec<u8>> = list.iter().map(|b| bytes_in(b.data, b.len).map(<[u8]>::to_vec)).collect::<Result<_, _>>()?;
+        let fit = if fit == 1 { crate::pictures::Fit::Natural } else { crate::pictures::Fit::A4 };
+        *into = bytes_out(crate::pictures::images_to_pdf(&pictures, fit).map_err(failed)?);
+        Ok(IK_OK)
+    })
+}

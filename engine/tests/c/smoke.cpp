@@ -181,6 +181,26 @@ int main(int argc, char **argv) {
           "lists a form's fields for the form layer");
     ik_editor_free(form);
 
+    // --- selecting, blank pages, pictures ---
+    int caret_a = 0, caret_b = 0;
+    check(ik_editor_word_at(editor, page.c_str(), 380, 764, &caret_a, &caret_b) == 1, "finds the word under a point");
+    check(take(ik_editor_selected_text(editor, page.c_str(), caret_a, caret_b)) == "Aurora", "and copies it");
+    check(ik_editor_caret_at(editor, page.c_str(), 400, 150, &caret_a) == 0, "no caret far from text");
+    check(take(ik_editor_insert_blank_pages(editor, 0, 2, 595.28, 841.89)).find("\"p_") != std::string::npos, "adds blank pages");
+    IkBytes pictures[2] = {};
+    IkPdf *pages_pdf = ik_pdf_open(sample.data(), sample.size(), nullptr, &error);
+    check(ik_pdf_page_picture(pages_pdf, 0, 72, IK_PICTURE_PNG, 0, &pictures[0]) == IK_OK && pictures[0].data[1] == 'P', "a page as a PNG");
+    check(ik_pdf_page_picture(pages_pdf, 1, 96, IK_PICTURE_JPEG, 90, &pictures[1]) == IK_OK && pictures[1].data[0] == 0xFF, "and as a JPEG");
+    IkBytes made{};
+    check(ik_images_to_pdf(pictures, 2, IK_FIT_A4, &made) == IK_OK, "pictures back into a PDF");
+    IkPdf *remade = ik_pdf_open(made.data, made.len, nullptr, &error);
+    check(remade && ik_pdf_page_count(remade) == 2, "one page each");
+    ik_pdf_close(remade);
+    ik_bytes_free(made);
+    ik_bytes_free(pictures[0]);
+    ik_bytes_free(pictures[1]);
+    ik_pdf_close(pages_pdf);
+
     // drawing from several threads at once, as a thumbnail strip and the main view would
     std::vector<std::thread> threads;
     int drawn = 0;

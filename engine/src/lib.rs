@@ -8,6 +8,7 @@
 //! - `editor`: a document together with PDFium, drawn the way the editor shows it.
 //! - `capi`: the C interface the apps call (see include/inkleaf_engine.h).
 //! - `pdf`: work on whole files: unlock, redact, repair, compress, protect.
+//! - `pictures`: JPG to PDF, and pages as PNG or JPEG.
 //! - `read`: what a file already holds: bookmarks, sticky notes, form fields.
 //! - `runs`: the text already on a page, as lines to click on and edit.
 //! - `text`: laying out text: which font each character uses, shaping, right to left.
@@ -22,6 +23,7 @@ pub mod geometry;
 pub mod model;
 pub mod pdf;
 pub mod pdfium;
+pub mod pictures;
 pub mod read;
 pub mod runs;
 pub mod text;

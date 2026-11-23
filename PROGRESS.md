@@ -24,7 +24,7 @@ Electron 3.x stays the released version until 4.0 matches it.
 
 - [x] New repo, InkLeaf Native (`engine/` now; `desktop/` and `android/` to come)
 - [x] PDFium pinned to the build 3.x ships (chromium/8057), fetched and hash-checked by `tools/fetch-pdfium.mjs`
-- [x] One C header for both apps (`engine/include/inkleaf_engine.h`, 76 functions)
+- [x] One C header for both apps (`engine/include/inkleaf_engine.h`, 83 functions)
 - [x] Builds and passes its tests on Windows and Linux
 - [ ] Decide where the repo lives on GitHub
 - [ ] Builds run automatically on GitHub (Windows, Linux, Android)
@@ -50,7 +50,7 @@ Electron 3.x stays the released version until 4.0 matches it.
 - [x] Watermark, page numbers, header and footer
 - [x] Bookmarks
 - [x] Unsaved changes tracked, including edits made while saving
-- [ ] Insert blank pages (needs the engine to make a blank page)
+- [x] Insert blank pages
 
 ### Text
 
@@ -62,8 +62,8 @@ Electron 3.x stays the released version until 4.0 matches it.
 - [x] The text on a page as lines, with font, size, angle and colour
 - [x] Clicking a line gives a ready edit (cover colour, size, colour, and the file's own font when it's safe)
 - [x] Search across pages, matching case or not
-- [ ] Selecting text: the word under the pointer, and the text and outline of a dragged selection
-- [ ] Copying selected text out
+- [x] Selecting text: the word under the pointer, and the text and outline of a dragged selection
+- [x] Copying selected text out
 
 ### Saving
 
@@ -94,8 +94,8 @@ Electron 3.x stays the released version until 4.0 matches it.
 - [x] Compress PDF
 - [x] Repair PDF
 - [x] Redact PDF
-- [ ] PDF to JPG (pages as pictures)
-- [ ] JPG to PDF (pictures as pages)
+- [x] PDF to JPG (pages as PNG or JPEG, edits included)
+- [x] JPG to PDF (pictures as pages)
 - [ ] PDF to PDF/A
 - [ ] Compare PDF
 - [ ] OCR: a searchable text layer on scanned pages (native Tesseract)

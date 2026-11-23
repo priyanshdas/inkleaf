@@ -9,7 +9,7 @@
 //! (crate::decor), and forms, both filling in and new fields (forms.rs).
 
 mod forms;
-mod image;
+pub(crate) mod image;
 mod stamp;
 mod text;
 
