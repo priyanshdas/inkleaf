@@ -51,7 +51,9 @@ enum {
     /* A request was cancelled before it began. Not really an error. */
     IK_ERR_CANCELLED = -6,
     /* A bad argument: a null pointer, an unknown id, JSON that doesn't fit. */
-    IK_ERR_ARGUMENT = -7
+    IK_ERR_ARGUMENT = -7,
+    /* A locked PDF meant for someone else's device. */
+    IK_ERR_OTHER_DEVICE = -8
 };
 
 /* What went wrong in this thread's last failed call. Valid until its next call. */
@@ -518,6 +520,87 @@ int ik_editor_set_enhance(IkEditor *editor, const char *settings);
  */
 int ik_enhanced_copy(const uint8_t *data, size_t len, const char *settings,
                      IkProgress progress, void *context, IkBytes *out);
+
+/* --- share securely ------------------------------------------------------------- */
+
+/*
+ * The same codes and file formats as 3.x, so files locked or sent with 3.x
+ * open in 4.0 and the other way round.
+ *
+ * Anyone with the code: ik_share_new_code makes a code, and the PDF is
+ * protected with it as its password (ik_file_protect), so it opens in any
+ * PDF app. Only one person's device: locked to their receive code, so it
+ * opens only in InkLeaf on their device.
+ */
+
+/* A new code for "anyone with the code", like "K7QF2-M4TDX-8WNAP-3RJ9C". */
+char *ik_share_new_code(void);
+
+/* A typed share code written the standard way, or NULL if it isn't one. */
+char *ik_share_check_code(const char *typed);
+
+/* A code in groups of five, for showing. */
+char *ik_code_group(const char *code);
+
+/*
+ * This device's key, made once and kept by the app sealed with the system
+ * keychain (Windows DPAPI, the Secret Service on Linux, Android Keystore).
+ * 32 bytes; 3.x's PKCS#8 form (48 bytes) is accepted too, so a key brought
+ * across from 3.x keeps its receive code.
+ */
+int ik_device_key_new(IkBytes *private_key);
+
+/* This device's receive code (55 characters), to give to people who send it locked PDFs. */
+char *ik_device_receive_code(const uint8_t *private_key, size_t len);
+
+/* 1 when a typed receive code is right, 2 when it looks like one but is mistyped or cut short, 0 otherwise. */
+int ik_receive_code_check(const char *code);
+
+/*
+ * A PDF locked so only the device with this receive code can open it, as
+ * a normal PDF file: other apps show a page saying what it is. `name` is the
+ * file name it opens as.
+ */
+int ik_lock_for_device(const uint8_t *data, size_t len, const char *receive_code, const char *name, IkBytes *out);
+
+/* 1 when a file is a PDF locked to a device. Quick even for big files. */
+int ik_is_device_locked(const uint8_t *data, size_t len);
+
+/*
+ * The PDF inside a device-locked file, and the name it was sent with
+ * (`name` may be NULL). IK_ERR_OTHER_DEVICE when it was locked for someone
+ * else; IK_ERR_DAMAGED when it's broken.
+ */
+int ik_open_device_locked(const uint8_t *data, size_t len, const uint8_t *private_key, size_t key_len,
+                          char **name, IkBytes *out);
+
+/*
+ * Pickup codes: a file sealed with a code, so the other person needs only
+ * the code (or its QR code) to get it.
+ */
+typedef struct IkPickup IkPickup;
+
+IkPickup *ik_pickup_new(void);
+
+/*
+ * A pickup code as typed or pasted, or the link from its QR code; NULL if
+ * it isn't one. `nearby` (may be NULL) gets the Wi-Fi addresses in the
+ * link, as a JSON array.
+ */
+IkPickup *ik_pickup_read(const char *text, char **nearby);
+
+/* {"code", "id", "check", "deleteToken"}: the code to show, and what the relay needs. */
+char *ik_pickup_info(const IkPickup *pickup);
+
+/* The link for its QR code; `nearby` is a JSON array of "address:port", or NULL. */
+char *ik_pickup_link(const IkPickup *pickup, const char *nearby);
+
+int ik_pickup_seal(const IkPickup *pickup, const char *name, const uint8_t *data, size_t len, IkBytes *sealed);
+
+/* The file and its name; IK_ERR_DAMAGED when it wasn't sealed with this code or was damaged. */
+int ik_pickup_open(const IkPickup *pickup, const uint8_t *data, size_t len, char **name, IkBytes *file);
+
+void ik_pickup_free(IkPickup *pickup);
 
 #ifdef __cplusplus
 }

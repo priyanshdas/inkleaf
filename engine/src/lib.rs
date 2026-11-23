@@ -14,6 +14,7 @@
 //! - `pictures`: JPG to PDF, and pages as PNG or JPEG.
 //! - `read`: what a file already holds: bookmarks, sticky notes, form fields.
 //! - `runs`: the text already on a page, as lines to click on and edit.
+//! - `share`: Share securely (codes, device locks, pickup codes).
 //! - `text`: laying out text: which font each character uses, shaping, right to left.
 //! - `export`: bakes a document's edits into a new PDF on save.
 
@@ -32,4 +33,5 @@ pub mod pdfium;
 pub mod pictures;
 pub mod read;
 pub mod runs;
+pub mod share;
 pub mod text;

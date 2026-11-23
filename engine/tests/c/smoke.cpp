@@ -237,6 +237,47 @@ int main(int argc, char **argv) {
     ik_pdf_close(copied);
     ik_bytes_free(copy);
 
+    // --- share securely ---
+    std::string share_code = take(ik_share_new_code());
+    check(share_code.size() == 23 && take(ik_share_check_code("k7qf2 m4tdx 8wnap 3rj9c")) == "K7QF2-M4TDX-8WNAP-3RJ9C", "makes and reads share codes");
+    IkBytes device{};
+    check(ik_device_key_new(&device) == IK_OK && device.len == 32, "makes a device key");
+    std::string receive = take(ik_device_receive_code(device.data, device.len));
+    check(ik_receive_code_check(receive.c_str()) == 1 && ik_receive_code_check(receive.substr(0, 54).append("Z").c_str()) == 2,
+          "checks receive codes");
+    IkBytes locked_pdf{};
+    check(ik_lock_for_device(sample.data(), sample.size(), receive.c_str(), "Bill.pdf", &locked_pdf) == IK_OK &&
+              ik_is_device_locked(locked_pdf.data, locked_pdf.len) == 1 && ik_is_device_locked(sample.data(), sample.size()) == 0,
+          "locks a PDF for a device");
+    char *sent_as = nullptr;
+    IkBytes unlocked_pdf{};
+    check(ik_open_device_locked(locked_pdf.data, locked_pdf.len, device.data, device.len, &sent_as, &unlocked_pdf) == IK_OK &&
+              take(sent_as) == "Bill.pdf" && unlocked_pdf.len == sample.size(),
+          "and opens it there");
+    IkBytes stranger{};
+    ik_device_key_new(&stranger);
+    check(ik_open_device_locked(locked_pdf.data, locked_pdf.len, stranger.data, stranger.len, nullptr, &unlocked_pdf) == IK_ERR_OTHER_DEVICE,
+          "but not on someone else's");
+    ik_bytes_free(unlocked_pdf);
+    ik_bytes_free(locked_pdf);
+    ik_bytes_free(stranger);
+    ik_bytes_free(device);
+    IkPickup *sending = ik_pickup_new();
+    IkBytes sealed{};
+    check(ik_pickup_seal(sending, "Bill.pdf", sample.data(), sample.size(), &sealed) == IK_OK, "seals a file for a pickup code");
+    std::string link = take(ik_pickup_link(sending, "[\"192.168.1.20:52114\"]"));
+    char *nearby = nullptr;
+    IkPickup *receiving = ik_pickup_read(link.c_str(), &nearby);
+    IkBytes got{};
+    check(receiving && take(nearby) == "[\"192.168.1.20:52114\"]" &&
+              ik_pickup_open(receiving, sealed.data, sealed.len, nullptr, &got) == IK_OK && got.len == sample.size(),
+          "and its QR link opens it");
+    check(take(ik_pickup_info(receiving)).find("\"deleteToken\"") != std::string::npos, "with what the relay needs");
+    ik_bytes_free(got);
+    ik_bytes_free(sealed);
+    ik_pickup_free(sending);
+    ik_pickup_free(receiving);
+
     // --- OCR, when Tesseract is around (INKLEAF_TESSERACT and INKLEAF_TESSDATA) ---
     const char *tesseract = std::getenv("INKLEAF_TESSERACT");
     const char *tessdata = std::getenv("INKLEAF_TESSDATA");

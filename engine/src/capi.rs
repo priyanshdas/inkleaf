@@ -30,6 +30,7 @@ pub const IK_ERR_SECURITY: c_int = -4;
 pub const IK_ERR_NO_PDFIUM: c_int = -5;
 pub const IK_ERR_CANCELLED: c_int = -6;
 pub const IK_ERR_ARGUMENT: c_int = -7;
+pub const IK_ERR_OTHER_DEVICE: c_int = -8;
 
 const DRAW_NO_ANNOTATIONS: c_int = 1 << 0;
 const DRAW_LCD_TEXT: c_int = 1 << 1;
@@ -1206,4 +1207,171 @@ pub unsafe extern "C" fn ik_enhanced_copy(
         *into = bytes_out(copy);
         Ok(IK_OK)
     })
+}
+
+// --- share securely ------------------------------------------------------------------------------
+
+use crate::share::{self, DeviceKey, LockedError, Pickup};
+
+#[no_mangle]
+pub extern "C" fn ik_share_new_code() -> *mut c_char {
+    pointer(|| Ok(string_out(share::new_share_code().map_err(failed)?)))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_share_check_code(typed: *const c_char) -> *mut c_char {
+    pointer(|| Ok(share::as_share_code(text_in(typed, "code")?).map(string_out).unwrap_or(std::ptr::null_mut())))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_code_group(code: *const c_char) -> *mut c_char {
+    pointer(|| Ok(string_out(share::group_code(text_in(code, "code")?))))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_device_key_new(private_key: *mut IkBytes) -> c_int {
+    status(|| {
+        let into = out(private_key)?;
+        *into = bytes_out(DeviceKey::generate().map_err(failed)?.private_bytes().to_vec());
+        Ok(IK_OK)
+    })
+}
+
+unsafe fn device_key_in(data: *const u8, len: usize) -> Result<DeviceKey, c_int> {
+    DeviceKey::from_bytes(bytes_in(data, len)?).map_err(|e| fail(IK_ERR_ARGUMENT, e))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_device_receive_code(private_key: *const u8, len: usize) -> *mut c_char {
+    pointer(|| Ok(string_out(device_key_in(private_key, len)?.receive_code())))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_receive_code_check(code: *const c_char) -> c_int {
+    status(|| {
+        let code = text_in(code, "receive code")?;
+        Ok(if share::public_key_from(code).is_some() {
+            1
+        } else if share::looks_like_receive_code(code) {
+            2
+        } else {
+            0
+        })
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_lock_for_device(data: *const u8, len: usize, receive_code: *const c_char, name: *const c_char, out_pdf: *mut IkBytes) -> c_int {
+    status(|| {
+        let into = out(out_pdf)?;
+        let recipient = share::public_key_from(text_in(receive_code, "receive code")?)
+            .ok_or_else(|| fail(IK_ERR_ARGUMENT, "That receive code isn't right. Check it was copied in full."))?;
+        let locked = share::lock_for(&recipient, text_in(name, "name")?, bytes_in(data, len)?).map_err(failed)?;
+        *into = bytes_out(share::wrap_locked(&locked).map_err(failed)?);
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_is_device_locked(data: *const u8, len: usize) -> c_int {
+    status(|| Ok(share::is_device_locked(bytes_in(data, len)?) as c_int))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_open_device_locked(
+    data: *const u8,
+    len: usize,
+    private_key: *const u8,
+    key_len: usize,
+    name: *mut *mut c_char,
+    out_pdf: *mut IkBytes,
+) -> c_int {
+    status(|| {
+        let into = out(out_pdf)?;
+        let key = device_key_in(private_key, key_len)?;
+        match share::open_device_locked(bytes_in(data, len)?, &key) {
+            Ok((sent_as, pdf)) => {
+                if let Some(name) = name.as_mut() {
+                    *name = string_out(sent_as);
+                }
+                *into = bytes_out(pdf);
+                Ok(IK_OK)
+            }
+            Err(LockedError::OtherDevice) => Err(fail(IK_ERR_OTHER_DEVICE, "This PDF was locked for someone else's device.")),
+            Err(LockedError::Damaged) => Err(fail(IK_ERR_DAMAGED, "This locked PDF is damaged and can't be opened.")),
+        }
+    })
+}
+
+/// A pickup code and what comes from it.
+pub struct IkPickup(Pickup);
+
+#[no_mangle]
+pub extern "C" fn ik_pickup_new() -> *mut IkPickup {
+    pointer(|| Ok(Box::into_raw(Box::new(IkPickup(share::new_pickup().map_err(failed)?)))))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_pickup_read(text: *const c_char, nearby: *mut *mut c_char) -> *mut IkPickup {
+    pointer(|| {
+        let Some((pickup, addresses)) = share::read_pickup(text_in(text, "pickup code")?) else {
+            return Err(fail(IK_ERR_ARGUMENT, "That isn't a pickup code. Check it was copied in full."));
+        };
+        if let Some(nearby) = nearby.as_mut() {
+            *nearby = json_out(&addresses)?;
+        }
+        Ok(Box::into_raw(Box::new(IkPickup(pickup))))
+    })
+}
+
+unsafe fn pickup_in<'a>(pickup: *const IkPickup) -> Result<&'a Pickup, c_int> {
+    // SAFETY: the caller passes a pickup from ik_pickup_new or ik_pickup_read, or null
+    pickup.as_ref().map(|p| &p.0).ok_or_else(|| fail(IK_ERR_ARGUMENT, "No pickup code was given."))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_pickup_info(pickup: *const IkPickup) -> *mut c_char {
+    pointer(|| {
+        let p = pickup_in(pickup)?;
+        json_out(&serde_json::json!({ "code": p.code, "id": p.id, "check": p.check, "deleteToken": p.delete_token }))
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_pickup_link(pickup: *const IkPickup, nearby: *const c_char) -> *mut c_char {
+    pointer(|| {
+        let addresses: Vec<String> = if nearby.is_null() { Vec::new() } else { json_in(nearby, "addresses")? };
+        Ok(string_out(share::pickup_link(pickup_in(pickup)?, &addresses)))
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_pickup_seal(pickup: *const IkPickup, name: *const c_char, data: *const u8, len: usize, sealed: *mut IkBytes) -> c_int {
+    status(|| {
+        let into = out(sealed)?;
+        *into = bytes_out(share::seal_for_pickup(pickup_in(pickup)?, text_in(name, "name")?, bytes_in(data, len)?).map_err(failed)?);
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_pickup_open(pickup: *const IkPickup, data: *const u8, len: usize, name: *mut *mut c_char, file: *mut IkBytes) -> c_int {
+    status(|| {
+        let into = out(file)?;
+        let (sent_as, bytes) = share::open_pickup(pickup_in(pickup)?, bytes_in(data, len)?)
+            .ok_or_else(|| fail(IK_ERR_DAMAGED, "This file didn't come with that code, or it was damaged on the way."))?;
+        if let Some(name) = name.as_mut() {
+            *name = string_out(sent_as);
+        }
+        *into = bytes_out(bytes);
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_pickup_free(pickup: *mut IkPickup) {
+    if !pickup.is_null() {
+        // SAFETY: made by ik_pickup_new or ik_pickup_read, freed once
+        drop(Box::from_raw(pickup));
+    }
 }

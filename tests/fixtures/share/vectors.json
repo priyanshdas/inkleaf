@@ -1,0 +1,25 @@
+{
+ "devicePkcs8": "MC4CAQAwBQYDK2VuBCIEIEiGTvv0n6mHv91kE056PBXmaUzncfUDMX1l66WkVLRN",
+ "receiveCode": "5X2RZ3QNG6K3Z7MDCPMHHE6X21GXJQ96S60T2NPA9M9JNE5X25PE3V8",
+ "pickupCode": "PP2MS-QP55Q-3W5SK-2V0NF-2NTE",
+ "pickupId": "PP2MSQP",
+ "pickupCheck": "4db663895cc2f78a0f0f04252fced66d",
+ "pickupDeleteToken": "6099ad292baafb16d3b4357e54809cc8",
+ "pickupLink": "https://priyanshdas.github.io/inkleaf/get/#PP2MSQP55Q3W5SK2V0NF2NTE&l=192.168.1.20:52114",
+ "base32": [
+  [
+   "AAECAwQFBgcICQ==",
+   "000G40R40M30E209"
+  ],
+  [
+   "/w==",
+   "ZW"
+  ],
+  [
+   "3q2+7w==",
+   "VTPVXVR"
+  ]
+ ],
+ "cleaned": "ABC01112X",
+ "grouped": "ABCDE-FGHJK-MNPQR-STVWX-12"
+}

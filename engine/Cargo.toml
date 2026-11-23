@@ -28,3 +28,6 @@ ttf-parser = "0.25"
 subsetter = "0.2"
 unicode-bidi = "0.3"
 png = "0.18"
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+aes-gcm = "0.10"
+hkdf = "0.13.0"
