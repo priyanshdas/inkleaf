@@ -266,6 +266,22 @@ int ik_text_measure(const char *style, double *width, double *height);
  */
 char *ik_text_missing_scripts(const char *style);
 
+/*
+ * PDF/A-2b, for archiving. Fonts the file only names are embedded using the
+ * Liberation fonts in `fonts_dir` (the repo's assets/fonts/liberation), which
+ * have the same widths, so nothing moves. `title` is used if the file has
+ * none. `report` (may be NULL) gets JSON: {"warnings": [...], "fontsEmbedded": n}.
+ */
+int ik_file_pdfa(const uint8_t *data, size_t len, const char *title, const char *fonts_dir, IkBytes *out, char **report);
+
+/*
+ * Compares two PDFs word by word (both unlocked). `changes` gets JSON:
+ * [{"removed": [Word], "added": [Word]}], where a Word is
+ * {"text", "page" (index in its file), "quad": [[x, y] × 4]}. Fails with a
+ * message when the files are too different to compare this way.
+ */
+int ik_compare(const uint8_t *first, size_t first_len, const uint8_t *second, size_t second_len, char **changes);
+
 /* --- editing ---------------------------------------------------------------------- */
 
 /*

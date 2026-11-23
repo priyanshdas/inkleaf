@@ -1089,3 +1089,30 @@ pub unsafe extern "C" fn ik_images_to_pdf(images: *const IkBytes, count: usize, 
         Ok(IK_OK)
     })
 }
+
+// --- PDF/A and compare -------------------------------------------------------------------------------
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_file_pdfa(data: *const u8, len: usize, title: *const c_char, fonts_dir: *const c_char, into: *mut IkBytes, report: *mut *mut c_char) -> c_int {
+    status(|| {
+        let into = out(into)?;
+        let title = optional_text_in(title, "title")?.unwrap_or("Document");
+        let fonts = text_in(fonts_dir, "fonts folder")?;
+        let made = pdf::pdfa::to_pdfa(bytes_in(data, len)?, title, Path::new(fonts)).map_err(failed)?;
+        if let Some(r) = report.as_mut() {
+            *r = json_out(&serde_json::json!({ "warnings": made.warnings, "fontsEmbedded": made.fonts_embedded }))?;
+        }
+        *into = bytes_out(made.bytes);
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_compare(first: *const u8, first_len: usize, second: *const u8, second_len: usize, changes: *mut *mut c_char) -> c_int {
+    status(|| {
+        let into = out(changes)?;
+        let found = crate::compare::compare(&pdfium()?, bytes_in(first, first_len)?, bytes_in(second, second_len)?).map_err(failed)?;
+        *into = json_out(&found)?;
+        Ok(IK_OK)
+    })
+}

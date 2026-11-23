@@ -24,7 +24,7 @@ Electron 3.x stays the released version until 4.0 matches it.
 
 - [x] New repo, InkLeaf Native (`engine/` now; `desktop/` and `android/` to come)
 - [x] PDFium pinned to the build 3.x ships (chromium/8057), fetched and hash-checked by `tools/fetch-pdfium.mjs`
-- [x] One C header for both apps (`engine/include/inkleaf_engine.h`, 83 functions)
+- [x] One C header for both apps (`engine/include/inkleaf_engine.h`, 85 functions)
 - [x] Builds and passes its tests on Windows and Linux
 - [ ] Decide where the repo lives on GitHub
 - [ ] Builds run automatically on GitHub (Windows, Linux, Android)
@@ -96,8 +96,8 @@ Electron 3.x stays the released version until 4.0 matches it.
 - [x] Redact PDF
 - [x] PDF to JPG (pages as PNG or JPEG, edits included)
 - [x] JPG to PDF (pictures as pages)
-- [ ] PDF to PDF/A
-- [ ] Compare PDF
+- [x] PDF to PDF/A (PDF/A-2b; check once with veraPDF on a real file)
+- [x] Compare PDF
 - [ ] OCR: a searchable text layer on scanned pages (native Tesseract)
 - [ ] Enhance pages (sharper scans, fixed faded pages)
 - [ ] Share securely (locked copies, receive codes)

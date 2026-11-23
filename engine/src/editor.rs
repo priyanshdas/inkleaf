@@ -253,7 +253,7 @@ impl Editor {
             while at < hay.len() {
                 match match_at(&hay, at, &needle) {
                     Some(end) => {
-                        found.push(Match { page_id: page_id.clone(), quads: quads(&text, at, end) });
+                        found.push(Match { page_id: page_id.clone(), quads: runs::outline(&text, at, end) });
                         at = end.max(at + 1);
                     }
                     None => at += 1,
@@ -341,7 +341,7 @@ impl Editor {
     pub fn selection_quads(&mut self, page_id: &str, from: usize, to: usize) -> Result<Vec<[[f64; 2]; 4]>, String> {
         let text = self.text(page_id)?;
         let (a, b) = (from.min(to).min(text.chars.len()), from.max(to).min(text.chars.len()));
-        Ok(quads(&text, a, b))
+        Ok(runs::outline(&text, a, b))
     }
 
     // --- blank pages ------------------------------------------------------------------
@@ -478,44 +478,4 @@ pub struct Match {
     /// Each outline's corners in user space: top-left, top-right,
     /// bottom-right, bottom-left (as the text reads).
     pub quads: Vec<[[f64; 2]; 4]>,
-}
-
-/// Outlines around characters start..end, one per line they're on.
-fn quads(text: &PageText, start: usize, end: usize) -> Vec<[[f64; 2]; 4]> {
-    let mut out = Vec::new();
-    let mut i = start;
-    while i < end {
-        // skip line breaks; each line gets its own outline
-        let c = &text.chars[i];
-        if c.ch == '\r' || c.ch == '\n' {
-            i += 1;
-            continue;
-        }
-        let (x, y, angle, size) = (c.origin[0], c.origin[1], c.angle, c.font_size.max(1.0));
-        let to_frame = Affine::translate(-x, -y).then(&Affine::rotate(-angle));
-        let mut right = 0.0f64;
-        while i < end {
-            let c = &text.chars[i];
-            if c.ch == '\r' || c.ch == '\n' {
-                break;
-            }
-            let (_, ly) = to_frame.apply(c.origin[0], c.origin[1]);
-            if ly.abs() > size * 0.3 {
-                break;
-            }
-            let [l, b, r, t] = c.bounds;
-            for (px, py) in [(l, b), (r, b), (l, t), (r, t)] {
-                right = right.max(to_frame.apply(px, py).0);
-            }
-            i += 1;
-        }
-        let back = Affine::rotate(angle).then(&Affine::translate(x, y));
-        let corner = |lx: f64, ly: f64| {
-            let (px, py) = back.apply(lx, ly);
-            [px, py]
-        };
-        let (top, bottom) = (size * runs::ASCENT, -size * runs::DESCENT);
-        out.push([corner(0.0, top), corner(right, top), corner(right, bottom), corner(0.0, bottom)]);
-    }
-    out
 }

@@ -26,6 +26,7 @@ engine/            the shared engine (Rust)
   tests/           Rust tests, and tests/c for a C++ program using the header
 tests/fixtures/    sample PDFs the tests use
 tests/fonts/       fonts the tests use (see its README for licences)
+assets/            files the engine and apps share: the Liberation fonts
 tools/             fetch-pdfium.mjs, and the script behind base14.rs
 PROGRESS.md        what's done and what's left, with tick boxes
 ```

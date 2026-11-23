@@ -4,6 +4,7 @@
 //! WebAssembly inside InkLeaf 3.x, now called natively.
 
 pub mod acroform;
+pub mod pdfa;
 pub mod base14;
 pub mod compress;
 pub mod fonts;

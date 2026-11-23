@@ -201,6 +201,18 @@ int main(int argc, char **argv) {
     ik_bytes_free(pictures[1]);
     ik_pdf_close(pages_pdf);
 
+    // --- PDF/A and compare ---
+    IkBytes archived{};
+    char *report = nullptr;
+    std::string liberation = std::string(argv[2]) + "/../../assets/fonts/liberation";
+    check(ik_file_pdfa(sample.data(), sample.size(), "Sample", liberation.c_str(), &archived, &report) == IK_OK &&
+              take(report).find("\"fontsEmbedded\":") != std::string::npos,
+          "makes a PDF/A copy");
+    char *differences = nullptr;
+    check(ik_compare(sample.data(), sample.size(), archived.data, archived.len, &differences) == IK_OK && take(differences) == "[]",
+          "and it has the same words as the original");
+    ik_bytes_free(archived);
+
     // drawing from several threads at once, as a thumbnail strip and the main view would
     std::vector<std::thread> threads;
     int drawn = 0;

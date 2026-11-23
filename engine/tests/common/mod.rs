@@ -32,7 +32,16 @@ pub fn fixture(name: &str) -> Vec<u8> {
 }
 
 pub fn font_path(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fonts").join(name)
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    // the Liberation fonts are shared with the apps (PDF/A needs them too)
+    if name.starts_with("Liberation") {
+        return root.join("assets/fonts/liberation").join(name);
+    }
+    root.join("tests/fonts").join(name)
+}
+
+pub fn liberation_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../assets/fonts/liberation")
 }
 
 /// Gives the engine the test fonts, the way the apps give it the installed
