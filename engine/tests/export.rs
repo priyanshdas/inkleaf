@@ -8,7 +8,7 @@ mod common;
 use common::{fixture, pdfium};
 use inkleaf_engine::document::Document;
 use inkleaf_engine::export::{export, export_batch};
-use inkleaf_engine::model::{Annot, Fill, Ink, Line, Note, OutlineItem, Rect, Shape, Stamp};
+use inkleaf_engine::model::{Annot, Fill, Ink, Line, Note, OutlineItem, Rect, Shape, Field, FieldKind};
 use inkleaf_engine::pdfium::{Bitmap, PdfDocument, RenderRequest};
 use lopdf::{dictionary, Object, Stream};
 
@@ -303,10 +303,21 @@ fn edited_bookmarks_replace_the_files_own() {
 fn work_that_cant_be_saved_yet_stops_the_save() {
     let mut doc = sample();
     let page = doc.pages()[0].id.clone();
-    let stamp = Stamp { id: "s".into(), x: 10.0, y: 10.0, w: 120.0, h: 40.0, label: "PAID".into(), color: "#0a0".into(), date: None, angle: 0.0 };
-    doc.add_annot(&page, Annot::Stamp(stamp));
+    let field = Field {
+        id: "f".into(),
+        x: 10.0,
+        y: 10.0,
+        w: 120.0,
+        h: 20.0,
+        kind: FieldKind::Text,
+        name: "Name".into(),
+        options: vec![],
+        required: false,
+        angle: 0.0,
+    };
+    doc.add_annot(&page, Annot::Field(field));
     let error = export(&doc, None).unwrap_err();
-    assert!(error.contains("stamps") && error.contains("nothing was saved"), "{error}");
+    assert!(error.contains("form fields") && error.contains("nothing was saved"), "{error}");
 }
 
 /// Not a check: writes a saved page with marks to target/look.ppm for a person to look at.

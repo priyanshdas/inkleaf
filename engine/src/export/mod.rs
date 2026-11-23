@@ -13,11 +13,13 @@
 //! document that uses any of them stops with a message saying so, rather
 //! than quietly leaving them out.
 
+mod image;
+mod stamp;
 mod text;
 
 use crate::document::Document as EditDoc;
 use crate::model::{Annot, Fill, Ink, Line, Note, OutlineItem, PageRef, Shape};
-use text::{Fonts, Frame};
+use text::{Writer, Frame};
 use crate::pdf::{self, RedactJob};
 use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream, StringFormat};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -88,8 +90,6 @@ fn not_yet_supported(doc: &EditDoc, pages: &[&PageRef]) -> Result<(), String> {
     for page in pages {
         for a in doc.annots(&page.id) {
             match a {
-                Annot::Stamp(_) => missing.insert("stamps"),
-                Annot::Image(_) => missing.insert("pictures and signatures"),
                 Annot::Field(_) => missing.insert("new form fields"),
                 _ => false,
             };
@@ -97,9 +97,6 @@ fn not_yet_supported(doc: &EditDoc, pages: &[&PageRef]) -> Result<(), String> {
     }
     if !doc.forms().is_empty() {
         missing.insert("filled-in forms");
-    }
-    if !doc.decor().is_empty() {
-        missing.insert("watermarks, page numbers, headers and footers");
     }
     if missing.is_empty() {
         return Ok(());
@@ -195,12 +192,12 @@ fn build<'a>(doc: &EditDoc, pages: &[&PageRef], whole: bool, bytes_for: &dyn Fn(
         forget_pages(&mut out, &dropped);
     }
 
-    let mut fonts = Fonts::default();
+    let mut writer = Writer::default();
     for (page, id) in pages.iter().zip(&kids) {
-        decorate_page(&mut out, *id, page, doc, &mut fonts)?;
+        decorate_page(&mut out, *id, page, doc, &mut writer)?;
     }
-    let warnings: Vec<String> = fonts.warnings.iter().cloned().collect();
-    fonts.finish(&mut out)?;
+    let warnings: Vec<String> = writer.warnings.iter().cloned().collect();
+    writer.finish(&mut out)?;
     if let Some(outline) = doc.outline() {
         let refs: HashMap<&str, ObjectId> = pages.iter().zip(&kids).map(|(p, id)| (p.id.as_str(), *id)).collect();
         write_outline(&mut out, outline, &refs)?;
@@ -404,6 +401,7 @@ struct Canvas {
     ops: String,
     states: Vec<(String, Dictionary)>,
     fonts: Vec<(String, ObjectId)>,
+    images: Vec<(String, ObjectId)>,
 }
 
 impl Canvas {
@@ -414,6 +412,16 @@ impl Canvas {
         }
         let name = format!("IkF{}", self.fonts.len());
         self.fonts.push((name.clone(), id));
+        name
+    }
+
+    /// The name this page's drawing uses for a picture.
+    fn image(&mut self, id: ObjectId) -> String {
+        if let Some((name, _)) = self.images.iter().find(|(_, i)| *i == id) {
+            return name.clone();
+        }
+        let name = format!("IkIm{}", self.images.len());
+        self.images.push((name.clone(), id));
         name
     }
 
@@ -574,7 +582,7 @@ impl Canvas {
 }
 
 /// Rotation, crop and marks for one output page.
-fn decorate_page(out: &mut Document, id: ObjectId, page: &PageRef, doc: &EditDoc, fonts: &mut Fonts) -> Result<(), String> {
+fn decorate_page(out: &mut Document, id: ObjectId, page: &PageRef, doc: &EditDoc, writer: &mut Writer) -> Result<(), String> {
     let rotation = doc.display_rotation(page);
     {
         let dict = out.get_dictionary_mut(id).map_err(|e| e.to_string())?;
@@ -597,15 +605,21 @@ fn decorate_page(out: &mut Document, id: ObjectId, page: &PageRef, doc: &EditDoc
     let mut canvas = Canvas::default();
     // highlights first so later marks sit on top of them, as on screen
     annots.iter().filter(|a| matches!(a, Annot::Highlight(_))).for_each(|a| canvas.draw(a));
+    // then watermark, page numbers, header and footer, under everything else
+    for t in crate::decor::decor_texts(doc, page) {
+        text::draw_text(&mut canvas, out, writer, &t.style, Frame { x: t.x, y: t.y, angle: t.angle });
+    }
     for a in annots.iter().filter(|a| !matches!(a, Annot::Highlight(_))) {
         match a {
-            Annot::Text(t) => text::draw_text(&mut canvas, out, fonts, &t.style, Frame { x: t.x, y: t.y, angle: t.angle }),
+            Annot::Text(t) => text::draw_text(&mut canvas, out, writer, &t.style, Frame { x: t.x, y: t.y, angle: t.angle }),
             Annot::Replace(r) => {
                 // the old words are already out of the file; paint over where they were, then write the new ones
                 let c = &r.cover;
                 canvas.fill(&Fill { id: String::new(), x: c.x, y: c.y, w: c.w, h: c.h, color: c.color.clone() }, false);
-                text::draw_text(&mut canvas, out, fonts, &r.style, Frame { x: r.x, y: r.y, angle: r.angle });
+                text::draw_text(&mut canvas, out, writer, &r.style, Frame { x: r.x, y: r.y, angle: r.angle });
             }
+            Annot::Stamp(s) => stamp::draw_stamp(&mut canvas, out, writer, s),
+            Annot::Image(i) => image::draw_image(&mut canvas, out, writer, doc, i),
             other => canvas.draw(other),
         }
     }
@@ -640,7 +654,7 @@ fn add_content(out: &mut Document, page: ObjectId, canvas: Canvas) -> Result<(),
     contents.push(Object::Reference(close));
     contents.push(Object::Reference(ours));
 
-    if !canvas.states.is_empty() || !canvas.fonts.is_empty() {
+    if !canvas.states.is_empty() || !canvas.fonts.is_empty() || !canvas.images.is_empty() {
         let mut resources = own_dictionary(out, page, b"Resources")?;
         let mut merge = |key: &[u8], entries: Vec<(String, Object)>| {
             if entries.is_empty() {
@@ -658,6 +672,7 @@ fn add_content(out: &mut Document, page: ObjectId, canvas: Canvas) -> Result<(),
         };
         merge(b"ExtGState", canvas.states.into_iter().map(|(n, d)| (n, Object::Dictionary(d))).collect());
         merge(b"Font", canvas.fonts.into_iter().map(|(n, id)| (n, Object::Reference(id))).collect());
+        merge(b"XObject", canvas.images.into_iter().map(|(n, id)| (n, Object::Reference(id))).collect());
         out.get_dictionary_mut(page).map_err(|e| e.to_string())?.set("Resources", resources);
     }
     out.get_dictionary_mut(page).map_err(|e| e.to_string())?.set("Contents", contents);

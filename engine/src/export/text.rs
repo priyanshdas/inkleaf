@@ -44,15 +44,18 @@ struct Embedding {
     unicode: BTreeMap<u16, String>,
 }
 
-/// Fonts for one output file, shared by all its pages.
+/// Everything kept while one PDF is being written, shared by all its
+/// pages: fonts, pictures, and things to tell the user.
 #[derive(Default)]
-pub struct Fonts {
+pub struct Writer {
     standard: HashMap<&'static str, ObjectId>,
     embedded: HashMap<String, Embedding>,
+    /// Pictures already in the file, by asset id.
+    pub images: HashMap<String, ObjectId>,
     pub warnings: BTreeSet<String>,
 }
 
-impl Fonts {
+impl Writer {
     pub fn standard(&mut self, out: &mut Document, name: &'static str) -> ObjectId {
         *self.standard.entry(name).or_insert_with(|| {
             out.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => name, "Encoding" => "WinAnsiEncoding" })
@@ -201,9 +204,9 @@ fn begin_text(canvas: &mut Canvas, font: &str, size: f64, ink: [f64; 3], fake_bo
 
 /// One run in a standard font.
 #[allow(clippy::too_many_arguments)]
-fn standard_run(canvas: &mut Canvas, out: &mut Document, fonts: &mut Fonts, style: &TextStyle, run: &Run, ink: [f64; 3], at: (f64, f64), angle: f64) {
+fn standard_run(canvas: &mut Canvas, out: &mut Document, writer: &mut Writer, style: &TextStyle, run: &Run, ink: [f64; 3], at: (f64, f64), angle: f64) {
     let name = text::standard_name(style.font, style.bold, style.italic);
-    let id = fonts.standard(out, name);
+    let id = writer.standard(out, name);
     let resource = canvas.font(id);
     begin_text(canvas, &resource, style.size, ink, false, false, angle, at.0, at.1);
     let hex: String = run.text.chars().filter_map(text::win_ansi).map(|b| format!("{b:02X}")).collect();
@@ -215,14 +218,14 @@ fn standard_run(canvas: &mut Canvas, out: &mut Document, fonts: &mut Fonts, styl
 /// become TJ adjustments, and marks above or below a letter (Hindi vowel
 /// signs, Arabic vowels) use text rise.
 #[allow(clippy::too_many_arguments)]
-fn shaped_run(canvas: &mut Canvas, out: &mut Document, fonts: &mut Fonts, face: &Arc<Face>, style: &TextStyle, run: &Run, ink: [f64; 3], at: (f64, f64), angle: f64) {
+fn shaped_run(canvas: &mut Canvas, out: &mut Document, writer: &mut Writer, face: &Arc<Face>, style: &TextStyle, run: &Run, ink: [f64; 3], at: (f64, f64), angle: f64) {
     let glyphs = text::shape(face, &run.text, run.rtl);
     if glyphs.is_empty() {
         return;
     }
     let k = 1000.0 / face.units_per_em;
     let size = style.size;
-    let embedding = fonts.embedding(out, face);
+    let embedding = writer.embedding(out, face);
 
     // Which text each glyph stands for. A cluster drawn with one glyph is
     // told to the font's map back to Unicode. A cluster drawn with several
@@ -300,7 +303,7 @@ fn shaped_run(canvas: &mut Canvas, out: &mut Document, fonts: &mut Fonts, face: 
 
 /// Draws a text block (new text, or the new words of edited text) the way
 /// the editor lays it out.
-pub fn draw_text(canvas: &mut Canvas, out: &mut Document, fonts: &mut Fonts, style: &TextStyle, frame: Frame) {
+pub fn draw_text(canvas: &mut Canvas, out: &mut Document, writer: &mut Writer, style: &TextStyle, frame: Frame) {
     let lines = text::text_lines(&style.text);
     let (width, height) = text::measure(style);
     let offsets = text::line_offsets(style, width);
@@ -310,7 +313,7 @@ pub fn draw_text(canvas: &mut Canvas, out: &mut Document, fonts: &mut Fonts, sty
     if let Some(family) = &style.family {
         if !text::needs_shaping(&style.text) && text::active_face(style).is_none() {
             let name = crate::text::fonts::family_name(family).unwrap_or_else(|| "its chosen font".into());
-            fonts.warnings.insert(format!(
+            writer.warnings.insert(format!(
                 "Some text couldn't use {name} (it doesn't have every letter typed), so it was saved in a standard font."
             ));
         }
@@ -347,8 +350,8 @@ pub fn draw_text(canvas: &mut Canvas, out: &mut Document, fonts: &mut Fonts, sty
             let width = text::run_width(style, run, size);
             let at = frame.to_user(cursor, baseline);
             match &run.font {
-                RunFont::Face(face) => shaped_run(canvas, out, fonts, face, style, run, ink, at, frame.angle),
-                RunFont::Standard if !run.text.trim().is_empty() => standard_run(canvas, out, fonts, style, run, ink, at, frame.angle),
+                RunFont::Face(face) => shaped_run(canvas, out, writer, face, style, run, ink, at, frame.angle),
+                RunFont::Standard if !run.text.trim().is_empty() => standard_run(canvas, out, writer, style, run, ink, at, frame.angle),
                 RunFont::Standard => {}
                 RunFont::Missing(_) => missing = true,
             }
@@ -369,7 +372,7 @@ pub fn draw_text(canvas: &mut Canvas, out: &mut Document, fonts: &mut Fonts, sty
     }
     canvas.ops += "Q\n";
     if missing {
-        fonts.warnings.insert(
+        writer.warnings.insert(
             "Some text needs a language pack that isn't installed, so it was left out. Install the pack and save again.".into(),
         );
     }

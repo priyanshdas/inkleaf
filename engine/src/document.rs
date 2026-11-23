@@ -78,6 +78,9 @@ pub struct Version {
 
 pub struct Document {
     pub name: String,
+    /// How {date} reads in headers and footers, in the user's own format.
+    /// When none, it's written like "23 Nov 2026".
+    pub date_text: Option<String>,
     pub path: Option<String>,
     pub main_source: String,
     /// Set when the original file was password-protected or locked.
@@ -116,6 +119,7 @@ impl Document {
     pub fn open(bytes: Vec<u8>, name: &str, path: Option<&str>) -> Result<Document, String> {
         let mut doc = Document {
             name: name.to_string(),
+            date_text: None,
             path: path.map(str::to_string),
             main_source: String::new(),
             was_protected: false,
