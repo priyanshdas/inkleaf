@@ -31,3 +31,6 @@ png = "0.18"
 x25519-dalek = { version = "2", features = ["static_secrets"] }
 aes-gcm = "0.10"
 hkdf = "0.13.0"
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+socket2 = { version = "0.6.5", features = ["all"] }
+if-addrs = "0.15.0"

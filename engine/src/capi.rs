@@ -31,6 +31,8 @@ pub const IK_ERR_NO_PDFIUM: c_int = -5;
 pub const IK_ERR_CANCELLED: c_int = -6;
 pub const IK_ERR_ARGUMENT: c_int = -7;
 pub const IK_ERR_OTHER_DEVICE: c_int = -8;
+pub const IK_ERR_GONE: c_int = -9;
+pub const IK_ERR_OFFLINE: c_int = -10;
 
 const DRAW_NO_ANNOTATIONS: c_int = 1 << 0;
 const DRAW_LCD_TEXT: c_int = 1 << 1;
@@ -1374,4 +1376,92 @@ pub unsafe extern "C" fn ik_pickup_free(pickup: *mut IkPickup) {
         // SAFETY: made by ik_pickup_new or ik_pickup_read, freed once
         drop(Box::from_raw(pickup));
     }
+}
+
+// --- sending pickups -----------------------------------------------------------------------------
+
+use crate::send::{self, SendEvent};
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_relay_set(url: *const c_char) -> c_int {
+    status(|| {
+        send::set_relay(optional_text_in(url, "relay address")?);
+        Ok(IK_OK)
+    })
+}
+
+/// Told what happens to a file being sent: state is 0 uploading (with a
+/// percent), 1 uploaded, 2 upload failed (with a message), 3 taken over Wi-Fi.
+pub type IkSendEvent = Option<unsafe extern "C" fn(context: *mut c_void, id: *const c_char, state: c_int, percent: c_int, message: *const c_char)>;
+
+/// The app's function and context, carried to the threads that send.
+struct Listener {
+    f: unsafe extern "C" fn(*mut c_void, *const c_char, c_int, c_int, *const c_char),
+    context: usize,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_pickup_send(pickup: *const IkPickup, sealed: *const u8, len: usize, events: IkSendEvent, context: *mut c_void, nearby: *mut *mut c_char) -> c_int {
+    status(|| {
+        let p = pickup_in(pickup)?;
+        let data = bytes_in(sealed, len)?.to_vec();
+        let listener = events.map(|f| Listener { f, context: context as usize });
+        let report: send::Report = std::sync::Arc::new(move |id: &str, event: SendEvent| {
+            let Some(l) = &listener else { return };
+            let (state, percent, message) = match event {
+                SendEvent::Uploading(p) => (0, p as c_int, String::new()),
+                SendEvent::Uploaded => (1, 100, String::new()),
+                SendEvent::UploadFailed(m) => (2, 0, m),
+                SendEvent::Taken => (3, 100, String::new()),
+            };
+            let id = CString::new(id).unwrap_or_default();
+            let message = CString::new(message).unwrap_or_default();
+            // SAFETY: the app's own function, given back its own context, which it keeps alive while sending
+            unsafe { (l.f)(l.context as *mut c_void, id.as_ptr(), state, percent, message.as_ptr()) };
+        });
+        let addresses = send::start_sending(p, data, report);
+        if let Some(nearby) = nearby.as_mut() {
+            *nearby = json_out(&addresses)?;
+        }
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_pickup_stop(pickup: *const IkPickup) -> c_int {
+    status(|| {
+        send::stop_sending(&pickup_in(pickup)?.id);
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_pickup_fetch(pickup: *const IkPickup, nearby: *const c_char, sealed: *mut IkBytes, via: *mut c_int) -> c_int {
+    status(|| {
+        let into = out(sealed)?;
+        let p = pickup_in(pickup)?;
+        let addresses: Vec<String> = if nearby.is_null() { Vec::new() } else { json_in(nearby, "addresses")? };
+        match send::fetch(p, &addresses) {
+            Ok((data, how)) => {
+                *into = bytes_out(data);
+                if let Some(via) = via.as_mut() {
+                    *via = match how {
+                        send::Via::Wifi => 0,
+                        send::Via::Internet => 1,
+                    };
+                }
+                Ok(IK_OK)
+            }
+            Err(send::FetchError::Gone) => Err(fail(IK_ERR_GONE, "That file isn't there any more. It may have been picked up already, or it was sent more than 7 days ago.")),
+            Err(send::FetchError::Offline) => Err(fail(IK_ERR_OFFLINE, "This device seems to be offline.")),
+        }
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_pickup_forget(pickup: *const IkPickup) -> c_int {
+    status(|| {
+        send::forget(pickup_in(pickup)?);
+        Ok(IK_OK)
+    })
 }

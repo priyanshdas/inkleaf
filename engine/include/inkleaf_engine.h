@@ -53,7 +53,11 @@ enum {
     /* A bad argument: a null pointer, an unknown id, JSON that doesn't fit. */
     IK_ERR_ARGUMENT = -7,
     /* A locked PDF meant for someone else's device. */
-    IK_ERR_OTHER_DEVICE = -8
+    IK_ERR_OTHER_DEVICE = -8,
+    /* A pickup that isn't there any more: picked up, deleted, or past 7 days. */
+    IK_ERR_GONE = -9,
+    /* No connection to the internet. */
+    IK_ERR_OFFLINE = -10
 };
 
 /* What went wrong in this thread's last failed call. Valid until its next call. */
@@ -601,6 +605,50 @@ int ik_pickup_seal(const IkPickup *pickup, const char *name, const uint8_t *data
 int ik_pickup_open(const IkPickup *pickup, const uint8_t *data, size_t len, char **name, IkBytes *file);
 
 void ik_pickup_free(IkPickup *pickup);
+
+/* --- sending pickups ------------------------------------------------------------- */
+
+/*
+ * A sealed pickup travels straight over the same Wi-Fi when the other
+ * device is on it, and through the relay otherwise. Works with 3.x on the
+ * other end. The relay only ever sees scrambled bytes.
+ */
+
+/* Uses another relay (someone's own, or a test one); NULL goes back to InkLeaf's. */
+int ik_relay_set(const char *url);
+
+enum { IK_SEND_UPLOADING = 0, IK_SEND_UPLOADED = 1, IK_SEND_UPLOAD_FAILED = 2, IK_SEND_TAKEN = 3 };
+
+/*
+ * Told what happens to a file being sent, from the engine's own threads:
+ * uploading (with `percent`), uploaded, upload failed (with `message`), or
+ * taken by someone on the same Wi-Fi.
+ */
+typedef void (*IkSendEvent)(void *context, const char *id, int state, int percent, const char *message);
+
+/*
+ * Offers sealed data (from ik_pickup_seal) on this network straight away
+ * and uploads it to the relay in the background. `nearby` (may be NULL)
+ * gets this device's Wi-Fi addresses as JSON, for ik_pickup_link's QR code.
+ * Keep `context` alive until the upload has finished or failed and
+ * ik_pickup_stop has been called.
+ */
+int ik_pickup_send(const IkPickup *pickup, const uint8_t *sealed, size_t len, IkSendEvent events, void *context, char **nearby);
+
+/* Stops offering it on this network (it stays on the relay until picked up). */
+int ik_pickup_stop(const IkPickup *pickup);
+
+/*
+ * Gets sealed data: from the same Wi-Fi if it's there (by `nearby`, the
+ * addresses ik_pickup_read found, which may be NULL, or by asking around),
+ * otherwise from the relay. `via` (may be NULL) is 0 for Wi-Fi, 1 for the
+ * internet. IK_ERR_GONE or IK_ERR_OFFLINE when it can't. Takes up to a few
+ * seconds, longer for big files: run it away from the interface thread.
+ */
+int ik_pickup_fetch(const IkPickup *pickup, const char *nearby, IkBytes *sealed, int *via);
+
+/* Once it's opened: removes it from the relay, so nobody else can fetch even the scrambled copy. */
+int ik_pickup_forget(const IkPickup *pickup);
 
 #ifdef __cplusplus
 }

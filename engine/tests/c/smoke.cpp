@@ -6,6 +6,8 @@
 
 #include "inkleaf_engine.h"
 
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -273,6 +275,27 @@ int main(int argc, char **argv) {
               ik_pickup_open(receiving, sealed.data, sealed.len, nullptr, &got) == IK_OK && got.len == sample.size(),
           "and its QR link opens it");
     check(take(ik_pickup_info(receiving)).find("\"deleteToken\"") != std::string::npos, "with what the relay needs");
+    // sending it over this network; the relay is out of reach on purpose
+    ik_relay_set("http://127.0.0.1:9");
+    struct Told { std::atomic<int> failed{0}; } told;
+    auto on_event = [](void *context, const char *, int state, int, const char *) {
+        if (state == IK_SEND_UPLOAD_FAILED) static_cast<Told *>(context)->failed = 1;
+    };
+    char *addresses = nullptr;
+    check(ik_pickup_send(sending, sealed.data, sealed.len, on_event, &told, &addresses) == IK_OK, "offers it on this network");
+    IkBytes fetched{};
+    int via = -1;
+    check(ik_pickup_fetch(receiving, addresses, &fetched, &via) == IK_OK && via == 0 && fetched.len == sealed.len,
+          "and another device gets it over Wi-Fi");
+    ik_string_free(addresses);
+    ik_bytes_free(fetched);
+    for (int i = 0; i < 200 && !told.failed; i++) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    check(told.failed == 1, "says when the relay can't be reached");
+    ik_pickup_stop(sending);
+    IkPickup *unknown = ik_pickup_new();
+    check(ik_pickup_fetch(unknown, nullptr, &fetched, &via) == IK_ERR_OFFLINE, "an unreachable relay is offline, not a crash");
+    ik_pickup_free(unknown);
+    ik_relay_set(nullptr);
     ik_bytes_free(got);
     ik_bytes_free(sealed);
     ik_pickup_free(sending);

@@ -73,6 +73,9 @@ tests run when Tesseract is found: on Linux `apt install libtesseract5
 tesseract-ocr-eng` is enough; elsewhere set `INKLEAF_TESSERACT` to the
 library and `INKLEAF_TESSDATA` to the models folder. Without it they skip.
 
+Sending pickups has one test that uses the real relay and Vercel Blob; it
+only runs when asked: `cargo test --test send -- --ignored`.
+
 To see a page the way the engine draws it:
 
 ```sh
