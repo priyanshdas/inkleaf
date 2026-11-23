@@ -1536,3 +1536,45 @@ pub unsafe extern "C" fn ik_translation_free(t: *mut IkTranslation) {
         drop(Box::from_raw(t));
     }
 }
+
+// --- converting other files to PDF ---------------------------------------------------------------
+
+#[no_mangle]
+pub extern "C" fn ik_office_find() -> *mut c_char {
+    pointer(|| Ok(crate::convert::find_office().map(|p| string_out(p.to_string_lossy().into_owned())).unwrap_or(std::ptr::null_mut())))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_convert_to_pdf(
+    name: *const c_char,
+    data: *const u8,
+    len: usize,
+    soffice: *const c_char,
+    office_profile: *const c_char,
+    pdf: *mut IkBytes,
+    details: *mut *mut c_char,
+) -> c_int {
+    status(|| {
+        let into = out(pdf)?;
+        let office = match (optional_text_in(soffice, "LibreOffice")?, optional_text_in(office_profile, "LibreOffice profile")?) {
+            (Some(program), Some(profile)) => Some(crate::convert::Office { soffice: program.into(), profile: profile.into() }),
+            (Some(_), None) => return Err(fail(IK_ERR_ARGUMENT, "LibreOffice needs a profile folder too.")),
+            _ => None,
+        };
+        let result = crate::convert::to_pdf(text_in(name, "file name")?, bytes_in(data, len)?, office.as_ref()).map_err(failed)?;
+        let (kind, about) = match result {
+            crate::convert::ToPdf::Pdf { bytes, notes } => {
+                *into = bytes_out(bytes);
+                (0, serde_json::json!({ "notes": notes }))
+            }
+            crate::convert::ToPdf::Html { html, page, notes } => {
+                *into = IkBytes { data: std::ptr::null_mut(), len: 0 };
+                (1, serde_json::json!({ "html": html, "page": page, "notes": notes }))
+            }
+        };
+        if let Some(details) = details.as_mut() {
+            *details = json_out(&about)?;
+        }
+        Ok(kind)
+    })
+}

@@ -5,6 +5,7 @@
 //! - `pdfium`: drawing pages and reading their text, with PDFium.
 //! - `model` and `document`: what you've done to a document, with undo.
 //! - `compare`: two PDFs word by word.
+//! - `convert`: other files to PDF (LibreOffice, or HTML for the app to print).
 //! - `decor`: watermark, page numbers, header and footer, as text per page.
 //! - `editor`: a document together with PDFium, drawn the way the editor shows it.
 //! - `capi`: the C interface the apps call (see include/inkleaf_engine.h).
@@ -22,6 +23,7 @@
 
 pub mod capi;
 pub mod compare;
+pub mod convert;
 pub mod decor;
 pub mod document;
 pub mod editor;

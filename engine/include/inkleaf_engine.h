@@ -698,6 +698,41 @@ int ik_translation_finish(IkTranslation *t, IkEditor *editor, int *missed);
 
 void ik_translation_free(IkTranslation *t);
 
+/* --- converting other files to PDF --------------------------------------------------- */
+
+/*
+ * Word, Excel, PowerPoint, OpenDocument, CSV, text, Markdown, HTML and
+ * pictures to PDF, as 3.x did. With LibreOffice installed, office files go
+ * through it and keep their exact layout. Otherwise InkLeaf's own
+ * converters make a print-ready HTML page, which the app prints with the
+ * system's web engine (WebView2 on Windows, WebView on Android, Qt
+ * WebEngine on Linux).
+ */
+
+/* Where LibreOffice's program is, or NULL when it isn't installed. Desktop only. */
+char *ik_office_find(void);
+
+enum { IK_CONVERTED_PDF = 0, IK_CONVERTED_HTML = 1 };
+
+/*
+ * Converts one file (`name` says its type, by extension). `soffice` is
+ * LibreOffice's program (from ik_office_find) or NULL not to use it, and
+ * `office_profile` a folder of the app's own for LibreOffice's settings.
+ *
+ * Returns IK_CONVERTED_PDF with the PDF in `pdf`, or IK_CONVERTED_HTML with
+ * `pdf` empty and the page to print in `details`:
+ *   {"html", "page": {"width"?, "height"? (inches; A4 when missing),
+ *    "landscape", "margin"? (inches; 0.8 when missing), "backgrounds",
+ *    "cssPageSize", "offline"}, "notes": [{"code", "text"}]}
+ * With "offline", print with scripts off and nothing loaded but the page
+ * itself and data: pictures. `details` (may be NULL) has "notes" either way:
+ * things to tell the user about how faithful the result is, each with a
+ * code ("built-in", "simplified", "web-offline") for showing it translated.
+ * Pictures other than PNG and JPEG should be made PNG first.
+ */
+int ik_convert_to_pdf(const char *name, const uint8_t *data, size_t len, const char *soffice, const char *office_profile,
+                      IkBytes *pdf, char **details);
+
 #ifdef __cplusplus
 }
 #endif

@@ -322,6 +322,21 @@ int main(int argc, char **argv) {
           "and puts them on its pages");
     ik_editor_free(to_translate);
 
+    // --- converting to PDF ---
+    std::string csv = "Room,Rate\nDeluxe,8500\n";
+    IkBytes converted{};
+    char *details = nullptr;
+    check(ik_convert_to_pdf("rates.csv", reinterpret_cast<const uint8_t *>(csv.data()), csv.size(), nullptr, nullptr, &converted, &details) ==
+                  IK_CONVERTED_HTML &&
+              converted.len == 0 && take(details).find("<th>Room</th>") != std::string::npos,
+          "turns a CSV file into a page to print");
+    check(ik_convert_to_pdf("a.pdf", sample.data(), sample.size(), nullptr, nullptr, &converted, nullptr) == IK_CONVERTED_PDF && converted.len == sample.size(),
+          "and a PDF stays as it is");
+    ik_bytes_free(converted);
+    check(ik_convert_to_pdf("old.xls", sample.data(), 10, nullptr, nullptr, &converted, nullptr) == IK_ERR_FAILED &&
+              std::string(ik_last_error()).find("LibreOffice") != std::string::npos,
+          "and says when LibreOffice is needed");
+
     // --- OCR, when Tesseract is around (INKLEAF_TESSERACT and INKLEAF_TESSDATA) ---
     const char *tesseract = std::getenv("INKLEAF_TESSERACT");
     const char *tessdata = std::getenv("INKLEAF_TESSDATA");
