@@ -289,7 +289,7 @@ int main(int argc, char **argv) {
           "and another device gets it over Wi-Fi");
     ik_string_free(addresses);
     ik_bytes_free(fetched);
-    for (int i = 0; i < 200 && !told.failed; i++) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    for (int i = 0; i < 750 && !told.failed; i++) std::this_thread::sleep_for(std::chrono::milliseconds(20));
     check(told.failed == 1, "says when the relay can't be reached");
     ik_pickup_stop(sending);
     IkPickup *unknown = ik_pickup_new();

@@ -44,12 +44,14 @@ const DRAW_ENHANCED: c_int = 1 << 4;
 
 thread_local! {
     static LAST_ERROR: RefCell<CString> = RefCell::new(CString::default());
+    static LAST_CODE: std::cell::Cell<c_int> = const { std::cell::Cell::new(IK_OK) };
 }
 
 /// Remembers why a call failed and hands back its code.
 fn fail(code: c_int, why: impl Into<String>) -> c_int {
     let why = why.into().replace('\0', " ");
     LAST_ERROR.with(|e| *e.borrow_mut() = CString::new(why).unwrap_or_default());
+    LAST_CODE.with(|c| c.set(code));
     code
 }
 
@@ -84,6 +86,11 @@ fn pointer<T>(f: impl FnOnce() -> Result<*mut T, c_int>) -> *mut T {
 #[no_mangle]
 pub extern "C" fn ik_last_error() -> *const c_char {
     LAST_ERROR.with(|e| e.borrow().as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn ik_last_error_code() -> c_int {
+    LAST_CODE.with(|c| c.get())
 }
 
 #[no_mangle]

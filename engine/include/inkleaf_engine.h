@@ -63,6 +63,9 @@ enum {
 /* What went wrong in this thread's last failed call. Valid until its next call. */
 const char *ik_last_error(void);
 
+/* The code (IK_ERR_*) of this thread's last failed call: for calls that give back NULL. */
+int ik_last_error_code(void);
+
 /* The engine's version, such as "4.0.0-dev". */
 const char *ik_version(void);
 

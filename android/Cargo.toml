@@ -1,0 +1,16 @@
+[package]
+name = "inkleaf-android"
+version = "4.0.0-dev"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The JNI layer the Android app calls: the engine, for Kotlin."
+
+[lib]
+# libinkleaf.so, loaded by the app with System.loadLibrary("inkleaf")
+name = "inkleaf"
+crate-type = ["cdylib"]
+
+[dependencies]
+inkleaf-engine = { path = "../engine" }
+jni = "0.21"

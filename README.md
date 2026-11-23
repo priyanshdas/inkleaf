@@ -24,14 +24,18 @@ engine/            the shared engine (Rust)
                    compress, protect
   src/capi.rs      the C interface itself
   tests/           Rust tests, and tests/c for a C++ program using the header
+android/           the engine for the Android app
+  src/lib.rs       the JNI layer: the C interface for Kotlin
+  kotlin/          Native.kt, what the Kotlin app calls
+  tests/           EngineCheck.java, which runs the JNI layer in a Java VM
 tests/fixtures/    sample PDFs the tests use
 tests/fonts/       fonts the tests use (see its README for licences)
 assets/            files the engine and apps share: the Liberation fonts
-tools/             fetch-pdfium.mjs, and the script behind base14.rs
+tools/             fetch-pdfium.mjs, build-android.mjs, and the script behind base14.rs
 PROGRESS.md        what's done and what's left, with tick boxes
 ```
 
-Still to come: `desktop/` (Qt) and `android/` (Compose).
+Still to come: `desktop/` (Qt), and the Compose app itself.
 
 ## How the engine fits together
 
@@ -75,6 +79,29 @@ library and `INKLEAF_TESSDATA` to the models folder. Without it they skip.
 
 Sending pickups has one test that uses the real relay and Vercel Blob; it
 only runs when asked: `cargo test --test send -- --ignored`.
+
+### Android
+
+The Android app loads `libinkleaf.so` (the engine with its JNI layer) and
+`libpdfium.so`, and calls the engine through `android/kotlin/…/Native.kt`.
+To build both for every kind of phone (64-bit and 32-bit ARM, and the
+emulators), for Android 7.0 and newer:
+
+```sh
+cargo install cargo-ndk
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+ANDROID_NDK_HOME=/path/to/ndk/29.0.14206865 node tools/build-android.mjs
+```
+
+They land in `android/jniLibs/<abi>/`, for the app's `src/main/jniLibs`. The
+NDK is r29, the same version 3.x builds with, and the 64-bit libraries are
+ready for 16 KB pages, as Google Play requires.
+
+The JNI layer is tested without a phone: `node android/tests/run.mjs`
+builds it for this computer and runs every call through a Java VM, using a
+Java stand-in made from `Native.kt` (it also checks that `Native.kt` and the
+Rust side match). It needs a JDK; Android Studio's own works (set
+`JAVA_HOME` to its `jbr` folder).
 
 To see a page the way the engine draws it:
 
