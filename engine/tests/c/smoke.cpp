@@ -301,6 +301,27 @@ int main(int argc, char **argv) {
     ik_pickup_free(sending);
     ik_pickup_free(receiving);
 
+    // --- translate PDF, with a stand-in for the AI ---
+    IkEditor *to_translate = ik_editor_open(sample.data(), sample.size(), "sample.pdf", nullptr, &error);
+    IkTranslation *translation = ik_translation_new(to_translate, nullptr, "Italian", 20000, 0);
+    int batches = 0;
+    while (char *raw = ik_translation_next(translation)) {
+        std::string batch = take(raw);
+        size_t id = std::stoul(batch.substr(batch.find("\"id\":") + 5));
+        int lines = 0;
+        for (size_t at = batch.find("| "); at != std::string::npos; at = batch.find("| ", at + 1)) lines++;
+        std::string reply;
+        for (int k = 1; k <= lines; k++) reply += std::to_string(k) + "| tradotto " + std::to_string(k) + "\n";
+        ik_translation_answer(translation, id, reply.c_str());
+        batches++;
+    }
+    int missed = -1;
+    check(batches == 1 && ik_translation_finish(translation, to_translate, &missed) == 7 && missed == 0, "translates a document's lines");
+    ik_translation_free(translation);
+    check(take(ik_editor_marks(to_translate, first_page_id(take(ik_editor_pages(to_translate))).c_str())).find("tradotto") != std::string::npos,
+          "and puts them on its pages");
+    ik_editor_free(to_translate);
+
     // --- OCR, when Tesseract is around (INKLEAF_TESSERACT and INKLEAF_TESSDATA) ---
     const char *tesseract = std::getenv("INKLEAF_TESSERACT");
     const char *tessdata = std::getenv("INKLEAF_TESSDATA");

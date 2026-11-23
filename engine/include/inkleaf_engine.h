@@ -650,6 +650,54 @@ int ik_pickup_fetch(const IkPickup *pickup, const char *nearby, IkBytes *sealed,
 /* Once it's opened: removes it from the relay, so nobody else can fetch even the scrambled copy. */
 int ik_pickup_forget(const IkPickup *pickup);
 
+/* --- translate PDF ---------------------------------------------------------------- */
+
+/*
+ * Everything but the call to the AI, which the app makes with the service
+ * and key the user chose. The same steps and instructions as 3.x:
+ *
+ *   IkTranslation *t = ik_translation_new(editor, NULL, "Italian", budget, small);
+ *   while ((batch = ik_translation_next(t))) {
+ *       reply = ask the AI (batch's "system", "prompt", "maxTokens");
+ *       ik_translation_answer(t, batch's "id", reply);   // "" if the AI failed
+ *   }
+ *   changed = ik_translation_finish(t, editor, &missed);
+ *   ik_translation_free(t);
+ *
+ * Make a copy of the document first (as 3.x did: the translation opens in a
+ * new tab) and translate that. Before finishing, check the translated text's
+ * scripts have fonts (ik_text_missing_scripts), so lines are fitted right.
+ */
+typedef struct IkTranslation IkTranslation;
+
+/*
+ * Reads the lines on these pages (a JSON array of page ids, or NULL for all).
+ * `budget` is how many characters the AI takes at once; `small` is 1 for a
+ * model on this device, which gets fewer lines at a time.
+ */
+IkTranslation *ik_translation_new(IkEditor *editor, const char *page_ids, const char *language, size_t budget, int small);
+
+/*
+ * The next request for the AI as JSON, or NULL when there are no more:
+ * {"id", "system", "prompt", "maxTokens", "retry", "number", "of"}.
+ * "retry" is true for the second go at lines the AI missed; "number" of "of"
+ * is for the progress message.
+ */
+char *ik_translation_next(IkTranslation *t);
+
+/* The AI's reply to a request. If the very first request fails, stop and say why. */
+int ik_translation_answer(IkTranslation *t, size_t id, const char *reply);
+
+/*
+ * Puts the translated lines over the originals, as one undo step: each on
+ * the background around it, in its ink, squeezed to fit. Returns how many
+ * lines changed; `missed` (may be NULL) gets how many the AI never
+ * translated (left as they were). Fails when the AI sent nothing back at all.
+ */
+int ik_translation_finish(IkTranslation *t, IkEditor *editor, int *missed);
+
+void ik_translation_free(IkTranslation *t);
+
 #ifdef __cplusplus
 }
 #endif

@@ -209,6 +209,88 @@ impl Editor {
         }))
     }
 
+    // --- translating ----------------------------------------------------------------------
+
+    /// The lines to translate on these pages, in page order, with pieces of
+    /// one printed line joined. The same list, in the same order, goes back
+    /// to `apply_translation`.
+    pub fn translation_lines(&mut self, page_ids: &[String]) -> Result<Vec<(String, TextRun)>, String> {
+        let mut out = Vec::new();
+        for id in page_ids {
+            let runs = self.text_runs(id)?;
+            out.extend(crate::translate::join_lines(&runs).into_iter().filter(|r| !r.text.trim().is_empty()).map(|r| (id.clone(), r)));
+        }
+        Ok(out)
+    }
+
+    /// Puts translated lines (one for each of `translation_lines`, in order)
+    /// over the originals: each on the background around it, in its ink,
+    /// squeezed to the original width within reason. Lines that came back
+    /// the same are left alone. One undo step; returns how many lines changed.
+    pub fn apply_translation(&mut self, page_ids: &[String], translated: &[String]) -> Result<usize, String> {
+        let lines = self.translation_lines(page_ids)?;
+        if lines.len() != translated.len() {
+            return Err(format!("{} lines were translated, but these pages have {}.", translated.len(), lines.len()));
+        }
+        let mut colours: HashMap<String, Option<PageColours>> = HashMap::new();
+        let mut changed = 0;
+        for ((page_id, run), text) in lines.into_iter().zip(translated) {
+            if text.trim().is_empty() || text.trim() == run.text.trim() {
+                continue;
+            }
+            if !colours.contains_key(&page_id) {
+                let page = self.doc.page(&page_id).ok_or("No such page.")?.clone();
+                colours.insert(page_id.clone(), self.page_colours(&page.src, page.index).ok());
+            }
+            let cover = runs::run_box(&run, 0.6);
+            let background = colours[&page_id].as_ref().map_or_else(|| "#ffffff".to_string(), |c| c.around(cover));
+            let mut style = TextStyle {
+                text: text.clone(),
+                size: (run.size * 10.0).round() / 10.0,
+                font: run.font,
+                family: None,
+                bold: run.bold,
+                italic: run.italic,
+                underline: None,
+                color: run.colour.clone().unwrap_or_else(|| "#1a1a1a".into()),
+                background: None,
+                align: None,
+                opacity: None,
+            };
+            // squeeze longer translations into the original width, within reason
+            let natural = text::measure(&style).0;
+            if natural > run.width * 1.08 {
+                style.size = (style.size * 0.6).max(style.size * run.width * 1.05 / natural);
+            }
+            let (dx, dy) = Affine::rotate(run.angle).apply(0.0, style.size * BASELINE);
+            let mark = Replace {
+                id: new_id("r"),
+                style,
+                x: run.x + dx,
+                y: run.y + dy,
+                angle: run.angle,
+                cover: Cover { x: cover.x, y: cover.y, w: cover.w, h: cover.h, color: background },
+                original: run.text,
+            };
+            self.doc.add_annot(&page_id, crate::model::Annot::Replace(mark));
+            changed += 1;
+        }
+        if changed > 0 {
+            self.doc.commit();
+        }
+        Ok(changed)
+    }
+
+    /// A source page drawn once, to read the colours behind its lines.
+    fn page_colours(&mut self, src: &str, index: usize) -> Result<PageColours, String> {
+        const SCALE: f64 = 1.5;
+        let pdf = self.pdf(src)?;
+        let view = pdf.geometry(index)?.view;
+        let request = RenderRequest { view: Some(view), rotation: Some(0), ..RenderRequest::page(index, SCALE) };
+        let picture = pdf.render(request)?.ok_or("Cancelled.")?;
+        Ok(PageColours { picture, view, scale: SCALE })
+    }
+
     /// The colour around a box on a page: the most common one just outside
     /// it, so a cover over old words blends in.
     fn background_around(&mut self, src: &str, index: usize, area: Rect) -> Result<String, String> {
@@ -634,4 +716,42 @@ fn trim(picture: Bitmap, by: u32) -> Bitmap {
         pixels.extend_from_slice(&picture.pixels[start..start + width as usize * 4]);
     }
     Bitmap { width, height, pixels }
+}
+
+/// A drawn page, for reading the colour around a line.
+struct PageColours {
+    picture: Bitmap,
+    view: Rect,
+    scale: f64,
+}
+
+impl PageColours {
+    /// The most common colour just outside a box, as 3.x's colorsAround.
+    fn around(&self, area: Rect) -> String {
+        let (w, h) = (self.picture.width as f64, self.picture.height as f64);
+        let to_pixels = |x: f64, y: f64| ((x - self.view.x) * self.scale, (self.view.y + self.view.h - y) * self.scale);
+        let (ax, ay) = to_pixels(area.x, area.y);
+        let (bx, by) = to_pixels(area.x + area.w, area.y + area.h);
+        let (x0, x1, y0, y1) = (ax.min(bx), ax.max(bx), ay.min(by), ay.max(by));
+        let mut counts: HashMap<(u8, u8, u8), (usize, [u8; 3])> = HashMap::new();
+        const EDGE: f64 = 2.0;
+        const STEPS: usize = 16;
+        for i in 0..=STEPS {
+            let t = i as f64 / STEPS as f64;
+            for (px, py) in [
+                (x0 + (x1 - x0) * t, y0 - EDGE),
+                (x0 + (x1 - x0) * t, y1 + EDGE),
+                (x0 - EDGE, y0 + (y1 - y0) * t),
+                (x1 + EDGE, y0 + (y1 - y0) * t),
+            ] {
+                let (px, py) = (px.round().clamp(0.0, w - 1.0) as usize, py.round().clamp(0.0, h - 1.0) as usize);
+                let i = (py * self.picture.width as usize + px) * 4;
+                let rgb = [self.picture.pixels[i + 2], self.picture.pixels[i + 1], self.picture.pixels[i]];
+                // similar shades count together, so anti-aliasing doesn't win
+                counts.entry((rgb[0] >> 3, rgb[1] >> 3, rgb[2] >> 3)).or_insert((0, rgb)).0 += 1;
+            }
+        }
+        let [r, g, b] = counts.into_values().max_by_key(|(n, _)| *n).map_or([255, 255, 255], |(_, rgb)| rgb);
+        format!("#{r:02x}{g:02x}{b:02x}")
+    }
 }

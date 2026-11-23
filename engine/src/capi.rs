@@ -1465,3 +1465,74 @@ pub unsafe extern "C" fn ik_pickup_forget(pickup: *const IkPickup) -> c_int {
         Ok(IK_OK)
     })
 }
+
+// --- translate PDF -------------------------------------------------------------------------------
+
+/// A translation under way, for one document's pages.
+pub struct IkTranslation {
+    job: Option<crate::translate::Translation>,
+    page_ids: Vec<String>,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_translation_new(e: *mut IkEditor, page_ids: *const c_char, language: *const c_char, budget: usize, small: c_int) -> *mut IkTranslation {
+    pointer(|| {
+        let editor = editor_mut(e)?;
+        let ids = match optional_text_in(page_ids, "page list")? {
+            Some(_) => ids_in(page_ids)?,
+            None => editor.0.doc.pages().iter().map(|p| p.id.clone()).collect(),
+        };
+        let lines: Vec<String> = editor.0.translation_lines(&ids).map_err(failed)?.into_iter().map(|(_, r)| r.text).collect();
+        if lines.is_empty() {
+            return Err(fail(IK_ERR_FAILED, "There's no text on these pages to translate. If they're scans, recognise the text first (OCR)."));
+        }
+        let job = crate::translate::Translation::new(lines, text_in(language, "language")?, budget, small != 0);
+        Ok(Box::into_raw(Box::new(IkTranslation { job: Some(job), page_ids: ids })))
+    })
+}
+
+unsafe fn translation_mut<'a>(t: *mut IkTranslation) -> Result<&'a mut crate::translate::Translation, c_int> {
+    // SAFETY: the caller passes a translation from ik_translation_new, or null
+    t.as_mut().and_then(|t| t.job.as_mut()).ok_or_else(|| fail(IK_ERR_ARGUMENT, "No translation was given, or it's finished."))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_translation_next(t: *mut IkTranslation) -> *mut c_char {
+    pointer(|| match translation_mut(t)?.next_batch() {
+        Some(batch) => json_out(&batch),
+        None => Ok(std::ptr::null_mut()),
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_translation_answer(t: *mut IkTranslation, id: usize, reply: *const c_char) -> c_int {
+    status(|| {
+        let reply = optional_text_in(reply, "reply")?.unwrap_or("");
+        translation_mut(t)?.answer(id, reply);
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_translation_finish(t: *mut IkTranslation, e: *mut IkEditor, missed: *mut c_int) -> c_int {
+    status(|| {
+        let editor = editor_mut(e)?;
+        // SAFETY: as in translation_mut
+        let t = t.as_mut().ok_or_else(|| fail(IK_ERR_ARGUMENT, "No translation was given."))?;
+        let job = t.job.take().ok_or_else(|| fail(IK_ERR_ARGUMENT, "This translation is already finished."))?;
+        let (lines, left) = job.finish().map_err(failed)?;
+        let changed = editor.0.apply_translation(&t.page_ids, &lines).map_err(failed)?;
+        if let Some(missed) = missed.as_mut() {
+            *missed = left as c_int;
+        }
+        Ok(changed as c_int)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_translation_free(t: *mut IkTranslation) {
+    if !t.is_null() {
+        // SAFETY: made by ik_translation_new, freed once
+        drop(Box::from_raw(t));
+    }
+}

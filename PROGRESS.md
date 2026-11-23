@@ -26,7 +26,7 @@ Electron 3.x stays the released version until 4.0 matches it.
 
 - [x] New repo, InkLeaf Native (`engine/` now; `desktop/` and `android/` to come)
 - [x] PDFium pinned to the build 3.x ships (chromium/8057), fetched and hash-checked by `tools/fetch-pdfium.mjs`
-- [x] One C header for both apps (`engine/include/inkleaf_engine.h`, 112 functions)
+- [x] One C header for both apps (`engine/include/inkleaf_engine.h`, 117 functions)
 - [x] Builds and passes its tests on Windows and Linux
 - [ ] Decide where the repo lives on GitHub
 - [ ] Builds run automatically on GitHub (Windows, Linux, Android)
@@ -105,7 +105,7 @@ Electron 3.x stays the released version until 4.0 matches it.
 - [x] Enhance pages: on screen and as an enhanced copy, the same as 3.x to the pixel; the copy now keeps the pages' words searchable
 - [x] Share securely: share codes, receive codes, PDFs locked to a device, pickup codes, all opening both ways with 3.x
 - [ ] Share securely: sending a pickup straight over the same Wi-Fi and through the relay, both ways with 3.x *(built, waiting for a check)*
-- [ ] Translate PDF's page rebuilding (text replaced line by line)
+- [ ] Translate PDF: lines read and joined, sent to the AI in batches with 3.x's instructions, missed lines asked for again, and put back on each page in place (the apps make the AI call) *(built, waiting for a check)*
 
 ### Conversion
 
