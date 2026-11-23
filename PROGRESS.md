@@ -103,7 +103,7 @@ Electron 3.x stays the released version until 4.0 matches it.
 - [x] OCR: scanned pages get invisible words over them (Tesseract loaded at run time, any of its languages, sideways scans too)
 - [ ] OCR in the app: ship the Tesseract DLLs with it, and unpack language packs when they're downloaded (3.x's are gzipped)
 - [x] Enhance pages: on screen and as an enhanced copy, the same as 3.x to the pixel; the copy now keeps the pages' words searchable
-- [ ] Share securely: share codes, receive codes, PDFs locked to a device, pickup codes, all opening both ways with 3.x *(built, waiting for a check)*
+- [x] Share securely: share codes, receive codes, PDFs locked to a device, pickup codes, all opening both ways with 3.x
 - [ ] Share securely: sending a pickup over the same Wi-Fi and through the relay
 - [ ] Translate PDF's page rebuilding (text replaced line by line)
 
