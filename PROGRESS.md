@@ -6,11 +6,11 @@ finished and pass their tests here, but haven't been confirmed yet; empty
 ones are still to do. 4.0 ships when it does everything 3.x does, so the
 lists below follow 3.x's own features.
 
-Last updated: 24 Nov 2026, 00:35.
+Last updated: 24 Nov 2026, 01:25.
 
 ## The plan
 
-- [ ] **Step 1: the shared engine** (Rust, with PDFium for drawing): mostly done, see below
+- [x] **Step 1: the shared engine** (Rust, with PDFium for drawing): done 24 Nov 2026
 - [ ] **Step 2: the desktop app** (Qt Widgets, C++, Windows and Linux): not started
 - [ ] **Step 3: the Android app** (Kotlin, Jetpack Compose): not started
 - [ ] Later: Mac and iPhone
@@ -20,21 +20,11 @@ Electron 3.x stays the released version until 4.0 matches it.
 
 ## Waiting for your check
 
-Pull the latest bundle first, in PowerShell:
-
-```powershell
-cd "E:\inkleaf-suite\InkLeaf Native"
-git pull "E:\inkleaf-suite\incoming\inkleaf-native.bundle" main
-```
-
-| What | Check | Should see |
-|---|---|---|
-| Builds on GitHub, ARM ones too | The **Actions** tab of `priyanshdas/inkleaf-native` | the "Engine" run is green |
+Nothing right now.
 
 ## Working on now
 
-Step 1 is finished once the GitHub run is green. Next is Step 2, the
-desktop app (Qt).
+Step 2, the desktop app (Qt): planning it first, from the plan doc and 3.x.
 
 ---
 
@@ -48,8 +38,8 @@ desktop app (Qt).
 - [x] Builds and passes its tests on Windows and Linux
 - [x] Decided where the repo lives on GitHub: a separate private repo for now (`priyanshdas/inkleaf-native`), moved into `priyanshdas/inkleaf`'s main when 4.0 is ready (a branch there would be public)
 - [x] Pushed to the private repo
-- [ ] Builds run automatically on GitHub (Windows, Linux, Android): `.github/workflows/engine.yml` *(pushed; waiting for the first run to go green)*
-- [ ] ARM builds: Linux arm64 cross-builds with all 121 functions; Windows on ARM is built by the GitHub run *(waiting for the run to go green)*
+- [x] Builds run automatically on GitHub (Windows, Linux, Android): `.github/workflows/engine.yml`, on Rust 1.100 as `rust-toolchain.toml` pins it
+- [x] ARM builds: Linux arm64 and Windows on ARM, built on every GitHub run
 - [x] Android build (NDK r29, as 3.x; Android 7.0 and newer; 64-bit and 32-bit phones and the emulators; ready for 16 KB pages), with `node tools/build-android.mjs`
 - [x] The JNI layer for the Kotlin app (`Native.kt`, 111 calls, all tested in a Java VM)
 
