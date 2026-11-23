@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Builds and tests the engine on every push to main and every pull request:
-# Linux and Windows run all the tests, and Android builds the libraries for
-# every kind of phone (kept as a download on the run's page).
+# Linux and Windows run all the tests and also build for ARM, and Android
+# builds the libraries for every kind of phone (kept as a download on the
+# run's page).
 
 name: Engine
 
@@ -44,6 +45,14 @@ jobs:
         run: sh engine/tests/c/run.sh
       - name: The JNI layer, in a Java VM
         run: node android/tests/run.mjs
+      - name: ARM Linux build (64-bit)
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+          CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
+        run: |
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+          rustup target add aarch64-unknown-linux-gnu
+          cargo build --release --target aarch64-unknown-linux-gnu -p inkleaf-engine
 
   windows:
     name: Windows
@@ -61,6 +70,10 @@ jobs:
         run: cargo test
       - name: The JNI layer, in a Java VM
         run: node android/tests/run.mjs
+      - name: Windows on ARM build (Snapdragon laptops)
+        run: |
+          rustup target add aarch64-pc-windows-msvc
+          cargo build --release --target aarch64-pc-windows-msvc -p inkleaf-engine
 
   android:
     name: Android

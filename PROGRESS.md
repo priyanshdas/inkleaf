@@ -6,7 +6,7 @@ finished and pass their tests here, but haven't been confirmed yet; empty
 ones are still to do. 4.0 ships when it does everything 3.x does, so the
 lists below follow 3.x's own features.
 
-Last updated: 24 Nov 2026.
+Last updated: 24 Nov 2026, 00:35.
 
 ## The plan
 
@@ -29,15 +29,12 @@ git pull "E:\inkleaf-suite\incoming\inkleaf-native.bundle" main
 
 | What | Check | Should see |
 |---|---|---|
-| Sending pickups over Wi-Fi and the relay | `cargo test --test send` (allow Windows Firewall on private networks) | 3 passed, 1 ignored |
-| Translate PDF | `cargo test --test translate` | 5 passed |
-| Other files to PDF | `cargo test --test convert` | 6 passed |
-| PDF to Word, Excel, PowerPoint… | `cargo test --test formats`, then open the files in `E:\inkleaf-suite\incoming\export-check` in Word, Excel and PowerPoint | 5 passed; every file opens without a repair message |
+| Builds on GitHub, ARM ones too | The **Actions** tab of `priyanshdas/inkleaf-native` | the "Engine" run is green |
 
 ## Working on now
 
-The engine is done but for the checks above and the first GitHub run. Next
-is Step 2, the desktop app (Qt).
+Step 1 is finished once the GitHub run is green. Next is Step 2, the
+desktop app (Qt).
 
 ---
 
@@ -50,9 +47,9 @@ is Step 2, the desktop app (Qt).
 - [x] One C header for both apps (`engine/include/inkleaf_engine.h`, 121 functions)
 - [x] Builds and passes its tests on Windows and Linux
 - [x] Decided where the repo lives on GitHub: a separate private repo for now (`priyanshdas/inkleaf-native`), moved into `priyanshdas/inkleaf`'s main when 4.0 is ready (a branch there would be public)
-- [ ] Pushed to the private repo (Priyansh)
-- [ ] Builds run automatically on GitHub (Windows, Linux, Android): `.github/workflows/engine.yml` *(built, waiting for its first run once the repo is pushed)*
-- [ ] Linux arm64 and Windows arm64 builds tried
+- [x] Pushed to the private repo
+- [ ] Builds run automatically on GitHub (Windows, Linux, Android): `.github/workflows/engine.yml` *(pushed; waiting for the first run to go green)*
+- [ ] ARM builds: Linux arm64 cross-builds with all 121 functions; Windows on ARM is built by the GitHub run *(waiting for the run to go green)*
 - [x] Android build (NDK r29, as 3.x; Android 7.0 and newer; 64-bit and 32-bit phones and the emulators; ready for 16 KB pages), with `node tools/build-android.mjs`
 - [x] The JNI layer for the Kotlin app (`Native.kt`, 111 calls, all tested in a Java VM)
 
@@ -124,11 +121,10 @@ is Step 2, the desktop app (Qt).
 - [x] PDF to PDF/A (PDF/A-2b; check once with veraPDF on a real file)
 - [x] Compare PDF
 - [x] OCR: scanned pages get invisible words over them (Tesseract loaded at run time, any of its languages, sideways scans too)
-- [ ] OCR in the app: ship the Tesseract DLLs with it, and unpack language packs when they're downloaded (3.x's are gzipped)
 - [x] Enhance pages: on screen and as an enhanced copy, the same as 3.x to the pixel; the copy now keeps the pages' words searchable
 - [x] Share securely: share codes, receive codes, PDFs locked to a device, pickup codes, all opening both ways with 3.x
-- [ ] Share securely: sending a pickup straight over the same Wi-Fi and through the relay, both ways with 3.x *(built, waiting for a check)*
-- [ ] Translate PDF: lines read and joined, sent to the AI in batches with 3.x's instructions, missed lines asked for again, and put back on each page in place (the apps make the AI call) *(built, waiting for a check)*
+- [x] Share securely: sending a pickup straight over the same Wi-Fi and through the relay, both ways with 3.x
+- [x] Translate PDF: lines read and joined, sent to the AI in batches with 3.x's instructions, missed lines asked for again, and put back on each page in place (the apps make the AI call)
 
 ### Conversion
 
@@ -136,9 +132,8 @@ Decided 23 Nov 2026: 4.0 uses the system's own web engine to print HTML and
 web pages (WebView2 on Windows, WebView on Android, Qt WebEngine from the
 Linux packages), so the installer stays small. The engine makes the HTML.
 
-- [ ] Word, Excel, PowerPoint, OpenDocument, CSV, text and Markdown to PDF: LibreOffice when installed, otherwise the built-in converters' print-ready HTML, matching 3.x's (checked against mammoth, ExcelJS and 3.x's own PowerPoint reader) *(built, waiting for a check)*
-- [ ] PDF to Word, Excel, PowerPoint, Markdown, HTML and text: the same structure as 3.x (checked against its own code), Office files written by the engine itself *(built, waiting for a check: open the sample files in Word, Excel and PowerPoint)*
-- [ ] Web page to PDF (the apps load and print it with the system's web engine)
+- [x] Word, Excel, PowerPoint, OpenDocument, CSV, text and Markdown to PDF: LibreOffice when installed, otherwise the built-in converters' print-ready HTML, matching 3.x's (checked against mammoth, ExcelJS and 3.x's own PowerPoint reader)
+- [x] PDF to Word, Excel, PowerPoint, Markdown, HTML and text: the same structure as 3.x (checked against its own code), Office files written by the engine itself (they open in Word, Excel and PowerPoint)
 
 ---
 
@@ -175,7 +170,7 @@ Linux packages), so the installer stays small. The engine makes the HTML.
 - [ ] Pages: reorder, rotate, delete, insert blank, insert from PDF, crop, extract, split
 - [ ] Watermark, page numbers, header and footer dialogs
 - [ ] Compress, repair, unlock, protect, PDF/A, compare
-- [ ] OCR, with language packs downloaded on demand
+- [ ] OCR, with language packs downloaded on demand (ship the Tesseract DLLs in the installer; unpack 3.x's gzipped packs when they're downloaded)
 - [ ] Enhance pages
 - [ ] Convert to and from PDF, web page to PDF (printing HTML with WebView2 on Windows, Qt WebEngine on Linux)
 - [ ] Scan to PDF (WIA and TWAIN on Windows, SANE on Linux)
@@ -201,6 +196,7 @@ Linux packages), so the installer stays small. The engine makes the HTML.
 - [ ] Editing tools, sized for touch (the same tools as desktop)
 - [ ] Fill and sign forms
 - [ ] Scan with the camera
+- [ ] OCR (Tesseract built for Android) and web page to PDF (printing with WebView)
 - [ ] Phone ↔ computer
 - [ ] Sharing PDFs into and out of the app
 - [ ] The existing Kotlin screens brought over
