@@ -26,7 +26,7 @@ Electron 3.x stays the released version until 4.0 matches it.
 
 - [x] New repo, InkLeaf Native (`engine/` now; `desktop/` and `android/` to come)
 - [x] PDFium pinned to the build 3.x ships (chromium/8057), fetched and hash-checked by `tools/fetch-pdfium.mjs`
-- [x] One C header for both apps (`engine/include/inkleaf_engine.h`, 119 functions)
+- [x] One C header for both apps (`engine/include/inkleaf_engine.h`, 120 functions)
 - [x] Builds and passes its tests on Windows and Linux
 - [ ] Decide where the repo lives on GitHub
 - [ ] Builds run automatically on GitHub (Windows, Linux, Android)
@@ -114,7 +114,7 @@ web pages (WebView2 on Windows, WebView on Android, Qt WebEngine from the
 Linux packages), so the installer stays small. The engine makes the HTML.
 
 - [ ] Word, Excel, PowerPoint, OpenDocument, CSV, text and Markdown to PDF: LibreOffice when installed, otherwise the built-in converters' print-ready HTML, matching 3.x's (checked against mammoth, ExcelJS and 3.x's own PowerPoint reader) *(built, waiting for a check)*
-- [ ] PDF to Word, Excel, PowerPoint and Markdown
+- [ ] PDF to Word, Excel, PowerPoint, Markdown, HTML and text: the same structure as 3.x (checked against its own code), Office files written by the engine itself *(built, waiting for a check: open the sample files in Word, Excel and PowerPoint)*
 - [ ] Web page to PDF (the apps load and print it with the system's web engine)
 
 ---

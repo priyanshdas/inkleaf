@@ -9,3 +9,6 @@
 
 The built-in converters' HTML for these was compared with what 3.x made of
 them: mammoth 1.13.0 for Word, ExcelJS for Excel, and 3.x's pptx.ts.
+
+- `handbook.pdf`: `handbook.docx` printed to PDF by LibreOffice, for the
+  PDF to Word, Excel, PowerPoint and Markdown tests.

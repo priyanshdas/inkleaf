@@ -20,6 +20,7 @@
 //! - `translate`: Translate PDF, all but the call to the AI.
 //! - `text`: laying out text: which font each character uses, shaping, right to left.
 //! - `export`: bakes a document's edits into a new PDF on save.
+//! - `formats`: PDF to Word, Excel, PowerPoint, Markdown, HTML and text.
 
 pub mod capi;
 pub mod compare;
@@ -29,6 +30,7 @@ pub mod document;
 pub mod editor;
 pub mod enhance;
 pub mod export;
+pub mod formats;
 pub mod geometry;
 pub mod model;
 pub mod ocr;

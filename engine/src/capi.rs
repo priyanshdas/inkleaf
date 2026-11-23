@@ -1578,3 +1578,31 @@ pub unsafe extern "C" fn ik_convert_to_pdf(
         Ok(kind)
     })
 }
+
+// --- PDF to other formats ------------------------------------------------------------------------
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_pdf_export(pdf: *const IkPdf, format: c_int, title: *const c_char, progress: IkProgress, context: *mut c_void, into: *mut IkBytes) -> c_int {
+    status(|| {
+        use crate::formats;
+        let into = out(into)?;
+        let pdf = pdf_in(pdf)?;
+        let title = optional_text_in(title, "title")?.unwrap_or("Document");
+        let mut tell = |done: usize, total: usize| match progress {
+            // SAFETY: the app's own function, given back its own context
+            Some(f) => unsafe { f(context, done as c_int, total as c_int) != 0 },
+            None => true,
+        };
+        let bytes = match format {
+            0 => formats::pdf_to_word(&formats::document_structure(pdf, &mut tell).map_err(failed)?, title).map_err(failed)?,
+            1 => formats::pdf_to_excel(pdf, &mut tell).map_err(failed)?,
+            2 => formats::pdf_to_powerpoint(pdf, title, &mut tell).map_err(failed)?,
+            3 => formats::to_markdown(&formats::document_structure(pdf, &mut tell).map_err(failed)?).into_bytes(),
+            4 => formats::to_html(&formats::document_structure(pdf, &mut tell).map_err(failed)?, title).into_bytes(),
+            5 => formats::to_text(&formats::document_structure(pdf, &mut tell).map_err(failed)?).into_bytes(),
+            _ => return Err(fail(IK_ERR_ARGUMENT, "That isn't a format InkLeaf can make.")),
+        };
+        *into = bytes_out(bytes);
+        Ok(IK_OK)
+    })
+}

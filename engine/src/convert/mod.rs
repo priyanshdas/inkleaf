@@ -17,6 +17,7 @@ mod xlsx;
 mod xml;
 
 pub use office::{find_office, office_to_pdf, Office};
+pub(crate) use xml::base64;
 use serde::Serialize;
 
 /// How the app should print an HTML page.

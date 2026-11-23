@@ -337,6 +337,19 @@ int main(int argc, char **argv) {
               std::string(ik_last_error()).find("LibreOffice") != std::string::npos,
           "and says when LibreOffice is needed");
 
+    // --- PDF to other formats ---
+    IkPdf *to_export = ik_pdf_open(sample.data(), sample.size(), nullptr, &error);
+    IkBytes exported{};
+    check(ik_pdf_export(to_export, IK_FORMAT_MARKDOWN, "Sample", nullptr, nullptr, &exported) == IK_OK &&
+              std::string(reinterpret_cast<char *>(exported.data), exported.len).rfind("Invoice number", 0) == 0,
+          "exports Markdown");
+    ik_bytes_free(exported);
+    check(ik_pdf_export(to_export, IK_FORMAT_WORD, "Sample", nullptr, nullptr, &exported) == IK_OK && exported.data[0] == 'P' && exported.data[1] == 'K',
+          "and Word");
+    ik_bytes_free(exported);
+    check(ik_pdf_export(to_export, 99, nullptr, nullptr, nullptr, &exported) == IK_ERR_ARGUMENT, "but not a format it doesn't know");
+    ik_pdf_close(to_export);
+
     // --- OCR, when Tesseract is around (INKLEAF_TESSERACT and INKLEAF_TESSDATA) ---
     const char *tesseract = std::getenv("INKLEAF_TESSERACT");
     const char *tessdata = std::getenv("INKLEAF_TESSDATA");

@@ -733,6 +733,26 @@ enum { IK_CONVERTED_PDF = 0, IK_CONVERTED_HTML = 1 };
 int ik_convert_to_pdf(const char *name, const uint8_t *data, size_t len, const char *soffice, const char *office_profile,
                       IkBytes *pdf, char **details);
 
+/* --- PDF to other formats ------------------------------------------------------------ */
+
+enum {
+    IK_FORMAT_WORD = 0,       /* .docx: headings, paragraphs, scanned pages as pictures */
+    IK_FORMAT_EXCEL = 1,      /* .xlsx: each page's table on a sheet, numbers as numbers */
+    IK_FORMAT_POWERPOINT = 2, /* .pptx: a slide showing each page, its text in the notes */
+    IK_FORMAT_MARKDOWN = 3,   /* .md */
+    IK_FORMAT_HTML = 4,       /* .html, one file with its pictures inside */
+    IK_FORMAT_TEXT = 5        /* .txt */
+};
+
+/*
+ * A PDF as another format, as 3.x made them. Save the document first and
+ * open those bytes, so edits are included. A PDF only knows where text is
+ * drawn, so the structure is worked out: lines, paragraphs, headings by
+ * size, and pages with almost no text (scans) kept as pictures. `progress`
+ * (may be NULL) is told pages done; returning 0 stops it. `title` may be NULL.
+ */
+int ik_pdf_export(const IkPdf *pdf, int format, const char *title, IkProgress progress, void *context, IkBytes *out);
+
 #ifdef __cplusplus
 }
 #endif
