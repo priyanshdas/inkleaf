@@ -40,16 +40,24 @@ fn relay() -> String {
     RELAY.read().ok().and_then(|r| r.clone()).unwrap_or_else(|| DEFAULT_RELAY.to_string())
 }
 
-/// For the internet: the system's own trusted certificates, so it works
-/// behind company networks the way the user's browser does.
+/// For the internet, trusting what `trusted_roots` says.
 fn agent(timeout: Duration) -> Agent {
     Agent::config_builder()
         .timeout_global(Some(timeout))
         .timeout_connect(Some(Duration::from_secs(10)))
         .http_status_as_error(false)
-        .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
+        .tls_config(TlsConfig::builder().root_certs(trusted_roots()).build())
         .build()
         .into()
+}
+
+/// Which certificates to trust: the system's on desktops; Mozilla's list on
+/// Android, which is what Android apps trust by default anyway.
+fn trusted_roots() -> RootCerts {
+    #[cfg(not(target_os = "android"))]
+    return RootCerts::PlatformVerifier;
+    #[cfg(target_os = "android")]
+    return RootCerts::WebPki;
 }
 
 /// For the same Wi-Fi: no proxy, short waits.

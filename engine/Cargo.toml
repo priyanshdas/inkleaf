@@ -31,9 +31,14 @@ png = "0.18"
 x25519-dalek = { version = "2", features = ["static_secrets"] }
 aes-gcm = "0.10"
 hkdf = "0.13.0"
-ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 socket2 = { version = "0.6.5", features = ["all"] }
 if-addrs = "0.15.0"
 zip = { version = "9.8.2", default-features = false, features = ["deflate"] }
 roxmltree = "0.21.2"
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
+
+# desktops trust what the system trusts (company certificates too); Android
+# apps don't take user certificates anyway, so there the bundled roots do
+[target.'cfg(not(target_os = "android"))'.dependencies]
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }

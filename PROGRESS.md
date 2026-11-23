@@ -6,7 +6,7 @@ finished and pass their tests here, but haven't been confirmed yet; empty
 ones are still to do. 4.0 ships when it does everything 3.x does, so the
 lists below follow 3.x's own features.
 
-Last updated: 23 Nov 2026.
+Last updated: 23 Nov 2026, 23:15.
 
 ## The plan
 
@@ -17,6 +17,28 @@ Last updated: 23 Nov 2026.
 - [ ] Later: InkLeaf Docs, spreadsheets, slides and notes on the same engine
 
 Electron 3.x stays the released version until 4.0 matches it.
+
+## Waiting for your check
+
+Pull the latest bundle first, in PowerShell:
+
+```powershell
+cd "E:\inkleaf-suite\InkLeaf Native"
+git pull "E:\inkleaf-suite\incoming\inkleaf-native.bundle" main
+```
+
+| What | Check | Should see |
+|---|---|---|
+| Sending pickups over Wi-Fi and the relay | `cargo test --test send` (allow Windows Firewall on private networks) | 3 passed, 1 ignored |
+| Translate PDF | `cargo test --test translate` | 5 passed |
+| Other files to PDF | `cargo test --test convert` | 6 passed |
+| PDF to Word, Excel, PowerPoint… | `cargo test --test formats`, then open the files in `E:\inkleaf-suite\incoming\export-check` in Word, Excel and PowerPoint | 5 passed; every file opens without a repair message |
+
+## Working on now
+
+The engine for Android: built with the same NDK as 3.x (r29, 29.0.14206865)
+for Android 7.0 and newer, on 64-bit and 32-bit phones and the emulators,
+then the layer the Kotlin app calls.
 
 ---
 
@@ -31,7 +53,7 @@ Electron 3.x stays the released version until 4.0 matches it.
 - [ ] Decide where the repo lives on GitHub
 - [ ] Builds run automatically on GitHub (Windows, Linux, Android)
 - [ ] Linux arm64 and Windows arm64 builds tried
-- [ ] Android build (NDK) and the JNI layer for the Kotlin app
+- [ ] Android build (NDK r29, as 3.x; Android 7.0 and newer) and the JNI layer for the Kotlin app *(in progress)*
 
 ### Drawing pages
 
