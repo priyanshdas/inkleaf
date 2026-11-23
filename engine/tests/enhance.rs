@@ -27,14 +27,14 @@ fn draw(e: &mut Editor, page: &str, scale: f64, enhance: bool, tile: Option<(i32
 
 /// Average red, green and blue of the pixels brighter than the page's middle tone (the paper).
 fn paper(b: &Bitmap) -> [f64; 3] {
-    let bright: Vec<&[u8]> = b.pixels.chunks_exact(4).filter(|p| p[0] as u32 + p[1] as u32 + p[2] as u32 > 450).collect();
+    let bright: Vec<&[u8; 4]> = b.pixels.as_chunks::<4>().0.iter().filter(|p| p[0] as u32 + p[1] as u32 + p[2] as u32 > 450).collect();
     let n = bright.len().max(1) as f64;
     [0, 1, 2].map(|c| bright.iter().map(|p| p[c] as f64).sum::<f64>() / n)
 }
 
 /// The darkest pixel's brightness (the ink).
 fn darkest(b: &Bitmap) -> u32 {
-    b.pixels.chunks_exact(4).map(|p| p[0] as u32 + p[1] as u32 + p[2] as u32).min().unwrap()
+    b.pixels.as_chunks::<4>().0.iter().map(|p| p[0] as u32 + p[1] as u32 + p[2] as u32).min().unwrap()
 }
 
 #[test]
@@ -98,7 +98,7 @@ fn night_reading_is_dark() {
     let (mut e, page) = open("sample.pdf");
     e.enhance = preset("night");
     let night = draw(&mut e, &page, 0.25, true, None);
-    let average = night.pixels.chunks_exact(4).map(|p| p[0] as f64 + p[1] as f64 + p[2] as f64).sum::<f64>() / (night.pixels.len() / 4) as f64 / 3.0;
+    let average = night.pixels.as_chunks::<4>().0.iter().map(|p| p[0] as f64 + p[1] as f64 + p[2] as f64).sum::<f64>() / (night.pixels.len() / 4) as f64 / 3.0;
     assert!((20.0..60.0).contains(&average), "a soft dark grey page: {average}");
     // 3.x's night: white paper comes out at 0.9 - 0.8 = 0.1 grey
     assert!(night.pixels[..3].iter().all(|&v| (24..=28).contains(&v)), "{:?}", &night.pixels[..4]);

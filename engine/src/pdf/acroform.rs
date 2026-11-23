@@ -28,7 +28,7 @@ pub fn inherited(doc: &Document, node: ObjectId, key: &[u8]) -> Option<Object> {
 pub fn text_of(o: &Object) -> Option<String> {
     let Object::String(bytes, _) = o else { return None };
     if bytes.starts_with(&[0xFE, 0xFF]) {
-        let units: Vec<u16> = bytes[2..].chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = bytes[2..].as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes(*c)).collect();
         Some(String::from_utf16_lossy(&units))
     } else {
         // PDFDocEncoding matches Latin-1 for everything forms use in practice

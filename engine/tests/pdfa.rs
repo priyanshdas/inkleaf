@@ -43,7 +43,7 @@ fn every_font_gets_embedded_and_nothing_moves() {
         }
     }
     let (pa, pb) = (before.render(RenderRequest::page(0, 1.0)).unwrap().unwrap(), after.render(RenderRequest::page(0, 1.0)).unwrap().unwrap());
-    let ink = |p: &inkleaf_engine::pdfium::Bitmap| p.pixels.chunks_exact(4).filter(|c| c[0] < 128).count() as f64;
+    let ink = |p: &inkleaf_engine::pdfium::Bitmap| p.pixels.as_chunks::<4>().0.iter().filter(|c| c[0] < 128).count() as f64;
     assert!((ink(&pa) - ink(&pb)).abs() / ink(&pa) < 0.15, "about the same amount of ink: {} vs {}", ink(&pa), ink(&pb));
 }
 

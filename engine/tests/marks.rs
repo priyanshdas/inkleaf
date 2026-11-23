@@ -73,7 +73,7 @@ fn header_footer_numbers_and_watermark() {
     // a faint red watermark across the middle
     assert!(find(&pdf, 1, "DRAFT").is_some());
     let picture = upright(&pdf, 2);
-    let reddish = picture.pixels.chunks_exact(4).filter(|p| p[2] > 230 && p[1] < 215 && p[1] > 150 && p[0] < 215).count();
+    let reddish = picture.pixels.as_chunks::<4>().0.iter().filter(|p| p[2] > 230 && p[1] < 215 && p[1] > 150 && p[0] < 215).count();
     assert!(reddish > 2000, "the watermark should show faintly, found {reddish} pixels");
 }
 
@@ -204,6 +204,6 @@ fn look() {
     println!("warnings: {warnings:?}");
     let p = pdf.render(RenderRequest::page(1, 0.9)).unwrap().unwrap();
     let mut ppm = format!("P6\n{} {}\n255\n", p.width, p.height).into_bytes();
-    p.pixels.chunks_exact(4).for_each(|c| ppm.extend_from_slice(&[c[2], c[1], c[0]]));
+    p.pixels.as_chunks::<4>().0.iter().for_each(|c| ppm.extend_from_slice(&[c[2], c[1], c[0]]));
     std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../target/marks.ppm"), ppm).unwrap();
 }

@@ -240,6 +240,6 @@ fn look() {
     let pdf = saved.pdf();
     let p = pdf.render(RenderRequest::page(0, 1.4)).unwrap().unwrap();
     let mut ppm = format!("P6\n{} {}\n255\n", p.width, p.height).into_bytes();
-    p.pixels.chunks_exact(4).for_each(|c| ppm.extend_from_slice(&[c[2], c[1], c[0]]));
+    p.pixels.as_chunks::<4>().0.iter().for_each(|c| ppm.extend_from_slice(&[c[2], c[1], c[0]]));
     std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../target/form.ppm"), ppm).unwrap();
 }

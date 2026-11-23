@@ -55,7 +55,9 @@ undo, and only written into a new PDF when you save.
 
 ## Building and testing
 
-You need Rust (stable) and Node.js (only to fetch PDFium).
+You need Rust and Node.js (only to fetch PDFium). The Rust version is
+pinned in `rust-toolchain.toml` (1.100.0); `rustup toolchain install` in
+this folder fetches it, and every build here, on a PC or on GitHub, uses it.
 
 ```sh
 node tools/fetch-pdfium.mjs        # PDFium for this computer, checked against its hash

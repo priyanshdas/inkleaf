@@ -23,7 +23,7 @@ fn main() -> Result<(), String> {
     let picture = doc.render(RenderRequest::page(page.saturating_sub(1), zoom))?.ok_or("cancelled")?;
 
     let mut ppm = format!("P6\n{} {}\n255\n", picture.width, picture.height).into_bytes();
-    for bgra in picture.pixels.chunks_exact(4) {
+    for bgra in picture.pixels.as_chunks::<4>().0.iter() {
         ppm.extend_from_slice(&[bgra[2], bgra[1], bgra[0]]);
     }
     std::fs::write(&out, ppm).map_err(|e| format!("Couldn't write {out}: {e}"))?;

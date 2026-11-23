@@ -59,7 +59,7 @@ fn name_tree(doc: &Document, node: &Object, wanted: &[u8], depth: usize) -> Opti
     }
     let Object::Dictionary(d) = resolve(doc, node) else { return None };
     if let Ok(Object::Array(pairs)) = d.get(b"Names").map(|n| resolve(doc, n)) {
-        for pair in pairs.chunks_exact(2) {
+        for pair in pairs.as_chunks::<2>().0 {
             if let Object::String(key, _) = resolve(doc, &pair[0]) {
                 if key == wanted {
                     return Some(resolve(doc, &pair[1]).clone());

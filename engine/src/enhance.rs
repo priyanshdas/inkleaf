@@ -98,7 +98,7 @@ pub fn measure_levels(pixels: &[u8], order: PixelOrder) -> Levels {
     let tone = |p: &[u8]| luma(p[ri] as f64, p[gi] as f64, p[bi] as f64);
     let mut hist = [0u32; 256];
     let mut n = 0u64;
-    for p in pixels.chunks_exact(4) {
+    for p in pixels.as_chunks::<4>().0 {
         hist[(tone(p) as usize).min(255)] += 1;
         n += 1;
     }
@@ -126,7 +126,7 @@ pub fn measure_levels(pixels: &[u8], order: PixelOrder) -> Levels {
     // tinted page turns neutral (black on white) instead of just brighter
     let (mut paper_sum, mut ink_sum) = ([0.0f64; 3], [0.0f64; 3]);
     let (mut paper_count, mut ink_count) = (0u64, 0u64);
-    for p in pixels.chunks_exact(4) {
+    for p in pixels.as_chunks::<4>().0 {
         let l = tone(p);
         let rgb = [p[ri] as f64, p[gi] as f64, p[bi] as f64];
         if (l - paper as f64).abs() <= 6.0 {
@@ -195,7 +195,7 @@ pub fn apply(pixels: &mut [u8], width: u32, height: u32, order: PixelOrder, s: &
         }
         lut
     });
-    for p in pixels.chunks_exact_mut(4) {
+    for p in pixels.as_chunks_mut::<4>().0 {
         let mut rgb = [p[ch[0]], p[ch[1]], p[ch[2]]];
         if s.greyscale {
             let g = luma(rgb[0] as f64, rgb[1] as f64, rgb[2] as f64).round() as u8;
@@ -232,7 +232,7 @@ pub fn apply(pixels: &mut [u8], width: u32, height: u32, order: PixelOrder, s: &
         // turned to a soft dark grey with light grey text, then the colours
         // turned back round so red stays red-ish (a 180° hue turn)
         const HUE_180: [[f64; 3]; 3] = [[-0.574, 1.430, 0.144], [0.426, 0.430, 0.144], [0.426, 1.430, -0.856]];
-        for p in pixels.chunks_exact_mut(4) {
+        for p in pixels.as_chunks_mut::<4>().0 {
             let inverted = [p[ch[0]], p[ch[1]], p[ch[2]]].map(|v| (v as f64 / 255.0 * -0.8 + 0.9).clamp(0.0, 1.0));
             for (c, m) in HUE_180.iter().enumerate() {
                 let v = m[0] * inverted[0] + m[1] * inverted[1] + m[2] * inverted[2];

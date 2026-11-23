@@ -261,7 +261,7 @@ fn pdf_text(text: &str) -> Object {
 fn text_of(o: &Object) -> Option<String> {
     let Object::String(bytes, _) = o else { return None };
     Some(if bytes.starts_with(&[0xFE, 0xFF]) {
-        String::from_utf16_lossy(&bytes[2..].chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect::<Vec<_>>())
+        String::from_utf16_lossy(&bytes[2..].as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes(*c)).collect::<Vec<_>>())
     } else {
         bytes.iter().map(|b| *b as char).collect()
     })

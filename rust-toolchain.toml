@@ -1,0 +1,6 @@
+# The Rust everyone builds InkLeaf with: this computer, the PCs, and GitHub.
+# Pinned, so a new Rust release can't break the build overnight; move to a
+# newer one on purpose (and fix what its clippy says) when it's worth it.
+[toolchain]
+channel = "1.100.0"
+components = ["clippy", "rustfmt"]

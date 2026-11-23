@@ -90,7 +90,7 @@ pub enum Format {
 
 /// A drawn page (BGRA, as the engine draws for Qt) as a PNG or JPEG.
 pub fn encode(picture: &Bitmap, format: Format) -> Result<Vec<u8>, String> {
-    let rgb: Vec<u8> = picture.pixels.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
+    let rgb: Vec<u8> = picture.pixels.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]]).collect();
     let mut out = Vec::new();
     match format {
         Format::Png => {
