@@ -138,8 +138,21 @@ int main(int argc, char **argv) {
     ik_save_point_free(point);
     std::string text_mark = R"({"id":"t1","type":"text","text":"Hi","size":12,"font":"sans","bold":false,"italic":false,"color":"#000","x":50,"y":50,"angle":0})";
     ik_editor_add_mark(editor, page.c_str(), text_mark.c_str());
-    check(ik_editor_save(editor, nullptr, &saved, nullptr) == IK_ERR_FAILED && std::string(ik_last_error()).find("text") != std::string::npos,
-          "text can't be saved yet, and it says so");
+    check(ik_editor_save(editor, nullptr, &saved, nullptr) == IK_OK, "text saves");
+    ik_bytes_free(saved);
+
+    // --- fonts and text ---
+    std::string fonts = std::string(argv[2]) + "/../fonts/";
+    check(ik_fonts_add("liberation", "Liberation Sans", IK_FONT_SYSTEM, 0, 0, (fonts + "LiberationSans-Regular.ttf").c_str(), 0) == IK_OK,
+          "adds an installed font");
+    check(take(ik_fonts_list()).find("Liberation Sans") != std::string::npos, "and lists it");
+    check(ik_fonts_add_script("klingon", 0, 0, "x.ttf", 0) == IK_ERR_ARGUMENT, "rejects a writing system it doesn't know");
+    check(ik_fonts_set_han("jp") == IK_OK && ik_fonts_set_han("latin") == IK_ERR_ARGUMENT, "Chinese forms are sc, tc, jp or kr");
+    double width = 0, height = 0;
+    std::string style = R"({"text":"Hello\nworld","size":10,"font":"sans","bold":false,"italic":false,"color":"#000"})";
+    check(ik_text_measure(style.c_str(), &width, &height) == IK_OK && width > 20 && width < 30 && height == 24, "measures two lines of text");
+    std::string thai = R"({"text":"สวัสดี","size":10,"font":"sans","bold":false,"italic":false,"color":"#000"})";
+    check(take(ik_text_missing_scripts(thai.c_str())) == "[\"thai\"]", "knows Thai needs its language pack");
 
     // drawing from several threads at once, as a thumbnail strip and the main view would
     std::vector<std::thread> threads;

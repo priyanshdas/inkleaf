@@ -11,7 +11,8 @@
 use crate::document::{Document, Version};
 use crate::editor::{DrawOptions, Editor};
 use crate::export;
-use crate::model::{Annot, Decor, FormValue, OutlineItem, Rect};
+use crate::model::{Annot, Decor, FormValue, OutlineItem, Rect, TextStyle};
+use crate::text::{self, fonts, scripts::Script};
 use crate::pdf;
 use crate::pdfium::{Bitmap, OpenError, PageText, PdfDocument, Pdfium, PixelOrder, RenderRequest};
 use std::cell::RefCell;
@@ -821,5 +822,106 @@ pub unsafe extern "C" fn ik_editor_mark_saved(e: *mut IkEditor, name: *const c_c
         let point = point.as_ref().ok_or_else(|| fail(IK_ERR_ARGUMENT, "No save point was given."))?;
         editor_mut(e)?.0.doc.mark_saved(name, path, point.0.clone());
         Ok(IK_OK)
+    })
+}
+
+// --- fonts and text --------------------------------------------------------------------------------
+
+fn source_in(source: c_int) -> fonts::Source {
+    if source == 1 { fonts::Source::Document } else { fonts::Source::System }
+}
+
+fn index_in(index: c_int) -> Result<u32, c_int> {
+    u32::try_from(index).map_err(|_| fail(IK_ERR_ARGUMENT, "A font's index can't be negative."))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_fonts_add(key: *const c_char, name: *const c_char, source: c_int, bold: c_int, italic: c_int, path: *const c_char, index: c_int) -> c_int {
+    status(|| {
+        let origin = fonts::Origin::Path(text_in(path, "font path")?.into());
+        fonts::add_face(text_in(key, "font key")?, text_in(name, "font name")?, source_in(source), bold != 0, italic != 0, origin, index_in(index)?);
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_fonts_add_data(
+    key: *const c_char,
+    name: *const c_char,
+    source: c_int,
+    bold: c_int,
+    italic: c_int,
+    data: *const u8,
+    len: usize,
+    index: c_int,
+) -> c_int {
+    status(|| {
+        let origin = fonts::Origin::Bytes(bytes_in(data, len)?.into());
+        fonts::add_face(text_in(key, "font key")?, text_in(name, "font name")?, source_in(source), bold != 0, italic != 0, origin, index_in(index)?);
+        Ok(IK_OK)
+    })
+}
+
+unsafe fn script_in(script: *const c_char) -> Result<Script, c_int> {
+    let name = text_in(script, "writing system")?;
+    Script::from_name(name).ok_or_else(|| fail(IK_ERR_ARGUMENT, format!("\"{name}\" isn't a writing system InkLeaf knows.")))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_fonts_add_script(script: *const c_char, bold: c_int, italic: c_int, path: *const c_char, index: c_int) -> c_int {
+    status(|| {
+        let origin = fonts::Origin::Path(text_in(path, "font path")?.into());
+        fonts::add_script_face(script_in(script)?, bold != 0, italic != 0, origin, index_in(index)?);
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_fonts_set_han(script: *const c_char) -> c_int {
+    status(|| {
+        let script = script_in(script)?;
+        if !script.is_cjk() {
+            return Err(fail(IK_ERR_ARGUMENT, "Chinese characters take \"sc\", \"tc\", \"jp\" or \"kr\" forms."));
+        }
+        fonts::set_han(script);
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn ik_fonts_list() -> *mut c_char {
+    pointer(|| {
+        let list: Vec<serde_json::Value> = fonts::families()
+            .into_iter()
+            .map(|f| {
+                serde_json::json!({
+                    "key": f.key,
+                    "name": f.name,
+                    "source": if f.source == fonts::Source::Document { "document" } else { "system" },
+                    "styles": f.styles,
+                })
+            })
+            .collect();
+        json_out(&list)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_text_measure(style: *const c_char, width: *mut f64, height: *mut f64) -> c_int {
+    status(|| {
+        let style: TextStyle = json_in(style, "text style")?;
+        let (w, h) = text::measure(&style);
+        *out(width)? = w;
+        *out(height)? = h;
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_text_missing_scripts(style: *const c_char) -> *mut c_char {
+    pointer(|| {
+        let style: TextStyle = json_in(style, "text style")?;
+        let names: Vec<&str> = text::missing_scripts(&style).into_iter().map(Script::name).collect();
+        json_out(&names)
     })
 }

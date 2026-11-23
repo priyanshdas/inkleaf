@@ -206,6 +206,47 @@ int ik_file_protect(const uint8_t *data, size_t len, const char *request, IkByte
  */
 int ik_file_redact(const uint8_t *data, size_t len, const char *jobs, IkBytes *out, char **report);
 
+/* --- fonts and text ------------------------------------------------------------------- */
+
+/*
+ * The fonts text can be set in, beyond the 14 every PDF reader has. Font
+ * files are only read when text first needs them. The list is shared by the
+ * whole program.
+ */
+
+enum { IK_FONT_SYSTEM = 0, IK_FONT_DOCUMENT = 1 };
+
+/*
+ * Adds a face to a family the person can choose (making the family if new).
+ * `key` is what text styles use in their "family" field; `name` is shown.
+ * `index` picks the font inside a .ttc collection (0 otherwise).
+ */
+int ik_fonts_add(const char *key, const char *name, int source, int bold, int italic, const char *path, int index);
+int ik_fonts_add_data(const char *key, const char *name, int source, int bold, int italic, const uint8_t *data, size_t len, int index);
+
+/*
+ * Sets a writing system's fallback font, for characters the chosen font
+ * lacks: "latin", "arabic", "devanagari", "bengali", ... "sc", "tc", "jp",
+ * "kr", and "symbols" for everything else (InkLeaf uses DejaVu Sans).
+ */
+int ik_fonts_add_script(const char *script, int bold, int italic, const char *path, int index);
+
+/* Which forms Chinese characters take when the text doesn't say: "sc", "tc", "jp" or "kr". */
+int ik_fonts_set_han(const char *script);
+
+/* The families to offer, as JSON: [{"key", "name", "source", "styles": [[bold, italic], ...]}]. */
+char *ik_fonts_list(void);
+
+/* The size of a block of text, in points, as the editor and the saved PDF lay it out. `style` is a TextStyle as JSON. */
+int ik_text_measure(const char *style, double *width, double *height);
+
+/*
+ * Writing systems the text needs whose fonts haven't been added (their
+ * language packs aren't installed), as a JSON array of names. Text in them
+ * is left out of a saved file, with a warning.
+ */
+char *ik_text_missing_scripts(const char *style);
+
 /* --- editing ---------------------------------------------------------------------- */
 
 /*
@@ -298,7 +339,7 @@ void ik_save_point_free(IkSavePoint *point);
  * document order. `warnings` (may be NULL) gets a JSON array of things the
  * user should hear about; the file was still made.
  *
- * Work this build can't save yet (text, stamps, pictures, new form fields,
+ * Work this build can't save yet (stamps, pictures, new form fields,
  * filled-in forms, watermarks and page numbers) fails the save with a message
  * saying so, rather than leaving it out of the file.
  */

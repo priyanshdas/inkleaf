@@ -4,6 +4,9 @@
 #![allow(dead_code)]
 
 use inkleaf_engine::pdfium::Pdfium;
+use inkleaf_engine::text::fonts::{self, Origin, Source};
+use inkleaf_engine::text::scripts::Script;
+use std::sync::Once;
 use std::path::PathBuf;
 
 /// PDFium as fetched by `node tools/fetch-pdfium.mjs`, for whichever system
@@ -26,4 +29,26 @@ pub fn pdfium() -> Pdfium {
 pub fn fixture(name: &str) -> Vec<u8> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures").join(name);
     std::fs::read(&path).unwrap_or_else(|e| panic!("Couldn't read {}: {e}", path.display()))
+}
+
+pub fn font_path(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fonts").join(name)
+}
+
+/// Gives the engine the test fonts, the way the apps give it the installed
+/// and language-pack fonts: Liberation Sans (TrueType) and Source Sans
+/// (CFF) to choose from, Noto for Hindi, Bengali and Arabic, DejaVu for
+/// symbols. Thai is left out on purpose, as a language pack not installed.
+pub fn register_fonts() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let path = |n: &str| Origin::Path(font_path(n));
+        fonts::add_face("liberation", "Liberation Sans", Source::System, false, false, path("LiberationSans-Regular.ttf"), 0);
+        fonts::add_face("liberation", "Liberation Sans", Source::System, true, false, path("LiberationSans-Bold.ttf"), 0);
+        fonts::add_face("source", "Source Sans 3", Source::System, false, false, path("SourceSans3-Regular.otf"), 0);
+        fonts::add_script_face(Script::Devanagari, false, false, path("NotoSansDevanagari-Regular.ttf"), 0);
+        fonts::add_script_face(Script::Bengali, false, false, path("NotoSansBengali-Regular.ttf"), 0);
+        fonts::add_script_face(Script::Arabic, false, false, path("NotoSansArabic-Regular.ttf"), 0);
+        fonts::add_script_face(Script::Symbols, false, false, path("DejaVuSans.ttf"), 0);
+    });
 }

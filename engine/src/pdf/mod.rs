@@ -3,7 +3,7 @@
 //! compression and password protection. This is the code that ran as
 //! WebAssembly inside InkLeaf 3.x, now called natively.
 
-mod base14;
+pub mod base14;
 pub mod compress;
 pub mod fonts;
 pub mod lexer;

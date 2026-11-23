@@ -17,12 +17,14 @@ engine/            the shared engine (Rust)
   src/model.rs     every kind of edit, the same JSON shape as 3.x
   src/document.rs  an open document: pages, marks, forms, undo
   src/editor.rs    a document drawn the way the editor shows it
-  src/export.rs    saving: bakes the edits into a new PDF
+  src/text/        laying out text: fonts, scripts, shaping, right to left
+  src/export/      saving: bakes the edits into a new PDF
   src/pdf/         whole-file tools from 3.x: unlock, redact, repair,
                    compress, protect
   src/capi.rs      the C interface itself
   tests/           Rust tests, and tests/c for a C++ program using the header
 tests/fixtures/    sample PDFs the tests use
+tests/fonts/       fonts the tests use (see its README for licences)
 tools/             fetch-pdfium.mjs, and the script behind base14.rs
 ```
 
@@ -81,13 +83,16 @@ Step 1 is the shared engine. Done so far:
 - saving: page order, pages from other files, turns, crops, redaction,
   sticky notes, bookmarks, and pen, line, arrow, box, ellipse, highlight
   and whiteout marks
+- text, new and edited: the 14 standard fonts, installed and document
+  fonts (TrueType, CFF, .ttc collections), and every script with a
+  language-pack font, shaped with HarfBuzz's rules (rustybuzz), right to
+  left where it should be, subset into the file and copyable back out
 - the C interface, used from C++ in tests/c
 
-Next in the engine: saving text (with 3.x's font handling), stamps,
-pictures and signatures, form fields and filled-in forms, and watermarks,
-page numbers, headers and footers. Until those land, saving a document that
-uses them stops with a message saying what can't be saved yet, rather than
-dropping it.
+Next in the engine: stamps, pictures and signatures, form fields and
+filled-in forms, and watermarks, page numbers, headers and footers. Until
+those land, saving a document that uses them stops with a message saying
+what can't be saved yet, rather than dropping it.
 
 Then: the Qt desktop app, then the Android app.
 

@@ -3,17 +3,21 @@
 //! exporter.ts, on lopdf instead of pdf-lib.
 //!
 //! What's here so far: page order, pages from other files, rotation, crop,
-//! true redaction, edited text taken out of the file, bookmarks, sticky
-//! notes, and the marks that are plain drawing (pen, lines, arrows, boxes,
-//! ellipses, highlights, whiteout, redaction boxes).
+//! true redaction, bookmarks, sticky notes, the marks that are plain drawing
+//! (pen, lines, arrows, boxes, ellipses, highlights, whiteout, redaction
+//! boxes), and text: new text and edited text, in any font and script
+//! (see text.rs).
 //!
-//! Still to come: text, stamps, pictures, new form fields, filled-in form
-//! values, and watermark / page numbers / header / footer. Until then, saving
-//! a document that uses any of them stops with a message saying so, rather
+//! Still to come: stamps, pictures, new form fields, filled-in form values,
+//! and watermark / page numbers / header / footer. Until then, saving a
+//! document that uses any of them stops with a message saying so, rather
 //! than quietly leaving them out.
+
+mod text;
 
 use crate::document::Document as EditDoc;
 use crate::model::{Annot, Fill, Ink, Line, Note, OutlineItem, PageRef, Shape};
+use text::{Fonts, Frame};
 use crate::pdf::{self, RedactJob};
 use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream, StringFormat};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -84,8 +88,6 @@ fn not_yet_supported(doc: &EditDoc, pages: &[&PageRef]) -> Result<(), String> {
     for page in pages {
         for a in doc.annots(&page.id) {
             match a {
-                Annot::Text(_) => missing.insert("text"),
-                Annot::Replace(_) => missing.insert("edited text"),
                 Annot::Stamp(_) => missing.insert("stamps"),
                 Annot::Image(_) => missing.insert("pictures and signatures"),
                 Annot::Field(_) => missing.insert("new form fields"),
@@ -193,9 +195,12 @@ fn build<'a>(doc: &EditDoc, pages: &[&PageRef], whole: bool, bytes_for: &dyn Fn(
         forget_pages(&mut out, &dropped);
     }
 
+    let mut fonts = Fonts::default();
     for (page, id) in pages.iter().zip(&kids) {
-        decorate_page(&mut out, *id, page, doc)?;
+        decorate_page(&mut out, *id, page, doc, &mut fonts)?;
     }
+    let warnings: Vec<String> = fonts.warnings.iter().cloned().collect();
+    fonts.finish(&mut out)?;
     if let Some(outline) = doc.outline() {
         let refs: HashMap<&str, ObjectId> = pages.iter().zip(&kids).map(|(p, id)| (p.id.as_str(), *id)).collect();
         write_outline(&mut out, outline, &refs)?;
@@ -206,7 +211,7 @@ fn build<'a>(doc: &EditDoc, pages: &[&PageRef], whole: bool, bytes_for: &dyn Fn(
     // A saved file shouldn't carry what the user removed.
     prune(&mut out);
     let bytes = pdf::save(&mut out)?;
-    Ok(Exported { bytes, warnings: Vec::new() })
+    Ok(Exported { bytes, warnings })
 }
 
 fn fresh_document() -> Document {
@@ -398,9 +403,20 @@ fn n3(v: f64) -> String {
 struct Canvas {
     ops: String,
     states: Vec<(String, Dictionary)>,
+    fonts: Vec<(String, ObjectId)>,
 }
 
 impl Canvas {
+    /// The name this page's drawing uses for a font.
+    fn font(&mut self, id: ObjectId) -> String {
+        if let Some((name, _)) = self.fonts.iter().find(|(_, f)| *f == id) {
+            return name.clone();
+        }
+        let name = format!("IkF{}", self.fonts.len());
+        self.fonts.push((name.clone(), id));
+        name
+    }
+
     fn state(&mut self, dict: Dictionary) -> String {
         if let Some((name, _)) = self.states.iter().find(|(_, d)| *d == dict) {
             return name.clone();
@@ -558,7 +574,7 @@ impl Canvas {
 }
 
 /// Rotation, crop and marks for one output page.
-fn decorate_page(out: &mut Document, id: ObjectId, page: &PageRef, doc: &EditDoc) -> Result<(), String> {
+fn decorate_page(out: &mut Document, id: ObjectId, page: &PageRef, doc: &EditDoc, fonts: &mut Fonts) -> Result<(), String> {
     let rotation = doc.display_rotation(page);
     {
         let dict = out.get_dictionary_mut(id).map_err(|e| e.to_string())?;
@@ -581,7 +597,18 @@ fn decorate_page(out: &mut Document, id: ObjectId, page: &PageRef, doc: &EditDoc
     let mut canvas = Canvas::default();
     // highlights first so later marks sit on top of them, as on screen
     annots.iter().filter(|a| matches!(a, Annot::Highlight(_))).for_each(|a| canvas.draw(a));
-    annots.iter().filter(|a| !matches!(a, Annot::Highlight(_))).for_each(|a| canvas.draw(a));
+    for a in annots.iter().filter(|a| !matches!(a, Annot::Highlight(_))) {
+        match a {
+            Annot::Text(t) => text::draw_text(&mut canvas, out, fonts, &t.style, Frame { x: t.x, y: t.y, angle: t.angle }),
+            Annot::Replace(r) => {
+                // the old words are already out of the file; paint over where they were, then write the new ones
+                let c = &r.cover;
+                canvas.fill(&Fill { id: String::new(), x: c.x, y: c.y, w: c.w, h: c.h, color: c.color.clone() }, false);
+                text::draw_text(&mut canvas, out, fonts, &r.style, Frame { x: r.x, y: r.y, angle: r.angle });
+            }
+            other => canvas.draw(other),
+        }
+    }
     if !canvas.ops.is_empty() {
         add_content(out, id, canvas)?;
     }
@@ -613,18 +640,24 @@ fn add_content(out: &mut Document, page: ObjectId, canvas: Canvas) -> Result<(),
     contents.push(Object::Reference(close));
     contents.push(Object::Reference(ours));
 
-    if !canvas.states.is_empty() {
-        let resources = own_dictionary(out, page, b"Resources")?;
-        let mut states = match resources.get(b"ExtGState") {
-            Ok(Object::Dictionary(d)) => d.clone(),
-            Ok(Object::Reference(r)) => out.get_dictionary(*r).cloned().unwrap_or_default(),
-            _ => Dictionary::new(),
+    if !canvas.states.is_empty() || !canvas.fonts.is_empty() {
+        let mut resources = own_dictionary(out, page, b"Resources")?;
+        let mut merge = |key: &[u8], entries: Vec<(String, Object)>| {
+            if entries.is_empty() {
+                return;
+            }
+            let mut existing = match resources.get(key) {
+                Ok(Object::Dictionary(d)) => d.clone(),
+                Ok(Object::Reference(r)) => out.get_dictionary(*r).cloned().unwrap_or_default(),
+                _ => Dictionary::new(),
+            };
+            for (name, value) in entries {
+                existing.set(name.into_bytes(), value);
+            }
+            resources.set(key.to_vec(), existing);
         };
-        for (name, dict) in canvas.states {
-            states.set(name.into_bytes(), dict);
-        }
-        let mut resources = resources;
-        resources.set("ExtGState", states);
+        merge(b"ExtGState", canvas.states.into_iter().map(|(n, d)| (n, Object::Dictionary(d))).collect());
+        merge(b"Font", canvas.fonts.into_iter().map(|(n, id)| (n, Object::Reference(id))).collect());
         out.get_dictionary_mut(page).map_err(|e| e.to_string())?.set("Resources", resources);
     }
     out.get_dictionary_mut(page).map_err(|e| e.to_string())?.set("Contents", contents);
