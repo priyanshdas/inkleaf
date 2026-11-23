@@ -100,8 +100,8 @@ Electron 3.x stays the released version until 4.0 matches it.
 - [x] JPG to PDF (pictures as pages)
 - [x] PDF to PDF/A (PDF/A-2b; check once with veraPDF on a real file)
 - [x] Compare PDF
-- [ ] OCR: scanned pages get invisible words over them (Tesseract loaded at run time, any of its languages, sideways scans too) *(built, waiting for a check)*
-- [ ] OCR on Windows: ship a Tesseract DLL and unpacked language models with the app (3.x's packs are gzipped), and run the OCR tests there
+- [x] OCR: scanned pages get invisible words over them (Tesseract loaded at run time, any of its languages, sideways scans too)
+- [ ] OCR in the app: ship the Tesseract DLLs with it, and unpack language packs when they're downloaded (3.x's are gzipped)
 - [ ] Enhance pages (sharper scans, fixed faded pages)
 - [ ] Share securely (locked copies, receive codes)
 - [ ] Translate PDF's page rebuilding (text replaced line by line)

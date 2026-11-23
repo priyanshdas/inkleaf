@@ -43,6 +43,24 @@ struct Functions {
     _library: Library,
 }
 
+/// Opens Tesseract's library. On Windows the DLLs it needs (Leptonica and the
+/// image libraries) are looked for in its own folder first, so it works
+/// without that folder being on the PATH.
+fn open(library: &Path) -> Result<Library, libloading::Error> {
+    #[cfg(windows)]
+    {
+        use libloading::os::windows::{Library as WinLibrary, LOAD_WITH_ALTERED_SEARCH_PATH};
+        // SAFETY: loading Tesseract runs only its own set-up
+        let absolute = std::path::absolute(library).unwrap_or_else(|_| library.to_path_buf());
+        unsafe { WinLibrary::load_with_flags(absolute, LOAD_WITH_ALTERED_SEARCH_PATH) }.map(Into::into)
+    }
+    #[cfg(not(windows))]
+    {
+        // SAFETY: loading Tesseract runs only its own set-up
+        unsafe { Library::new(library) }
+    }
+}
+
 /// Tesseract, once loaded, with the folder its language models are in.
 pub struct Tesseract {
     f: Functions,
@@ -69,8 +87,7 @@ impl Tesseract {
     /// Loads Tesseract from `library` (libtesseract.so, a tesseract .dll)
     /// with language models in `tessdata`. Loading again replaces it.
     pub fn start(library: &Path, tessdata: &Path) -> Result<std::sync::Arc<Tesseract>, String> {
-        // SAFETY: loading Tesseract runs only its own set-up
-        let lib = unsafe { Library::new(library) }.map_err(|e| format!("Couldn't load Tesseract from {}: {e}", library.display()))?;
+        let lib = open(library).map_err(|e| format!("Couldn't load Tesseract from {}: {e}", library.display()))?;
         macro_rules! get {
             ($name:literal) => {
                 // SAFETY: each symbol is given the type of Tesseract's C API (capi.h)
