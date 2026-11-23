@@ -164,6 +164,23 @@ int main(int argc, char **argv) {
     check(ik_editor_save(editor, nullptr, &saved, nullptr) == IK_OK, "and saves them");
     ik_bytes_free(saved);
 
+    // --- reading ---
+    check(take(ik_editor_text_runs(editor, page.c_str())).find("Invoice number") != std::string::npos, "lists the page's lines");
+    std::string edit = take(ik_editor_replacement_at(editor, page.c_str(), 100, 764));
+    check(edit.find("\"type\":\"replace\"") != std::string::npos && edit.find("\"original\":\"Invoice number") != std::string::npos,
+          "clicking a line gives a ready edit");
+    check(ik_editor_add_mark(editor, page.c_str(), edit.c_str()) == 1, "which can be added as it is");
+    check(take(ik_editor_replacement_at(editor, page.c_str(), 300, 100)) == "null", "and nothing on empty paper");
+    check(take(ik_editor_find(editor, "priya sharma", 0)).find("\"quads\"") != std::string::npos, "finds words");
+    check(take(ik_editor_file_bookmarks(editor)) == "[]", "this file has no bookmarks");
+    check(ik_editor_adopt_notes(editor) == 0, "nor notes");
+    auto form_bytes = read(fixtures + "/form.pdf");
+    IkEditor *form = ik_editor_open(form_bytes.data(), form_bytes.size(), "form.pdf", nullptr, &error);
+    std::string widgets = take(ik_editor_form_widgets(form));
+    check(widgets.find("\"name\":\"room_type\"") != std::string::npos && widgets.find("\"kind\":\"dropdown\"") != std::string::npos,
+          "lists a form's fields for the form layer");
+    ik_editor_free(form);
+
     // drawing from several threads at once, as a thumbnail strip and the main view would
     std::vector<std::thread> threads;
     int drawn = 0;

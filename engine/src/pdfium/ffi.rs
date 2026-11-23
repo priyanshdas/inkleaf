@@ -103,6 +103,9 @@ pdfium_api! {
     text_font_info = "FPDFText_GetFontInfo": fn(TextPage, c_int, *mut c_void, c_ulong, *mut c_int) -> c_ulong;
     text_char_angle = "FPDFText_GetCharAngle": fn(TextPage, c_int) -> f32;
     text_is_generated = "FPDFText_IsGenerated": fn(TextPage, c_int) -> c_int;
+    text_char_origin = "FPDFText_GetCharOrigin": fn(TextPage, c_int, *mut f64, *mut f64) -> c_int;
+    text_font_weight = "FPDFText_GetFontWeight": fn(TextPage, c_int) -> c_int;
+    text_fill_colour = "FPDFText_GetFillColor": fn(TextPage, c_int, *mut c_uint, *mut c_uint, *mut c_uint, *mut c_uint) -> c_int;
     form_init = "FPDFDOC_InitFormFillEnvironment": fn(Doc, *mut c_void) -> Form;
     form_exit = "FPDFDOC_ExitFormFillEnvironment": fn(Form);
     form_page_loaded = "FORM_OnAfterLoadPage": fn(Page, Form);

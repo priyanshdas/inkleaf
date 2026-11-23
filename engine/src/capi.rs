@@ -624,7 +624,7 @@ pub unsafe extern "C" fn ik_editor_draw(
 pub unsafe extern "C" fn ik_editor_text(e: *mut IkEditor, page_id: *const c_char, into: *mut *mut IkText) -> c_int {
     status(|| {
         let into = out(into)?;
-        *into = text_out(editor_mut(e)?.0.text(text_in(page_id, "page id")?).map_err(failed)?);
+        *into = text_out((*editor_mut(e)?.0.text(text_in(page_id, "page id")?).map_err(failed)?).clone());
         Ok(IK_OK)
     })
 }
@@ -726,7 +726,7 @@ pub unsafe extern "C" fn ik_editor_add_source(e: *mut IkEditor, data: *const u8,
 pub unsafe extern "C" fn ik_editor_insert_pages(e: *mut IkEditor, at: c_int, pages: *const c_char) -> *mut c_char {
     pointer(|| {
         let pages: Vec<(String, usize)> = json_in(pages, "page list")?;
-        let created = editor_mut(e)?.0.doc.insert_pages(at.max(0) as usize, &pages, None);
+        let created = editor_mut(e)?.0.insert_pages(at.max(0) as usize, &pages);
         if created.is_empty() && !pages.is_empty() {
             return Err(fail(IK_ERR_ARGUMENT, "None of those pages exist."));
         }
@@ -943,5 +943,62 @@ pub unsafe extern "C" fn ik_editor_decor_texts(e: *const IkEditor, page_id: *con
         let doc = &editor(e)?.0.doc;
         let page = doc.page(text_in(page_id, "page id")?).ok_or_else(|| fail(IK_ERR_ARGUMENT, "No such page."))?;
         json_out(&crate::decor::decor_texts(doc, page))
+    })
+}
+
+// --- reading what's on the pages and in the file ----------------------------------------------------
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_text_runs(e: *mut IkEditor, page_id: *const c_char) -> *mut c_char {
+    pointer(|| {
+        let runs = editor_mut(e)?.0.text_runs(text_in(page_id, "page id")?).map_err(failed)?;
+        json_out(&*runs)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_replacement_at(e: *mut IkEditor, page_id: *const c_char, x: f64, y: f64) -> *mut c_char {
+    pointer(|| {
+        let found = editor_mut(e)?.0.replacement_at(text_in(page_id, "page id")?, x, y).map_err(failed)?;
+        json_out(&found.map(Annot::Replace))
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_find(e: *mut IkEditor, query: *const c_char, match_case: c_int) -> *mut c_char {
+    pointer(|| {
+        let found = editor_mut(e)?.0.find(text_in(query, "search")?, match_case != 0).map_err(failed)?;
+        json_out(&found)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_file_bookmarks(e: *const IkEditor) -> *mut c_char {
+    pointer(|| json_out(&editor(e)?.0.file_bookmarks().map_err(failed)?))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_adopt_notes(e: *mut IkEditor) -> c_int {
+    status(|| Ok(editor_mut(e)?.0.adopt_notes().map_err(failed)? as c_int))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_form_widgets(e: *const IkEditor) -> *mut c_char {
+    pointer(|| {
+        let widgets: Vec<serde_json::Value> = editor(e)?
+            .0
+            .form_widgets()
+            .map_err(failed)?
+            .into_iter()
+            .map(|(page_id, w)| {
+                let mut entry = serde_json::to_value(&w).unwrap_or_default();
+                if let Some(map) = entry.as_object_mut() {
+                    map.remove("page");
+                    map.insert("pageId".into(), page_id.into());
+                }
+                entry
+            })
+            .collect();
+        json_out(&widgets)
     })
 }

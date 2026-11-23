@@ -132,6 +132,14 @@ pub struct TextChar {
     pub angle: f64,
     /// A space or line break PDFium added to keep words apart; not in the file.
     pub generated: bool,
+    /// Where the character starts on its baseline, in user space.
+    pub origin: [f64; 2],
+    /// 400 is regular, 700 bold; 0 when the font doesn't say.
+    pub weight: i32,
+    /// The font is marked italic.
+    pub italic: bool,
+    /// Its fill colour, as "#rrggbb", when PDFium knows it.
+    pub colour: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -356,13 +364,24 @@ impl Worker {
                     next
                 });
 
+                let (mut ox, mut oy) = (l, b);
+                (api.text_char_origin)(text, i, &mut ox, &mut oy);
+                let (mut cr, mut cg, mut cb, mut ca) = (0, 0, 0, 0);
+                let colour = ((api.text_fill_colour)(text, i, &mut cr, &mut cg, &mut cb, &mut ca) != 0)
+                    .then(|| format!("#{:02x}{:02x}{:02x}", cr.min(255), cg.min(255), cb.min(255)));
                 out.chars.push(TextChar {
                     ch,
                     bounds: [l, b, r, t],
                     font_size: (api.text_font_size)(text, i),
                     font,
-                    angle: ((api.text_char_angle)(text, i) as f64).to_degrees(),
+                    // PDFium measures clockwise (its y goes down); user space turns counter-clockwise
+                    angle: (360.0 - ((api.text_char_angle)(text, i) as f64).to_degrees()).rem_euclid(360.0),
                     generated: (api.text_is_generated)(text, i) == 1,
+                    origin: [ox, oy],
+                    weight: (api.text_font_weight)(text, i).max(0),
+                    // FontInfo flags: bit 7 (64) is italic
+                    italic: flags & 64 != 0,
+                    colour,
                 });
             }
             (api.text_close_page)(text);

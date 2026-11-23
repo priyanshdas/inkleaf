@@ -306,7 +306,8 @@ int ik_editor_move_pages(IkEditor *editor, const char *page_ids, int to);
 char *ik_editor_add_source(IkEditor *editor, const uint8_t *data, size_t len, const char *name);
 /*
  * Puts pages in at `at`. `pages` is JSON: [["source id", page index], ...].
- * Returns the new pages' ids as JSON (ik_string_free), or NULL.
+ * Their sticky notes come along as notes. Returns the new pages' ids as
+ * JSON (ik_string_free), or NULL.
  */
 char *ik_editor_insert_pages(IkEditor *editor, int at, const char *pages);
 /* Adds a PNG or JPEG for image marks and signatures. Returns its id, or NULL. */
@@ -324,6 +325,50 @@ int ik_editor_set_date_text(IkEditor *editor, const char *date);
  * exactly where the saved file will have them.
  */
 char *ik_editor_decor_texts(const IkEditor *editor, const char *page_id);
+
+/* --- reading what's on the pages ----------------------------------------------------------- */
+
+/*
+ * The text on a page as runs (one line in one font), as JSON:
+ * [{"text", "x", "y", "width", "size", "angle", "font", "bold", "italic", "fontName", "colour", "start", "end"}].
+ * (x, y) is where the baseline starts, in user space.
+ */
+char *ik_editor_text_runs(IkEditor *editor, const char *page_id);
+
+/*
+ * Clicking existing text at (x, y) in user space: a ready "replace" mark
+ * for that line as JSON (add it with ik_editor_add_mark), or "null" when
+ * there's no text there. It covers the old words in the colour around them
+ * and starts with their size and colour, and with the file's own font when
+ * that's safe to type with.
+ */
+char *ik_editor_replacement_at(IkEditor *editor, const char *page_id, double x, double y);
+
+/*
+ * Every place `query` appears, in page order, as JSON:
+ * [{"pageId", "quads": [[[x, y] top-left, top-right, bottom-right, bottom-left], ...]}].
+ * A space in the query matches any spaces and line breaks.
+ */
+char *ik_editor_find(IkEditor *editor, const char *query, int match_case);
+
+/* --- what the file already holds ------------------------------------------------------------- */
+
+/* The main file's own bookmarks as JSON OutlineItems pointing at editor pages, ready for ik_editor_set_outline. */
+char *ik_editor_file_bookmarks(const IkEditor *editor);
+
+/*
+ * Reads the main file's sticky notes in as notes, so they can be edited and
+ * deleted. Call once, right after opening. Returns how many, or an error.
+ */
+int ik_editor_adopt_notes(IkEditor *editor);
+
+/*
+ * The main file's form fields, one entry per widget, as JSON:
+ * [{"pageId", "name", "kind", "rect": [x0, y0, x1, y1], "value", "onValue", "options": [[value, shown]],
+ *   "multiline", "readOnly", "required", "maxLength", "fontSize", "rotation"}].
+ * "kind" is text, checkbox, radio, dropdown, list, button or signature.
+ */
+char *ik_editor_form_widgets(const IkEditor *editor);
 
 /* Undo. */
 int ik_editor_commit(IkEditor *editor);
