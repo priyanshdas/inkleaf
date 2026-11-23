@@ -1,6 +1,8 @@
 # InkLeaf PDF 4.0: progress
 
-Where the native rewrite stands. Ticked boxes are done and tested; empty
+Where the native rewrite stands. A box is ticked only once Priyansh has
+checked it works on his PC. Items marked *(built, waiting for a check)* are
+finished and pass their tests here, but haven't been confirmed yet; empty
 ones are still to do. 4.0 ships when it does everything 3.x does, so the
 lists below follow 3.x's own features.
 
@@ -98,7 +100,7 @@ Electron 3.x stays the released version until 4.0 matches it.
 - [x] JPG to PDF (pictures as pages)
 - [x] PDF to PDF/A (PDF/A-2b; check once with veraPDF on a real file)
 - [x] Compare PDF
-- [x] OCR: scanned pages get invisible words over them (Tesseract loaded at run time, any of its languages, sideways scans too)
+- [ ] OCR: scanned pages get invisible words over them (Tesseract loaded at run time, any of its languages, sideways scans too) *(built, waiting for a check)*
 - [ ] OCR on Windows: ship a Tesseract DLL and unpacked language models with the app (3.x's packs are gzipped), and run the OCR tests there
 - [ ] Enhance pages (sharper scans, fixed faded pages)
 - [ ] Share securely (locked copies, receive codes)
