@@ -213,6 +213,26 @@ int main(int argc, char **argv) {
           "and it has the same words as the original");
     ik_bytes_free(archived);
 
+    // --- OCR, when Tesseract is around (INKLEAF_TESSERACT and INKLEAF_TESSDATA) ---
+    const char *tesseract = std::getenv("INKLEAF_TESSERACT");
+    const char *tessdata = std::getenv("INKLEAF_TESSDATA");
+    if (tesseract && tessdata) {
+        check(ik_ocr_start(tesseract, tessdata) == IK_OK, "loads Tesseract");
+        auto scan_bytes = read(fixtures + "/scan.pdf");
+        IkEditor *scan = ik_editor_open(scan_bytes.data(), scan_bytes.size(), "scan.pdf", nullptr, &error);
+        std::string scan_page = first_page_id(take(ik_editor_pages(scan)));
+        check(ik_editor_has_text(scan, scan_page.c_str()) == 0, "a scan has no words");
+        int calls = 0, words = 0;
+        std::string ids = "[\"" + scan_page + "\"]";
+        auto count = [](void *context, int, int) -> int { ++*static_cast<int *>(context); return 1; };
+        check(ik_editor_recognise(scan, ids.c_str(), "eng", count, &calls, &words) == 1 && words > 10 && calls >= 2,
+              "reads a scan, telling how it's going");
+        check(take(ik_editor_find(scan, "Rohan Verma", 0)).find("\"quads\"") != std::string::npos, "and its words can be found");
+        ik_editor_free(scan);
+    } else {
+        std::printf("skipped OCR: set INKLEAF_TESSERACT and INKLEAF_TESSDATA\n");
+    }
+
     // drawing from several threads at once, as a thumbnail strip and the main view would
     std::vector<std::thread> threads;
     int drawn = 0;

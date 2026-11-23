@@ -5,6 +5,7 @@
 
 pub mod acroform;
 pub mod pdfa;
+pub mod text_layer;
 pub mod base14;
 pub mod compress;
 pub mod fonts;
@@ -370,7 +371,7 @@ impl PageInfo {
 }
 
 /// Looks up a page attribute that may be set on the page or any parent.
-fn inherited<'a>(doc: &'a Document, page: ObjectId, key: &[u8]) -> Option<&'a Object> {
+pub(crate) fn inherited<'a>(doc: &'a Document, page: ObjectId, key: &[u8]) -> Option<&'a Object> {
     let mut node = doc.get_dictionary(page).ok()?;
     for _ in 0..32 {
         if let Ok(value) = node.get(key) {

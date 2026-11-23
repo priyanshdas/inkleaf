@@ -377,6 +377,104 @@ impl Editor {
             .collect()
     }
 
+    // --- text recognition (OCR) ---------------------------------------------------------
+
+    /// True when a page already has words of its own (more than a few
+    /// letters), so OCR isn't needed. As 3.x judged it.
+    pub fn has_text(&mut self, page_id: &str) -> Result<bool, String> {
+        let text = self.text(page_id)?;
+        Ok(text.chars.iter().filter(|c| !c.ch.is_whitespace() && !c.generated).count() > 15)
+    }
+
+    /// Reads scanned pages with Tesseract and lays their words over them as
+    /// invisible text. `languages` is like "eng" or "eng+hin". `progress` is
+    /// told how many pages are done (and returns false to stop: what's read
+    /// so far is kept). Not an undoable edit, like 3.x: the scan's own file
+    /// gains the words. Returns (pages read, words found).
+    pub fn recognise(
+        &mut self,
+        page_ids: &[String],
+        languages: &str,
+        progress: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<(usize, usize), String> {
+        use crate::geometry::view_to_screen;
+        use crate::pdf::text_layer::LayerWord;
+        const DPI: f64 = 300.0;
+        // a bigger picture only slows Tesseract down
+        const MAX_SIDE: f64 = 5000.0;
+
+        let tesseract = crate::ocr::Tesseract::running().ok_or("Text recognition hasn't been set up (Tesseract isn't loaded).")?;
+        let mut layers: HashMap<String, std::collections::BTreeMap<usize, Vec<LayerWord>>> = HashMap::new();
+        let (mut done, mut words_found) = (0, 0);
+        for (n, page_id) in page_ids.iter().enumerate() {
+            if !progress(n, page_ids.len()) {
+                break;
+            }
+            let page = self.doc.page(page_id).ok_or("No such page.")?.clone();
+            let pdf = self.pdf(&page.src)?;
+            let geometry = pdf.geometry(page.index)?;
+            // upright as the file shows it, so a sideways scan reads the right way
+            let longest = geometry.view.w.max(geometry.view.h);
+            let scale = (DPI / 72.0).min(MAX_SIDE / longest);
+            let request = RenderRequest { order: PixelOrder::Rgba, annotations: false, ..RenderRequest::page(page.index, scale) };
+            let picture = pdf.render(request)?.ok_or("Cancelled.")?;
+            let ppi = (scale * 72.0).round() as u32;
+            let found = tesseract.recognise(&picture.pixels, picture.width, picture.height, 4, ppi, languages)?;
+
+            // pixels back to the page's own user space
+            let to_pixels = view_to_screen(geometry.view, geometry.rotate, scale);
+            let back = to_pixels.invert().ok_or("This page has no size.")?;
+            // each line's height, from its tallest word, sizes all its words alike
+            let mut line_heights = Vec::with_capacity(found.len());
+            let mut current = 0.0f64;
+            let mut start = 0;
+            for (i, w) in found.iter().enumerate() {
+                if w.starts_line && i > 0 {
+                    line_heights.extend(std::iter::repeat_n(current, i - start));
+                    start = i;
+                    current = 0.0;
+                }
+                current = current.max((w.bounds[3] - w.bounds[1]) as f64);
+            }
+            line_heights.extend(std::iter::repeat_n(current, found.len() - start));
+
+            let mut words = Vec::with_capacity(found.len());
+            for (w, line_height) in found.iter().zip(line_heights) {
+                let [l, _, r, _] = w.bounds.map(f64::from);
+                let [x1, y1, x2, y2] = w.baseline.map(f64::from);
+                // the baseline under the word's left and right edges
+                let at = |x: f64| if (x2 - x1).abs() < 1e-6 { y1 } else { y1 + (x - x1) * (y2 - y1) / (x2 - x1) };
+                let (sx, sy) = back.apply(l, at(l));
+                let (ex, ey) = back.apply(r, at(r));
+                let width = (ex - sx).hypot(ey - sy);
+                if width <= 0.0 {
+                    continue;
+                }
+                words.push(LayerWord {
+                    text: w.text.clone(),
+                    x: sx,
+                    y: sy,
+                    size: line_height / scale,
+                    width,
+                    angle: (ey - sy).atan2(ex - sx).to_degrees(),
+                });
+            }
+            words_found += words.len();
+            layers.entry(page.src.clone()).or_default().insert(page.index, words);
+            done += 1;
+        }
+        progress(done, page_ids.len());
+
+        // each file gets its layer written once, however many of its pages were read
+        for (src, pages) in layers {
+            let bytes = self.doc.source(&src).ok_or("A page's file is no longer open.")?.bytes.clone();
+            let with_text = crate::pdf::text_layer::add_text_layer(&bytes, &pages)?;
+            self.doc.replace_source(&src, with_text)?;
+            self.forget_source(&src);
+        }
+        Ok((done, words_found))
+    }
+
     // --- what the file already holds ---------------------------------------------------
 
     /// The first editor page showing a page of the main file.

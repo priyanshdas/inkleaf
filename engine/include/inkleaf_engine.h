@@ -458,6 +458,36 @@ int ik_editor_save(const IkEditor *editor, const char *page_ids, IkBytes *out, c
 /* After the file is written: the document as of `point` is now saved as `name` (at `path`, which may be NULL). */
 int ik_editor_mark_saved(IkEditor *editor, const char *name, const char *path, const IkSavePoint *point);
 
+/* --- text recognition (OCR) ---------------------------------------------------- */
+
+/*
+ * Loads Tesseract (libtesseract.so, or its .dll on Windows) with the
+ * language models (.traineddata, unpacked) in `tessdata`. Loading again
+ * replaces it, say after a language pack is added to a new folder.
+ */
+int ik_ocr_start(const char *library, const char *tessdata);
+
+/* 1 when a page already has words of its own, so it needn't be read; 0 when it's a scan. */
+int ik_editor_has_text(IkEditor *editor, const char *page_id);
+
+/*
+ * Told how many pages of `total` are done, from any thread the call runs
+ * on. Return 0 to stop: the pages read so far keep their words.
+ */
+typedef int (*IkProgress)(void *context, int done, int total);
+
+/*
+ * Reads scanned pages (a JSON array of page ids) and lays their words over
+ * them as invisible text, so they can be found, selected and copied while
+ * looking just the same. `languages` is like "eng" or "eng+hin". `progress`
+ * may be NULL. Returns the number of pages read, and the words found in
+ * `words` (may be NULL). This changes the scan's file itself and isn't an
+ * undo step, but the document needs saving. It takes a few seconds a page,
+ * so run it away from the interface thread.
+ */
+int ik_editor_recognise(IkEditor *editor, const char *page_ids, const char *languages,
+                        IkProgress progress, void *context, int *words);
+
 #ifdef __cplusplus
 }
 #endif

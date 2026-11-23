@@ -67,6 +67,12 @@ same build 3.x ships (chromium/8057), from
 `libinkleaf_engine.so` on Linux and Android. PDFium is loaded at run time
 from beside the program, so ship `pdfium.dll` / `libpdfium.so` next to it.
 
+OCR loads Tesseract the same way, from a path the app gives
+(`ik_ocr_start`), with its unpacked `.traineddata` language models. The OCR
+tests run when Tesseract is found: on Linux `apt install libtesseract5
+tesseract-ocr-eng` is enough; elsewhere set `INKLEAF_TESSERACT` to the
+library and `INKLEAF_TESSDATA` to the models folder. Without it they skip.
+
 To see a page the way the engine draws it:
 
 ```sh

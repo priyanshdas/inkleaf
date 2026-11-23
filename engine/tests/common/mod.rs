@@ -61,3 +61,19 @@ pub fn register_fonts() {
         fonts::add_script_face(Script::Symbols, false, false, path("DejaVuSans.ttf"), 0);
     });
 }
+
+/// Tesseract for the OCR tests: INKLEAF_TESSERACT (the library) and
+/// INKLEAF_TESSDATA (the language models), or a Linux install. None, with a
+/// note, when it isn't there: unlike PDFium it isn't fetched for the tests yet.
+pub fn tesseract() -> Option<std::sync::Arc<inkleaf_engine::ocr::Tesseract>> {
+    if let Some(t) = inkleaf_engine::ocr::Tesseract::running() {
+        return Some(t);
+    }
+    let library = std::env::var_os("INKLEAF_TESSERACT").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/usr/lib/x86_64-linux-gnu/libtesseract.so.5"));
+    let tessdata = std::env::var_os("INKLEAF_TESSDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/usr/share/tesseract-ocr/5/tessdata"));
+    if !library.exists() || !tessdata.join("eng.traineddata").exists() {
+        eprintln!("skipped: Tesseract isn't installed (set INKLEAF_TESSERACT and INKLEAF_TESSDATA)");
+        return None;
+    }
+    Some(inkleaf_engine::ocr::Tesseract::start(&library, &tessdata).expect("Tesseract should load"))
+}

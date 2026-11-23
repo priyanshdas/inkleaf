@@ -16,7 +16,7 @@ use crate::text::{self, fonts, scripts::Script};
 use crate::pdf;
 use crate::pdfium::{Bitmap, OpenError, PageText, PdfDocument, Pdfium, PixelOrder, RenderRequest};
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, CStr, CString};
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1114,5 +1114,51 @@ pub unsafe extern "C" fn ik_compare(first: *const u8, first_len: usize, second: 
         let found = crate::compare::compare(&pdfium()?, bytes_in(first, first_len)?, bytes_in(second, second_len)?).map_err(failed)?;
         *into = json_out(&found)?;
         Ok(IK_OK)
+    })
+}
+
+// --- text recognition (OCR) ------------------------------------------------------------------
+
+/// Told how many pages are done; returning 0 stops (what's read is kept).
+pub type IkProgress = Option<unsafe extern "C" fn(context: *mut c_void, done: c_int, total: c_int) -> c_int>;
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_ocr_start(library: *const c_char, tessdata: *const c_char) -> c_int {
+    status(|| {
+        let library = text_in(library, "Tesseract library")?;
+        let tessdata = text_in(tessdata, "language folder")?;
+        crate::ocr::Tesseract::start(Path::new(library), Path::new(tessdata)).map_err(failed)?;
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_has_text(e: *mut IkEditor, page_id: *const c_char) -> c_int {
+    status(|| Ok(editor_mut(e)?.0.has_text(text_in(page_id, "page id")?).map_err(failed)? as c_int))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_recognise(
+    e: *mut IkEditor,
+    page_ids: *const c_char,
+    languages: *const c_char,
+    progress: IkProgress,
+    context: *mut c_void,
+    words: *mut c_int,
+) -> c_int {
+    status(|| {
+        let editor = editor_mut(e)?;
+        let ids = ids_in(page_ids)?;
+        let languages = text_in(languages, "languages")?;
+        let mut tell = |done: usize, total: usize| match progress {
+            // SAFETY: the app's own function, given back its own context
+            Some(f) => unsafe { f(context, done as c_int, total as c_int) != 0 },
+            None => true,
+        };
+        let (pages, found) = editor.0.recognise(&ids, languages, &mut tell).map_err(failed)?;
+        if let Some(words) = words.as_mut() {
+            *words = found as c_int;
+        }
+        Ok(pages as c_int)
     })
 }
