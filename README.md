@@ -17,6 +17,7 @@ engine/            the shared engine (Rust)
   src/model.rs     every kind of edit, the same JSON shape as 3.x
   src/document.rs  an open document: pages, marks, forms, undo
   src/editor.rs    a document drawn the way the editor shows it
+  src/decor.rs     watermark, page numbers, header and footer per page
   src/text/        laying out text: fonts, scripts, shaping, right to left
   src/export/      saving: bakes the edits into a new PDF
   src/pdf/         whole-file tools from 3.x: unlock, redact, repair,
@@ -76,7 +77,8 @@ INKLEAF_PDFIUM=third_party/pdfium/linux-x64/lib/libpdfium.so \
 Step 1 is the shared engine. Done so far:
 
 - drawing with PDFium: any page, any zoom, InkLeaf's own crop and turns,
-  tiles for deep zoom, BGRA for Qt or RGBA for Android, cancelling
+  tiles for deep zoom, BGRA for Qt or RGBA for Android, cancelling, and
+  form fields (which PDFium leaves out unless asked)
 - page text with positions and fonts, for selecting, searching and editing
 - the edit model and undo, ported from 3.x's document.ts
 - 3.x's Rust core: unlock, true redaction, repair, compress, protect
@@ -87,12 +89,17 @@ Step 1 is the shared engine. Done so far:
   fonts (TrueType, CFF, .ttc collections), and every script with a
   language-pack font, shaped with HarfBuzz's rules (rustybuzz), right to
   left where it should be, subset into the file and copyable back out
+- stamps, pictures and signatures (PNG transparency kept), watermarks,
+  page numbers, headers and footers
+- forms: values filled into the PDF's own fields with fresh appearances,
+  new fields designed in the editor saved as real fillable ones; a
+  deleted page's fields leave with it, and Extract keeps a working form
 - the C interface, used from C++ in tests/c
 
-Next in the engine: stamps, pictures and signatures, form fields and
-filled-in forms, and watermarks, page numbers, headers and footers. Until
-those land, saving a document that uses them stops with a message saying
-what can't be saved yet, rather than dropping it.
+Saving now covers everything a 3.x document can hold. Next in the engine:
+reusing a document's own fonts for edited text, then the rest of 3.x's PDF
+logic still in TypeScript (search, compare, PDF/A, secure share, OCR text
+layer, conversion), and the Android build with its JNI layer.
 
 Then: the Qt desktop app, then the Android app.
 

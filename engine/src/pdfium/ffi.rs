@@ -13,6 +13,7 @@ pub type Doc = *mut c_void;
 pub type Page = *mut c_void;
 pub type Bitmap = *mut c_void;
 pub type TextPage = *mut c_void;
+pub type Form = *mut c_void;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
@@ -102,4 +103,24 @@ pdfium_api! {
     text_font_info = "FPDFText_GetFontInfo": fn(TextPage, c_int, *mut c_void, c_ulong, *mut c_int) -> c_ulong;
     text_char_angle = "FPDFText_GetCharAngle": fn(TextPage, c_int) -> f32;
     text_is_generated = "FPDFText_IsGenerated": fn(TextPage, c_int) -> c_int;
+    form_init = "FPDFDOC_InitFormFillEnvironment": fn(Doc, *mut c_void) -> Form;
+    form_exit = "FPDFDOC_ExitFormFillEnvironment": fn(Form);
+    form_page_loaded = "FORM_OnAfterLoadPage": fn(Page, Form);
+    form_page_closing = "FORM_OnBeforeClosePage": fn(Page, Form);
+    form_draw = "FPDF_FFLDraw": fn(Form, Bitmap, Page, c_int, c_int, c_int, c_int, c_int, c_int);
+}
+
+/// FPDF_FORMFILLINFO, which PDFium keeps a pointer to while the form is open.
+/// Version 1 with every callback left empty: forms are drawn, nothing more
+/// (no JavaScript, no pop-ups). Kept zeroed and roomy so no field is missed.
+#[repr(C, align(8))]
+pub struct FormInfo([u8; 1024]);
+
+impl FormInfo {
+    pub fn new() -> Box<FormInfo> {
+        let mut info = Box::new(FormInfo([0; 1024]));
+        // the first field is `int version`
+        info.0[..4].copy_from_slice(&1i32.to_ne_bytes());
+        info
+    }
 }

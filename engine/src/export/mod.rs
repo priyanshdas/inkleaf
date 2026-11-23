@@ -2,17 +2,13 @@
 //! Saving: bakes a document's edits into a new PDF. The port of 3.x's
 //! exporter.ts, on lopdf instead of pdf-lib.
 //!
-//! What's here so far: page order, pages from other files, rotation, crop,
-//! true redaction, bookmarks, sticky notes, the marks that are plain drawing
-//! (pen, lines, arrows, boxes, ellipses, highlights, whiteout, redaction
-//! boxes), and text: new text and edited text, in any font and script
-//! (see text.rs).
-//!
-//! Still to come: stamps, pictures, new form fields, filled-in form values,
-//! and watermark / page numbers / header / footer. Until then, saving a
-//! document that uses any of them stops with a message saying so, rather
-//! than quietly leaving them out.
+//! Everything a document can hold is saved: page order, pages from other
+//! files, rotation, crop, true redaction, bookmarks, sticky notes, the
+//! drawn marks, text in any font and script (text.rs), stamps (stamp.rs),
+//! pictures (image.rs), watermark, page numbers, header and footer
+//! (crate::decor), and forms, both filling in and new fields (forms.rs).
 
+mod forms;
 mod image;
 mod stamp;
 mod text;
@@ -22,7 +18,7 @@ use crate::model::{Annot, Fill, Ink, Line, Note, OutlineItem, PageRef, Shape};
 use text::{Writer, Frame};
 use crate::pdf::{self, RedactJob};
 use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream, StringFormat};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 #[derive(Debug, Clone, Default)]
 pub struct Exported {
@@ -53,7 +49,6 @@ pub fn export_batch(doc: &EditDoc, groups: &[Option<Vec<String>>]) -> Result<Vec
         let mut seen = HashSet::new();
         group_pages.iter().flatten().copied().filter(|p| seen.insert(&p.id)).collect()
     };
-    not_yet_supported(doc, &every_page)?;
 
     // 1. Strip redacted and replaced text out of the source files first,
     //    while page numbers still refer to the originals.
@@ -84,27 +79,6 @@ pub fn export_batch(doc: &EditDoc, groups: &[Option<Vec<String>>]) -> Result<Vec
     Ok(results)
 }
 
-/// Stops a save that would lose work the exporter can't write yet.
-fn not_yet_supported(doc: &EditDoc, pages: &[&PageRef]) -> Result<(), String> {
-    let mut missing = BTreeSet::new();
-    for page in pages {
-        for a in doc.annots(&page.id) {
-            match a {
-                Annot::Field(_) => missing.insert("new form fields"),
-                _ => false,
-            };
-        }
-    }
-    if !doc.forms().is_empty() {
-        missing.insert("filled-in forms");
-    }
-    if missing.is_empty() {
-        return Ok(());
-    }
-    let list: Vec<&str> = missing.into_iter().collect();
-    Err(format!("This build of InkLeaf 4.0 can't save {} yet, so nothing was saved.", list.join(", ")))
-}
-
 fn redaction_jobs(doc: &EditDoc, pages: &[&PageRef]) -> BTreeMap<String, Vec<RedactJob>> {
     let mut by_source: BTreeMap<String, Vec<RedactJob>> = BTreeMap::new();
     for page in pages {
@@ -130,7 +104,11 @@ fn build<'a>(doc: &EditDoc, pages: &[&PageRef], whole: bool, bytes_for: &dyn Fn(
     // The whole document keeps the main file as the base, so its forms,
     // bookmarks and metadata come along. Some pages start a fresh file, so
     // the rest of the document is never carried (or needs cleaning out).
+    let mut writer = Writer::default();
     let mut out = if whole { pdf::load(bytes_for(&doc.main_source)?, None)? } else { fresh_document() };
+    if whole && !doc.forms().is_empty() {
+        forms::fill(&mut out, doc.forms(), &mut writer);
+    }
     let root = pages_root(&mut out)?;
     let originals: Vec<ObjectId> = if whole { out.get_pages().into_values().collect() } else { Vec::new() };
 
@@ -146,7 +124,15 @@ fn build<'a>(doc: &EditDoc, pages: &[&PageRef], whole: bool, bytes_for: &dyn Fn(
     sources.sort();
     sources.dedup();
     for src in sources {
-        let from = pdf::load(bytes_for(src)?, None)?;
+        let mut from = pdf::load(bytes_for(src)?, None)?;
+        if src == doc.main_source && !doc.forms().is_empty() {
+            // fill the form before its pages are copied, so they carry the values
+            let mut filling = Writer::default();
+            forms::fill(&mut from, doc.forms(), &mut filling);
+            let found = std::mem::take(&mut filling.warnings);
+            filling.finish(&mut from)?;
+            writer.warnings.extend(found);
+        }
         let all: Vec<ObjectId> = from.get_pages().into_values().collect();
         let mut wanted: Vec<usize> = pages.iter().filter(|p| p.src == src).map(|p| p.index).collect();
         wanted.sort();
@@ -192,9 +178,21 @@ fn build<'a>(doc: &EditDoc, pages: &[&PageRef], whole: bool, bytes_for: &dyn Fn(
         forget_pages(&mut out, &dropped);
     }
 
-    let mut writer = Writer::default();
     for (page, id) in pages.iter().zip(&kids) {
         decorate_page(&mut out, *id, page, doc, &mut writer)?;
+    }
+    let placed: Vec<(ObjectId, Vec<&crate::model::Field>)> = pages
+        .iter()
+        .zip(&kids)
+        .map(|(page, id)| (*id, doc.annots(&page.id).iter().filter_map(|a| if let Annot::Field(f) = a { Some(f) } else { None }).collect()))
+        .collect();
+    forms::create(&mut out, &placed, &mut writer);
+    if whole {
+        if !dropped.is_empty() {
+            forms::drop_fields_off_the_pages(&mut out, &kids);
+        }
+    } else {
+        forms::adopt_copied_fields(&mut out, &kids, &mut writer);
     }
     let warnings: Vec<String> = writer.warnings.iter().cloned().collect();
     writer.finish(&mut out)?;
@@ -415,6 +413,26 @@ impl Canvas {
         name
     }
 
+    /// The resources this drawing needs, for a drawing of its own (a form
+    /// field's appearance) rather than one added to a page.
+    fn resources(&self) -> Dictionary {
+        let mut resources = Dictionary::new();
+        let named = |list: &[(String, ObjectId)]| -> Dictionary {
+            list.iter().map(|(n, id)| (n.clone().into_bytes(), Object::Reference(*id))).collect()
+        };
+        if !self.fonts.is_empty() {
+            resources.set("Font", named(&self.fonts));
+        }
+        if !self.images.is_empty() {
+            resources.set("XObject", named(&self.images));
+        }
+        if !self.states.is_empty() {
+            let states: Dictionary = self.states.iter().map(|(n, d)| (n.clone().into_bytes(), Object::Dictionary(d.clone()))).collect();
+            resources.set("ExtGState", states);
+        }
+        resources
+    }
+
     /// The name this page's drawing uses for a picture.
     fn image(&mut self, id: ObjectId) -> String {
         if let Some((name, _)) = self.images.iter().find(|(_, i)| *i == id) {
@@ -575,7 +593,7 @@ impl Canvas {
             Annot::Highlight(f) => self.fill(f, true),
             Annot::Whiteout(f) | Annot::Redact(f) => self.fill(f, false),
             // notes are real PDF comments, added separately; the rest are
-            // stopped before saving starts (see not_yet_supported)
+            // and form fields become real fields, added after the drawing (see forms.rs)
             _ => {}
         }
     }

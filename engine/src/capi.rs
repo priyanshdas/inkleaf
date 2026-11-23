@@ -925,3 +925,23 @@ pub unsafe extern "C" fn ik_text_missing_scripts(style: *const c_char) -> *mut c
         json_out(&names)
     })
 }
+
+// --- headers, footers and the rest ---------------------------------------------------------
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_set_date_text(e: *mut IkEditor, date: *const c_char) -> c_int {
+    status(|| {
+        let date = optional_text_in(date, "date")?.map(str::to_string);
+        editor_mut(e)?.0.doc.date_text = date;
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_decor_texts(e: *const IkEditor, page_id: *const c_char) -> *mut c_char {
+    pointer(|| {
+        let doc = &editor(e)?.0.doc;
+        let page = doc.page(text_in(page_id, "page id")?).ok_or_else(|| fail(IK_ERR_ARGUMENT, "No such page."))?;
+        json_out(&crate::decor::decor_texts(doc, page))
+    })
+}

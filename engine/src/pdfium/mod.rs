@@ -153,7 +153,10 @@ type Job = Box<dyn FnOnce(&mut Worker) + Send>;
 
 struct OpenDoc {
     handle: ffi::Doc,
-    // PDFium reads straight out of this memory for as long as the document is open
+    /// Lets PDFium draw form fields, which it otherwise leaves out.
+    form: ffi::Form,
+    // PDFium reads from these for as long as the document is open
+    _form_info: Box<ffi::FormInfo>,
     _bytes: Arc<[u8]>,
 }
 
@@ -167,16 +170,34 @@ struct Worker {
 struct LoadedPage<'a> {
     api: &'a ffi::Api,
     handle: ffi::Page,
+    form: ffi::Form,
 }
 
 impl Drop for LoadedPage<'_> {
     fn drop(&mut self) {
-        // SAFETY: the handle came from FPDF_LoadPage and is closed only here.
-        unsafe { (self.api.close_page)(self.handle) }
+        // SAFETY: the handle came from FPDF_LoadPage and is closed only here,
+        // after the form has let go of it.
+        unsafe {
+            if !self.form.is_null() {
+                (self.api.form_page_closing)(self.handle, self.form);
+            }
+            (self.api.close_page)(self.handle)
+        }
     }
 }
 
 impl Worker {
+    /// Closes a document, its form first.
+    fn close(&self, doc: OpenDoc) {
+        // SAFETY: open until now, and taken out of the list so it can't be closed twice
+        unsafe {
+            if !doc.form.is_null() {
+                (self.api.form_exit)(doc.form);
+            }
+            (self.api.close_document)(doc.handle);
+        }
+    }
+
     fn page(&self, doc: u64, index: usize) -> Result<LoadedPage<'_>, String> {
         let open = self.docs.get(&doc).ok_or("That document is already closed.")?;
         let index = c_int::try_from(index).map_err(|_| "No such page.")?;
@@ -185,7 +206,11 @@ impl Worker {
         if handle.is_null() {
             return Err(format!("Page {} couldn't be read.", index + 1));
         }
-        Ok(LoadedPage { api: &self.api, handle })
+        if !open.form.is_null() {
+            // SAFETY: page and form belong to the same open document
+            unsafe { (self.api.form_page_loaded)(handle, open.form) };
+        }
+        Ok(LoadedPage { api: &self.api, handle, form: open.form })
     }
 
     fn geometry(&self, page: &LoadedPage) -> PageGeometry {
@@ -270,6 +295,30 @@ impl Worker {
             // white paper first: most PDFs leave the page itself see-through
             (self.api.bitmap_fill)(bitmap, 0, 0, width, height, 0xFFFF_FFFF);
             (self.api.render_with_matrix)(bitmap, page.handle, &matrix, &clip, flags);
+            // Form fields are drawn separately. Their call takes a position,
+            // size and quarter turns rather than a matrix: where the page's
+            // whole box lands under our transform gives exactly those.
+            if request.annotations && !page.form.is_null() {
+                let to_pixels = view_to_screen(view, rotation, request.scale).then(&Affine::translate(-tx as f64, -ty as f64));
+                let corners = [
+                    to_pixels.apply(geometry.view.x, geometry.view.y),
+                    to_pixels.apply(geometry.view.x + geometry.view.w, geometry.view.y + geometry.view.h),
+                ];
+                let (x0, x1) = (corners[0].0.min(corners[1].0), corners[0].0.max(corners[1].0));
+                let (y0, y1) = (corners[0].1.min(corners[1].1), corners[0].1.max(corners[1].1));
+                let extra_turns = (rotation - geometry.rotate).rem_euclid(360) / 90;
+                (self.api.form_draw)(
+                    page.form,
+                    bitmap,
+                    page.handle,
+                    x0.round() as c_int,
+                    y0.round() as c_int,
+                    (x1 - x0).round() as c_int,
+                    (y1 - y0).round() as c_int,
+                    extra_turns,
+                    flags,
+                );
+            }
             (self.api.bitmap_destroy)(bitmap);
         }
         Ok(Bitmap { width: width as u32, height: height as u32, pixels })
@@ -422,9 +471,12 @@ impl Pdfium {
                         code => OpenError::Other(format!("PDFium couldn't open this file (error {code}).")),
                     });
                 }
+                let mut form_info = ffi::FormInfo::new();
+                // SAFETY: the info stays alive (boxed in OpenDoc) until the form is closed
+                let form = unsafe { (w.api.form_init)(handle, (&mut *form_info as *mut ffi::FormInfo).cast()) };
                 let id = w.next_id;
                 w.next_id += 1;
-                w.docs.insert(id, OpenDoc { handle, _bytes: bytes });
+                w.docs.insert(id, OpenDoc { handle, form, _form_info: form_info, _bytes: bytes });
                 Ok(id)
             })
             .map_err(OpenError::Other)??;
@@ -438,9 +490,9 @@ fn run(mut worker: Worker, inbox: Receiver<Job>) {
         // a bug in one request shouldn't take drawing down for the whole app
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&mut worker)));
     }
-    for (_, doc) in worker.docs.drain() {
-        // SAFETY: still open, closed exactly once
-        unsafe { (worker.api.close_document)(doc.handle) };
+    let open: Vec<OpenDoc> = worker.docs.drain().map(|(_, doc)| doc).collect();
+    for doc in open {
+        worker.close(doc);
     }
 }
 
@@ -492,8 +544,7 @@ impl Drop for PdfDocument {
         // no need to wait: the thread closes it before anything sent later
         let _ = self.pdfium.send(Box::new(move |w| {
             if let Some(doc) = w.docs.remove(&id) {
-                // SAFETY: open until now, and removed so it can't be closed twice
-                unsafe { (w.api.close_document)(doc.handle) };
+                w.close(doc);
             }
         }));
     }

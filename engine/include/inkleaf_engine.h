@@ -312,6 +312,19 @@ char *ik_editor_insert_pages(IkEditor *editor, int at, const char *pages);
 /* Adds a PNG or JPEG for image marks and signatures. Returns its id, or NULL. */
 char *ik_editor_add_picture(IkEditor *editor, const uint8_t *data, size_t len);
 
+/*
+ * How {date} reads in headers and footers, in the user's own format (say
+ * "23/11/2026"). NULL goes back to the engine's "23 Nov 2026".
+ */
+int ik_editor_set_date_text(IkEditor *editor, const char *date);
+
+/*
+ * The watermark, page number, header and footer on a page, as JSON text
+ * blocks ([Text], the same shape as text marks), for drawing on screen
+ * exactly where the saved file will have them.
+ */
+char *ik_editor_decor_texts(const IkEditor *editor, const char *page_id);
+
 /* Undo. */
 int ik_editor_commit(IkEditor *editor);
 void ik_editor_revert(IkEditor *editor);
@@ -339,9 +352,8 @@ void ik_save_point_free(IkSavePoint *point);
  * document order. `warnings` (may be NULL) gets a JSON array of things the
  * user should hear about; the file was still made.
  *
- * Work this build can't save yet (stamps, pictures, new form fields,
- * filled-in forms, watermarks and page numbers) fails the save with a message
- * saying so, rather than leaving it out of the file.
+ * Fields designed in the editor become real, fillable form fields, and
+ * values typed into the PDF's own form are filled in.
  */
 int ik_editor_save(const IkEditor *editor, const char *page_ids, IkBytes *out, char **warnings);
 

@@ -235,3 +235,49 @@ fn text_comes_back_where_it_sits() {
         assert!(c.font < text.fonts.len());
     }
 }
+
+/// Pixels that aren't white, in a box of the picture.
+fn inked(bitmap: &inkleaf_engine::pdfium::Bitmap, x0: u32, y0: u32, x1: u32, y1: u32) -> usize {
+    (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y))).filter(|&(x, y)| pixel(bitmap, x, y) != (255, 255, 255)).count()
+}
+
+#[test]
+fn form_fields_are_drawn() {
+    // form.pdf's "breakfast" tick box sits at x 220–236, y 656–672 (A4, 842 tall)
+    let doc = pdfium().open(fixture("form.pdf").into(), None).unwrap();
+    let shown = doc.render(RenderRequest::page(0, 1.0)).unwrap().unwrap();
+    let (x0, y0) = (220, 842 - 672);
+    assert!(inked(&shown, x0, y0, x0 + 16, y0 + 16) > 20, "the tick box should be drawn");
+    let hidden = doc.render(RenderRequest { annotations: false, ..RenderRequest::page(0, 1.0) }).unwrap().unwrap();
+    assert_eq!(inked(&hidden, x0, y0, x0 + 16, y0 + 16), 0, "and left out when annotations are off");
+}
+
+#[test]
+fn form_fields_line_up_when_turned_and_tiled() {
+    let doc = pdfium().open(fixture("form.pdf").into(), None).unwrap();
+    let request = |tile| RenderRequest { rotation: Some(90), tile, ..RenderRequest::page(0, 1.5) };
+    let whole = doc.render(request(None)).unwrap().unwrap();
+    let (tw, th) = (whole.width / 2, whole.height / 2);
+    let part = doc.render(request(Some((tw as i32, 0, tw as i32, th as i32)))).unwrap().unwrap();
+    // PDFium puts form fields on whole pixels, so an edge may land one pixel
+    // over; a pixel only counts as wrong if nothing within a pixel matches it
+    let close = |a: (u8, u8, u8), b: (u8, u8, u8)| (a.0 as i32 - b.0 as i32).abs() < 40 && (a.2 as i32 - b.2 as i32).abs() < 40;
+    let mut differing = 0;
+    for y in 1..th - 1 {
+        for x in 1..tw - 1 {
+            let mine = pixel(&part, x, y);
+            let near = (-1i32..=1).any(|dy| {
+                (-1i32..=1).any(|dx| close(mine, pixel(&whole, ((x + tw) as i32 + dx) as u32, (y as i32 + dy) as u32)))
+            });
+            if !near {
+                differing += 1;
+            }
+        }
+    }
+    // PDFium's anti-aliasing of turned text also varies a shade with where a
+    // tile starts; a field drawn out of place would differ by thousands
+    assert!(differing < 1000, "{differing} pixels differ between the tile and the whole page");
+    // and turned, the fields are drawn too (the page's top-right quarter holds them)
+    assert!(inked(&part, 0, 0, tw, th) > 500);
+}
+

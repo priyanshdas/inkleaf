@@ -154,6 +154,16 @@ int main(int argc, char **argv) {
     std::string thai = R"({"text":"สวัสดี","size":10,"font":"sans","bold":false,"italic":false,"color":"#000"})";
     check(take(ik_text_missing_scripts(thai.c_str())) == "[\"thai\"]", "knows Thai needs its language pack");
 
+    // --- page numbers and the like ---
+    std::string decor = R"({"watermark":null,"numbers":{"style":"page-n-of-total","vertical":"bottom","align":"center","size":10,"start":1,"skipFirst":false},"header":{"left":"{file}","center":"","right":"{date}","size":9},"footer":null})";
+    check(ik_editor_set_decor(editor, decor.c_str()) == 1, "sets page numbers and a header");
+    check(ik_editor_set_date_text(editor, "23/11/2026") == IK_OK, "takes the user's date format");
+    std::string texts = take(ik_editor_decor_texts(editor, page.c_str()));
+    check(texts.find("Page 1 of 3") != std::string::npos && texts.find("23/11/2026") != std::string::npos && texts.find("\"sample\"") != std::string::npos,
+          "lays out the page's number and header for the screen");
+    check(ik_editor_save(editor, nullptr, &saved, nullptr) == IK_OK, "and saves them");
+    ik_bytes_free(saved);
+
     // drawing from several threads at once, as a thumbnail strip and the main view would
     std::vector<std::thread> threads;
     int drawn = 0;
