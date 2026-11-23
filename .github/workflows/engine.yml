@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Builds and tests the engine on every push to main and every pull request:
+# Linux and Windows run all the tests, and Android builds the libraries for
+# every kind of phone (kept as a download on the run's page).
+
+name: Engine
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# a newer push makes an older run of the same branch pointless
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tesseract, for the OCR tests
+        run: sudo apt-get update && sudo apt-get install -y libtesseract5 tesseract-ocr-eng
+      - name: PDFium
+        run: node tools/fetch-pdfium.mjs
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test
+      - name: C++ through the header
+        run: sh engine/tests/c/run.sh
+      - name: The JNI layer, in a Java VM
+        run: node android/tests/run.mjs
+
+  windows:
+    name: Windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: PDFium
+        run: node tools/fetch-pdfium.mjs
+      - name: Tests
+        run: cargo test
+      - name: The JNI layer, in a Java VM
+        run: node android/tests/run.mjs
+
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: NDK r29, as 3.x builds with
+        run: echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865" > /dev/null
+      - name: cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Build
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865" node tools/build-android.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-jniLibs
+          path: android/jniLibs
+          retention-days: 14

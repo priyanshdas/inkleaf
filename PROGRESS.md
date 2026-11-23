@@ -36,9 +36,8 @@ git pull "E:\inkleaf-suite\incoming\inkleaf-native.bundle" main
 
 ## Working on now
 
-Builds on GitHub: workflows that build and test the engine on Windows and
-Linux, and build it for Android, on every push to the private repo. After
-that the engine is ready for Step 2, the desktop app.
+The engine is done but for the checks above and the first GitHub run. Next
+is Step 2, the desktop app (Qt).
 
 ---
 
@@ -52,7 +51,7 @@ that the engine is ready for Step 2, the desktop app.
 - [x] Builds and passes its tests on Windows and Linux
 - [x] Decided where the repo lives on GitHub: a separate private repo for now (`priyanshdas/inkleaf-native`), moved into `priyanshdas/inkleaf`'s main when 4.0 is ready (a branch there would be public)
 - [ ] Pushed to the private repo (Priyansh)
-- [ ] Builds run automatically on GitHub (Windows, Linux, Android)
+- [ ] Builds run automatically on GitHub (Windows, Linux, Android): `.github/workflows/engine.yml` *(built, waiting for its first run once the repo is pushed)*
 - [ ] Linux arm64 and Windows arm64 builds tried
 - [x] Android build (NDK r29, as 3.x; Android 7.0 and newer; 64-bit and 32-bit phones and the emulators; ready for 16 KB pages), with `node tools/build-android.mjs`
 - [x] The JNI layer for the Kotlin app (`Native.kt`, 111 calls, all tested in a Java VM)
