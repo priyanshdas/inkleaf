@@ -33,7 +33,6 @@ git pull "E:\inkleaf-suite\incoming\inkleaf-native.bundle" main
 | Translate PDF | `cargo test --test translate` | 5 passed |
 | Other files to PDF | `cargo test --test convert` | 6 passed |
 | PDF to Word, Excel, PowerPoint… | `cargo test --test formats`, then open the files in `E:\inkleaf-suite\incoming\export-check` in Word, Excel and PowerPoint | 5 passed; every file opens without a repair message |
-| The JNI layer for Android | `$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"` then `node android/tests/run.mjs` | all good |
 
 ## Working on now
 
@@ -56,7 +55,7 @@ that the engine is ready for Step 2, the desktop app.
 - [ ] Builds run automatically on GitHub (Windows, Linux, Android)
 - [ ] Linux arm64 and Windows arm64 builds tried
 - [x] Android build (NDK r29, as 3.x; Android 7.0 and newer; 64-bit and 32-bit phones and the emulators; ready for 16 KB pages), with `node tools/build-android.mjs`
-- [ ] The JNI layer for the Kotlin app (`Native.kt`, 111 calls, all tested in a Java VM) *(built, waiting for a check)*
+- [x] The JNI layer for the Kotlin app (`Native.kt`, 111 calls, all tested in a Java VM)
 
 ### Drawing pages
 
@@ -197,7 +196,7 @@ Linux packages), so the installer stays small. The engine makes the HTML.
 
 ## Step 3: the Android app (Compose)
 
-- [x] The engine built for Android (the JNI layer is waiting for a check; see Step 1)
+- [x] The engine built for Android, with the JNI layer (see Step 1)
 - [ ] Files screen: recent files, open from storage and other apps
 - [ ] Reading view: smooth scrolling and zoom, thumbnails, bookmarks
 - [ ] Editing tools, sized for touch (the same tools as desktop)
