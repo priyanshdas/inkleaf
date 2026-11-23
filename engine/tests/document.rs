@@ -2,15 +2,12 @@
 //! The edit model: page edits, marks, undo and redo, and the JSON shape
 //! shared with InkLeaf 3.x.
 
+mod common;
+
+use common::{fixture, pdfium};
 use inkleaf_engine::document::Document;
 use inkleaf_engine::model::{Annot, Decor, Fill, FormValue, OutlineItem, Rect, Watermark};
 use inkleaf_engine::pdf;
-use inkleaf_engine::pdfium::Pdfium;
-use std::path::PathBuf;
-
-fn fixture(name: &str) -> Vec<u8> {
-    std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures").join(name)).unwrap()
-}
 
 /// sample.pdf (three pages) with a copy of its first page added at the end.
 fn four_pages() -> Document {
@@ -192,11 +189,7 @@ fn reads_the_json_3x_writes() {
 #[test]
 fn page_boxes_agree_with_pdfium() {
     // the editor reads page boxes itself; they must match what PDFium draws
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../third_party/pdfium/linux-x64/lib/libpdfium.so");
-    let Ok(pdfium) = Pdfium::start(Some(&path)) else {
-        eprintln!("skipped: PDFium isn't fetched (node tools/fetch-pdfium.mjs)");
-        return;
-    };
+    let pdfium = pdfium();
     for name in ["sample.pdf", "chrome.pdf", "faded.pdf", "form.pdf", "photo.pdf", "scan.pdf", "table.pdf", "vertical.pdf", "owner-locked.pdf"] {
         let bytes = pdf::decrypt(&fixture(name), "").unwrap_or_else(|_| fixture(name));
         let ours = pdf::page_info(&bytes).unwrap();

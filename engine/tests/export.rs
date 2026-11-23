@@ -3,23 +3,14 @@
 //! person would see it (which page is where, which way up, what's drawn),
 //! and deleted or redacted content is searched for in the saved bytes.
 
+mod common;
+
+use common::{fixture, pdfium};
 use inkleaf_engine::document::Document;
 use inkleaf_engine::export::{export, export_batch};
 use inkleaf_engine::model::{Annot, Fill, Ink, Line, Note, OutlineItem, Rect, Shape, Text, TextStyle};
-use inkleaf_engine::pdfium::{Bitmap, Pdfium, PdfDocument, RenderRequest};
+use inkleaf_engine::pdfium::{Bitmap, PdfDocument, RenderRequest};
 use lopdf::{dictionary, Object, Stream};
-use std::path::PathBuf;
-
-fn pdfium() -> Pdfium {
-    let path = std::env::var_os("INKLEAF_PDFIUM")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../third_party/pdfium/linux-x64/lib/libpdfium.so"));
-    Pdfium::start(Some(&path)).expect("PDFium is needed: node tools/fetch-pdfium.mjs")
-}
-
-fn fixture(name: &str) -> Vec<u8> {
-    std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures").join(name)).unwrap()
-}
 
 fn sample() -> Document {
     Document::open(fixture("sample.pdf"), "sample.pdf", None).unwrap()

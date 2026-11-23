@@ -6,27 +6,15 @@
 //! Needs PDFium: run `node tools/fetch-pdfium.mjs` first, or point
 //! INKLEAF_PDFIUM at a pdfium library.
 
+mod common;
+
+use common::{fixture, pdfium};
 use inkleaf_engine::model::Rect;
-use inkleaf_engine::pdfium::{OpenError, Pdfium, PixelOrder, RenderRequest};
+use inkleaf_engine::pdfium::{OpenError, PixelOrder, RenderRequest};
 use lopdf::content::{Content, Operation};
 use lopdf::{dictionary, Document, Object, Stream};
-use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-
-fn pdfium() -> Pdfium {
-    let path = std::env::var_os("INKLEAF_PDFIUM").map(PathBuf::from).unwrap_or_else(|| {
-        let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
-            ("windows", "x86_64") => "win-x64/bin/pdfium.dll",
-            ("windows", "aarch64") => "win-arm64/bin/pdfium.dll",
-            ("linux", "aarch64") => "linux-arm64/lib/libpdfium.so",
-            _ => "linux-x64/lib/libpdfium.so",
-        };
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../third_party/pdfium").join(platform)
-    });
-    assert!(path.exists(), "PDFium isn't at {}. Run `node tools/fetch-pdfium.mjs` first.", path.display());
-    Pdfium::start(Some(&path)).expect("PDFium should start")
-}
 
 /// A one-page PDF with a red square in the top-left corner of `view` and a
 /// blue one in its bottom-right, both 20 pt, on a page with these boxes.
@@ -220,10 +208,6 @@ fn drawing_from_many_threads_at_once() {
     for w in workers {
         w.join().unwrap();
     }
-}
-
-fn fixture(name: &str) -> Vec<u8> {
-    std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures").join(name)).unwrap()
 }
 
 #[test]
