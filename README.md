@@ -27,6 +27,7 @@ engine/            the shared engine (Rust)
 tests/fixtures/    sample PDFs the tests use
 tests/fonts/       fonts the tests use (see its README for licences)
 tools/             fetch-pdfium.mjs, and the script behind base14.rs
+PROGRESS.md        what's done and what's left, with tick boxes
 ```
 
 Still to come: `desktop/` (Qt) and `android/` (Compose).

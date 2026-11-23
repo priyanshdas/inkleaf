@@ -1,0 +1,194 @@
+# InkLeaf PDF 4.0: progress
+
+Where the native rewrite stands. Ticked boxes are done and tested; empty
+ones are still to do. 4.0 ships when it does everything 3.x does, so the
+lists below follow 3.x's own features.
+
+Last updated: 23 Nov 2026.
+
+## The plan
+
+- [ ] **Step 1: the shared engine** (Rust, with PDFium for drawing): mostly done, see below
+- [ ] **Step 2: the desktop app** (Qt Widgets, C++, Windows and Linux): not started
+- [ ] **Step 3: the Android app** (Kotlin, Jetpack Compose): not started
+- [ ] Later: Mac and iPhone
+- [ ] Later: InkLeaf Docs, spreadsheets, slides and notes on the same engine
+
+Electron 3.x stays the released version until 4.0 matches it.
+
+---
+
+## Step 1: the engine
+
+### Set-up
+
+- [x] New repo, InkLeaf Native (`engine/` now; `desktop/` and `android/` to come)
+- [x] PDFium pinned to the build 3.x ships (chromium/8057), fetched and hash-checked by `tools/fetch-pdfium.mjs`
+- [x] One C header for both apps (`engine/include/inkleaf_engine.h`, 76 functions)
+- [x] Builds and passes its tests on Windows and Linux
+- [ ] Decide where the repo lives on GitHub
+- [ ] Builds run automatically on GitHub (Windows, Linux, Android)
+- [ ] Linux arm64 and Windows arm64 builds tried
+- [ ] Android build (NDK) and the JNI layer for the Kotlin app
+
+### Drawing pages
+
+- [x] Any page at any zoom, drawn on PDFium's own thread (safe from any app thread)
+- [x] InkLeaf's crop and page turns, and the file's own
+- [x] Tiles, for deep zoom without huge pictures
+- [x] Pixel order for Qt (BGRA) and Android (RGBA)
+- [x] Cancelling drawing for pages scrolled past
+- [x] Form fields drawn (PDFium leaves them out unless asked)
+- [x] Opening password-protected files, with clear errors for wrong passwords and damaged files
+
+### Editing (the edit model)
+
+- [x] Everything a 3.x document holds, in the same JSON shape
+- [x] Undo and redo, cheap however big the document
+- [x] Pages: reorder, turn, delete, crop, insert from other files
+- [x] Marks: pen, line, arrow, box, ellipse, highlight, whiteout, redact, text, edited text, pictures, sticky notes, stamps, form fields
+- [x] Watermark, page numbers, header and footer
+- [x] Bookmarks
+- [x] Unsaved changes tracked, including edits made while saving
+- [ ] Insert blank pages (needs the engine to make a blank page)
+
+### Text
+
+- [x] The 14 standard PDF fonts
+- [x] Installed fonts and the document's own fonts (TrueType, CFF, .ttc collections)
+- [x] Every script with a language-pack font: shaped properly (Hindi, Bengali, Arabic…), right to left where it should be
+- [x] Measuring text, so the screen and the saved file agree
+- [x] Knowing which language packs some text needs
+- [x] The text on a page as lines, with font, size, angle and colour
+- [x] Clicking a line gives a ready edit (cover colour, size, colour, and the file's own font when it's safe)
+- [x] Search across pages, matching case or not
+- [ ] Selecting text: the word under the pointer, and the text and outline of a dragged selection
+- [ ] Copying selected text out
+
+### Saving
+
+- [x] Page order, turns, crops, pages from other files
+- [x] True redaction: redacted and replaced words removed from the file
+- [x] Deleted pages really leave the file (even when a bookmark or field pointed at them)
+- [x] Pen, lines, arrows, boxes, ellipses, highlights, whiteout
+- [x] Text and edited text, fonts subset into the file, copyable back out
+- [x] Stamps
+- [x] Pictures and signatures (PNG transparency kept)
+- [x] Watermark, page numbers, header and footer
+- [x] Sticky notes as standard PDF comments
+- [x] Bookmarks
+- [x] Filling in forms (text, tick boxes, radio buttons, dropdowns, lists), any script
+- [x] New form fields as real, fillable fields
+- [x] Extract and split (a new file keeps a working form)
+
+### Reading what a file already holds
+
+- [x] Its bookmarks (named destinations too)
+- [x] Its sticky notes, read in as editable notes (also when inserting pages)
+- [x] Its form fields, for the form layer
+
+### Whole-file tools
+
+- [x] Unlock PDF
+- [x] Protect PDF (AES-256)
+- [x] Compress PDF
+- [x] Repair PDF
+- [x] Redact PDF
+- [ ] PDF to JPG (pages as pictures)
+- [ ] JPG to PDF (pictures as pages)
+- [ ] PDF to PDF/A
+- [ ] Compare PDF
+- [ ] OCR: a searchable text layer on scanned pages (native Tesseract)
+- [ ] Enhance pages (sharper scans, fixed faded pages)
+- [ ] Share securely (locked copies, receive codes)
+- [ ] Translate PDF's page rebuilding (text replaced line by line)
+
+### Conversion
+
+- [ ] Word, Excel, PowerPoint and OpenDocument to PDF (LibreOffice when installed)
+- [ ] PDF to Word, Excel, PowerPoint and Markdown
+- [ ] Web page to PDF
+
+---
+
+## Step 2: the desktop app (Qt)
+
+### The window
+
+- [ ] Start screen: open, recent files, new blank PDF
+- [ ] Tabs, one per open document
+- [ ] Ribbon or classic toolbar, as in 3.x
+- [ ] All tools page (Ctrl+K), searchable, grouped as in 3.x
+- [ ] Page view: continuous scroll and single page, zoom, fit width, fit page
+- [ ] Thumbnails sidebar, dragging to reorder
+- [ ] Bookmarks panel (edit, drag, nest)
+- [ ] Comments panel
+- [ ] Settings (Ctrl+,): theme, language, defaults
+- [ ] Light and dark themes that follow the system
+- [ ] The interface in 30 languages (3.x's translations)
+
+### Tools
+
+- [ ] Edit existing text (click a line, retype)
+- [ ] Add text, with fonts, size, colour, alignment, background
+- [ ] Pen, highlighter, shapes, lines, arrows
+- [ ] Whiteout and redact
+- [ ] Sticky notes
+- [ ] Stamps (Approved, Paid… and custom)
+- [ ] Sign: draw, type or upload, saved signatures
+- [ ] Pictures
+- [ ] Fill forms, and design new form fields
+- [ ] Select and copy text
+- [ ] Find (Ctrl+F)
+- [ ] Print (Ctrl+P) with preview
+- [ ] Pages: reorder, rotate, delete, insert blank, insert from PDF, crop, extract, split
+- [ ] Watermark, page numbers, header and footer dialogs
+- [ ] Compress, repair, unlock, protect, PDF/A, compare
+- [ ] OCR, with language packs downloaded on demand
+- [ ] Enhance pages
+- [ ] Convert to and from PDF, web page to PDF
+- [ ] Scan to PDF (WIA and TWAIN on Windows, SANE on Linux)
+- [ ] Ask this PDF, AI Summarizer, Translate PDF (optional, with keys kept in the system keychain)
+- [ ] Share securely, receive codes
+- [ ] Phone ↔ computer (pair by QR code, send files over Wi-Fi)
+
+### Looking after the user's work
+
+- [ ] Auto-save
+- [ ] Crash recovery (unsaved work, new documents too)
+- [ ] Default PDF app offer
+- [ ] Opening PDFs from downloads and the command line
+- [ ] Windows Explorer thumbnails and preview (3.x's native module)
+
+---
+
+## Step 3: the Android app (Compose)
+
+- [ ] The engine built for Android, with the JNI layer
+- [ ] Files screen: recent files, open from storage and other apps
+- [ ] Reading view: smooth scrolling and zoom, thumbnails, bookmarks
+- [ ] Editing tools, sized for touch (the same tools as desktop)
+- [ ] Fill and sign forms
+- [ ] Scan with the camera
+- [ ] Phone ↔ computer
+- [ ] Sharing PDFs into and out of the app
+- [ ] The existing Kotlin screens brought over
+
+---
+
+## Carrying over from 3.x
+
+- [ ] Use the same settings folder (`%APPDATA%\Inkleaf`, `~/.config/Inkleaf`)
+- [ ] One-time import of saved signatures, styles and preferences (from Electron's storage)
+- [ ] One-time import of AI keys (Electron safeStorage; the tauri branch's `keys.rs` already reads them)
+- [ ] Language packs already downloaded keep working
+
+## Release
+
+- [ ] Windows installer that replaces a 3.x install cleanly on update
+- [ ] Microsoft Store package
+- [ ] Linux packages
+- [ ] Flathub (submission pending; reviewers asked to look again in 2–3 months)
+- [ ] Code signing for 4.0's files
+- [ ] Android release (Play Store and the direct download)
+- [ ] Website and roadmap updated for the 4.0 release
