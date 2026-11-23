@@ -8,6 +8,7 @@
 //! - `decor`: watermark, page numbers, header and footer, as text per page.
 //! - `editor`: a document together with PDFium, drawn the way the editor shows it.
 //! - `capi`: the C interface the apps call (see include/inkleaf_engine.h).
+//! - `enhance`: Enhance pages, on screen and as a copy.
 //! - `ocr`: reading scanned pages with Tesseract.
 //! - `pdf`: work on whole files: unlock, redact, repair, compress, protect.
 //! - `pictures`: JPG to PDF, and pages as PNG or JPEG.
@@ -21,6 +22,7 @@ pub mod compare;
 pub mod decor;
 pub mod document;
 pub mod editor;
+pub mod enhance;
 pub mod export;
 pub mod geometry;
 pub mod model;

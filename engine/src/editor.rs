@@ -7,6 +7,7 @@
 //! know which file each page came from.
 
 use crate::document::{new_id, Document};
+use crate::enhance::{self, measure_levels, Enhance, Levels, FLAT, MEASURE_SIDE};
 use crate::geometry::Affine;
 use crate::model::{Cover, OutlineItem, Rect, Replace, TextStyle};
 use crate::read::{self, FileBookmark, FormWidget};
@@ -34,6 +35,8 @@ pub struct DrawOptions {
     pub grayscale: bool,
     pub for_printing: bool,
     pub cancel: Option<Arc<AtomicBool>>,
+    /// Apply the editor's page enhancement (`Editor::enhance`).
+    pub enhance: bool,
 }
 
 pub struct Editor {
@@ -46,11 +49,24 @@ pub struct Editor {
     runs: HashMap<(String, usize), Arc<Vec<TextRun>>>,
     /// The document's own font files, by family key, once read (None: unusable).
     doc_fonts: HashMap<String, Option<Arc<[u8]>>>,
+    /// How pages look on screen (Enhance pages); the file isn't touched.
+    pub enhance: Enhance,
+    /// Each source page's paper and ink, measured once for Enhance.
+    levels: HashMap<(String, usize), Levels>,
 }
 
 impl Editor {
     pub fn new(doc: Document, pdfium: Pdfium) -> Editor {
-        Editor { doc, pdfium, open: HashMap::new(), texts: HashMap::new(), runs: HashMap::new(), doc_fonts: HashMap::new() }
+        Editor {
+            doc,
+            pdfium,
+            open: HashMap::new(),
+            texts: HashMap::new(),
+            runs: HashMap::new(),
+            doc_fonts: HashMap::new(),
+            enhance: Enhance::default(),
+            levels: HashMap::new(),
+        }
     }
 
     /// The source file a page comes from, open in PDFium.
@@ -69,6 +85,7 @@ impl Editor {
         self.open.remove(src);
         self.runs.retain(|(s, _), _| s != src);
         self.texts.retain(|(s, _), _| s != src);
+        self.levels.retain(|(s, _), _| s != src);
         self.doc_fonts.retain(|k, _| !k.starts_with(&format!("doc:{src}:")));
     }
 
@@ -82,12 +99,16 @@ impl Editor {
     /// Draws (part of) a page as the editor shows it. `Ok(None)` if cancelled.
     pub fn draw(&mut self, page_id: &str, options: &DrawOptions) -> Result<Option<Bitmap>, String> {
         let page = self.doc.page(page_id).ok_or("No such page.")?.clone();
+        let enhance = Some(self.enhance).filter(|e| options.enhance && !e.is_neutral());
+        // sharpening looks at each pixel's neighbours, so a tile is drawn a
+        // pixel bigger all round and trimmed after; tiles then meet cleanly
+        let pad = if enhance.is_some_and(|e| e.sharpness > 0.0) && options.tile.is_some() { 1 } else { 0 };
         let request = RenderRequest {
             page: page.index,
             view: Some(self.doc.view_box(&page)),
             rotation: Some(self.doc.display_rotation(&page)),
             scale: options.scale,
-            tile: options.tile,
+            tile: options.tile.map(|(x, y, w, h)| (x - pad, y - pad, w + 2 * pad, h + 2 * pad)),
             order: options.order,
             annotations: !options.hide_saved_annotations,
             lcd_text: options.lcd_text,
@@ -95,7 +116,32 @@ impl Editor {
             for_printing: options.for_printing,
             cancel: options.cancel.clone(),
         };
-        self.pdf(&page.src)?.render(request)
+        let pdf = self.pdf(&page.src)?;
+        let Some(mut picture) = pdf.render(request.clone())? else { return Ok(None) };
+        let Some(settings) = enhance else { return Ok(Some(picture)) };
+
+        // the whole page's paper and ink, so every tile of it matches
+        let levels = if settings.whiten {
+            let key = (page.src.clone(), page.index);
+            match self.levels.get(&key) {
+                Some(levels) => *levels,
+                None => {
+                    let (w, h) = self.doc.display_size(&page);
+                    let small = RenderRequest { scale: (MEASURE_SIDE / w.max(h)).min(1.0), tile: None, cancel: None, ..request };
+                    let Some(sample) = pdf.render(small)? else { return Ok(None) };
+                    let levels = measure_levels(&sample.pixels, options.order);
+                    self.levels.insert(key, levels);
+                    levels
+                }
+            }
+        } else {
+            FLAT
+        };
+        enhance::apply(&mut picture.pixels, picture.width, picture.height, options.order, &settings, &levels);
+        if pad > 0 {
+            picture = trim(picture, pad as u32);
+        }
+        Ok(Some(picture))
     }
 
     /// The text of a page, in its user space (the same space marks use).
@@ -576,4 +622,16 @@ pub struct Match {
     /// Each outline's corners in user space: top-left, top-right,
     /// bottom-right, bottom-left (as the text reads).
     pub quads: Vec<[[f64; 2]; 4]>,
+}
+
+/// A picture with `by` pixels cut from every side.
+fn trim(picture: Bitmap, by: u32) -> Bitmap {
+    let (width, height) = (picture.width.saturating_sub(2 * by), picture.height.saturating_sub(2 * by));
+    let row = picture.width as usize * 4;
+    let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in by..by + height {
+        let start = y as usize * row + by as usize * 4;
+        pixels.extend_from_slice(&picture.pixels[start..start + width as usize * 4]);
+    }
+    Bitmap { width, height, pixels }
 }

@@ -23,24 +23,41 @@ pub fn images_to_pdf(images: &[Vec<u8>], fit: Fit) -> Result<Vec<u8>, String> {
     if images.is_empty() {
         return Err("There are no pictures to make a PDF from.".into());
     }
-    let mut doc = Document::with_version("1.7");
-    let pages_id = doc.new_object_id();
-    let mut kids = Vec::new();
+    let mut pages = Vec::with_capacity(images.len());
     for (n, bytes) in images.iter().enumerate() {
-        let (kind, width, height) = image_size(bytes).ok_or_else(|| format!("Picture {} isn't a PNG or JPEG InkLeaf can read.", n + 1))?;
-        let image = embed_bytes(&mut doc, bytes, kind)?;
+        let (_, width, height) = image_size(bytes).ok_or_else(|| format!("Picture {} isn't a PNG or JPEG InkLeaf can read.", n + 1))?;
         // pictures are taken as 96 dpi when they set the page size
         let (w, h) = (width as f64 * 72.0 / 96.0, height as f64 * 72.0 / 96.0);
-        let (page_w, page_h, x, y, dw, dh) = match fit {
-            Fit::Natural => (w, h, 0.0, 0.0, w, h),
+        pages.push(match fit {
+            Fit::Natural => PicturePage { picture: bytes, size: (w, h), place: (0.0, 0.0, w, h) },
             Fit::A4 => {
                 let (pw, ph) = if width > height { (841.89, 595.28) } else { (595.28, 841.89) };
                 let margin = 28.0;
                 let scale = ((pw - margin * 2.0) / w).min((ph - margin * 2.0) / h).min(1.5);
                 let (dw, dh) = (w * scale, h * scale);
-                (pw, ph, (pw - dw) / 2.0, (ph - dh) / 2.0, dw, dh)
+                PicturePage { picture: bytes, size: (pw, ph), place: ((pw - dw) / 2.0, (ph - dh) / 2.0, dw, dh) }
             }
-        };
+        });
+    }
+    picture_pages(&pages)
+}
+
+/// A page that's one picture: the page's size, and where the picture goes (x, y, width, height).
+pub(crate) struct PicturePage<'a> {
+    pub picture: &'a [u8],
+    pub size: (f64, f64),
+    pub place: (f64, f64, f64, f64),
+}
+
+/// A PDF of picture pages.
+pub(crate) fn picture_pages(pages: &[PicturePage]) -> Result<Vec<u8>, String> {
+    let mut doc = Document::with_version("1.7");
+    let pages_id = doc.new_object_id();
+    let mut kids = Vec::new();
+    for (n, page) in pages.iter().enumerate() {
+        let (kind, _, _) = image_size(page.picture).ok_or_else(|| format!("Picture {} isn't a PNG or JPEG InkLeaf can read.", n + 1))?;
+        let image = embed_bytes(&mut doc, page.picture, kind)?;
+        let (x, y, dw, dh) = page.place;
         let ops = format!("q {dw:.3} 0 0 {dh:.3} {x:.3} {y:.3} cm /Im0 Do Q");
         let mut content = Stream::new(dictionary! {}, ops.into_bytes());
         let _ = content.compress();
@@ -48,7 +65,7 @@ pub fn images_to_pdf(images: &[Vec<u8>], fit: Fit) -> Result<Vec<u8>, String> {
         let page = doc.add_object(dictionary! {
             "Type" => "Page",
             "Parent" => pages_id,
-            "MediaBox" => vec![0.into(), 0.into(), Object::Real(page_w as f32), Object::Real(page_h as f32)],
+            "MediaBox" => vec![0.into(), 0.into(), Object::Real(page.size.0 as f32), Object::Real(page.size.1 as f32)],
             "Contents" => content,
             "Resources" => dictionary! { "XObject" => dictionary! { "Im0" => image } },
         });

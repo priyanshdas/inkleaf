@@ -35,6 +35,7 @@ const DRAW_NO_ANNOTATIONS: c_int = 1 << 0;
 const DRAW_LCD_TEXT: c_int = 1 << 1;
 const DRAW_GRAYSCALE: c_int = 1 << 2;
 const DRAW_PRINTING: c_int = 1 << 3;
+const DRAW_ENHANCED: c_int = 1 << 4;
 
 // --- errors ---------------------------------------------------------------------------
 
@@ -615,6 +616,7 @@ pub unsafe extern "C" fn ik_editor_draw(
             grayscale: flags & DRAW_GRAYSCALE != 0,
             for_printing: flags & DRAW_PRINTING != 0,
             cancel: cancel_in(cancel),
+            enhance: flags & DRAW_ENHANCED != 0,
         };
         drawn(editor_mut(e)?.0.draw(text_in(page_id, "page id")?, &options), into)
     })
@@ -1160,5 +1162,48 @@ pub unsafe extern "C" fn ik_editor_recognise(
             *words = found as c_int;
         }
         Ok(pages as c_int)
+    })
+}
+
+// --- enhance pages -----------------------------------------------------------------------------
+
+#[no_mangle]
+pub extern "C" fn ik_enhance_presets() -> *mut c_char {
+    pointer(|| {
+        let list: Vec<serde_json::Value> =
+            crate::enhance::presets().into_iter().map(|(id, settings)| serde_json::json!({ "id": id, "settings": settings })).collect();
+        json_out(&list)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_editor_set_enhance(e: *mut IkEditor, settings: *const c_char) -> c_int {
+    status(|| {
+        let editor = editor_mut(e)?;
+        editor.0.enhance = if settings.is_null() { Default::default() } else { json_in(settings, "enhance settings")? };
+        Ok(IK_OK)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ik_enhanced_copy(
+    data: *const u8,
+    len: usize,
+    settings: *const c_char,
+    progress: IkProgress,
+    context: *mut c_void,
+    out_pdf: *mut IkBytes,
+) -> c_int {
+    status(|| {
+        let into = out(out_pdf)?;
+        let settings: crate::enhance::Enhance = json_in(settings, "enhance settings")?;
+        let mut tell = |done: usize, total: usize| match progress {
+            // SAFETY: the app's own function, given back its own context
+            Some(f) => unsafe { f(context, done as c_int, total as c_int) != 0 },
+            None => true,
+        };
+        let copy = crate::enhance::enhanced_copy(&pdfium()?, bytes_in(data, len)?, &settings, &mut tell).map_err(failed)?;
+        *into = bytes_out(copy);
+        Ok(IK_OK)
     })
 }

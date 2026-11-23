@@ -213,6 +213,30 @@ int main(int argc, char **argv) {
           "and it has the same words as the original");
     ik_bytes_free(archived);
 
+    // --- enhance pages ---
+    check(take(ik_enhance_presets()).find("\"id\":\"faded\"") != std::string::npos, "lists the enhance presets");
+    auto faded_bytes = read(fixtures + "/faded.pdf");
+    IkEditor *faded = ik_editor_open(faded_bytes.data(), faded_bytes.size(), "faded.pdf", nullptr, &error);
+    std::string faded_page = first_page_id(take(ik_editor_pages(faded)));
+    IkBitmap plain{}, enhanced{};
+    check(ik_editor_draw(faded, faded_page.c_str(), 0.3, 0, 0, 0, 0, IK_RGBA, 0, nullptr, &plain) == IK_OK, "draws a faded page");
+    check(ik_editor_set_enhance(faded, "{\"contrast\":45,\"brightness\":-6,\"sharpness\":40,\"whiten\":true}") == IK_OK, "takes enhance settings");
+    check(ik_editor_draw(faded, faded_page.c_str(), 0.3, 0, 0, 0, 0, IK_RGBA, IK_DRAW_ENHANCED, nullptr, &enhanced) == IK_OK &&
+              enhanced.pixels[0] > plain.pixels[0] && enhanced.pixels[2] > plain.pixels[2],
+          "and draws it with whiter paper");
+    ik_bitmap_free(plain);
+    ik_bitmap_free(enhanced);
+    ik_editor_free(faded);
+    IkBytes copy{};
+    int steps = 0;
+    auto step = [](void *context, int, int) -> int { ++*static_cast<int *>(context); return 1; };
+    check(ik_enhanced_copy(faded_bytes.data(), faded_bytes.size(), "{\"whiten\":true}", step, &steps, &copy) == IK_OK && steps >= 2,
+          "makes an enhanced copy");
+    IkPdf *copied = ik_pdf_open(copy.data, copy.len, nullptr, &error);
+    check(copied && ik_pdf_page_count(copied) == 2, "with every page");
+    ik_pdf_close(copied);
+    ik_bytes_free(copy);
+
     // --- OCR, when Tesseract is around (INKLEAF_TESSERACT and INKLEAF_TESSDATA) ---
     const char *tesseract = std::getenv("INKLEAF_TESSERACT");
     const char *tessdata = std::getenv("INKLEAF_TESSDATA");

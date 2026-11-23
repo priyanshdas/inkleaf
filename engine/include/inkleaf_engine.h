@@ -104,7 +104,9 @@ enum {
     IK_DRAW_LCD_TEXT = 1 << 1,
     IK_DRAW_GRAYSCALE = 1 << 2,
     /* For a printer: annotations marked "don't print" stay off. */
-    IK_DRAW_PRINTING = 1 << 3
+    IK_DRAW_PRINTING = 1 << 3,
+    /* With the document's page enhancement (ik_editor_set_enhance) applied. */
+    IK_DRAW_ENHANCED = 1 << 4
 };
 
 /* A drawn page: 4 bytes a pixel, rows top first, `width * 4` bytes each, opaque. */
@@ -487,6 +489,35 @@ typedef int (*IkProgress)(void *context, int done, int total);
  */
 int ik_editor_recognise(IkEditor *editor, const char *page_ids, const char *languages,
                         IkProgress progress, void *context, int *words);
+
+/* --- enhance pages --------------------------------------------------------------- */
+
+/*
+ * Settings are JSON, the same as 3.x's:
+ * {"contrast": -50..100, "brightness": -50..50, "sharpness": 0..100,
+ *  "whiten": bool, "greyscale": bool, "night": bool}
+ * Missing ones are off.
+ */
+
+/* The ready-made settings, as [{"id": "auto"|"scan"|"faded"|"ink"|"night", "settings"}]. */
+char *ik_enhance_presets(void);
+
+/*
+ * How this document's pages look when drawn with IK_DRAW_ENHANCED. Only
+ * the page from the file changes: draw the user's marks on top afterwards.
+ * Each page's paper and ink are measured once and remembered. NULL turns it off.
+ */
+int ik_editor_set_enhance(IkEditor *editor, const char *settings);
+
+/*
+ * A new PDF with every page drawn enhanced (night reading is screen only),
+ * at the same page sizes. Save the document first and pass those bytes, so
+ * edits are included. Pages that had text keep it, invisibly over the
+ * picture, so the copy can still be searched; scanned pages can be read
+ * with ik_editor_recognise afterwards. Returning 0 from `progress` stops it.
+ */
+int ik_enhanced_copy(const uint8_t *data, size_t len, const char *settings,
+                     IkProgress progress, void *context, IkBytes *out);
 
 #ifdef __cplusplus
 }
