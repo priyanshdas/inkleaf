@@ -25,11 +25,21 @@ const ABIS = {
 // the oldest Android the app supports: 7.0, as 3.x
 const MIN_SDK = '24';
 
-if (!process.env.ANDROID_NDK_HOME) {
+const ndk = process.env.ANDROID_NDK_HOME;
+if (!ndk) {
   console.error('Set ANDROID_NDK_HOME to the Android NDK r29 folder first.');
   process.exit(1);
 }
-const run = (cmd, args) => execFileSync(cmd, args, { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' });
+// a half-finished install leaves the folder without this file (and cargo-ndk with an unclear error)
+if (!fs.existsSync(path.join(ndk, 'source.properties'))) {
+  const parent = path.dirname(ndk);
+  const have = fs.existsSync(parent) ? fs.readdirSync(parent).filter((d) => fs.existsSync(path.join(parent, d, 'source.properties'))) : [];
+  console.error(`There's no complete Android NDK in ${ndk}.`);
+  console.error(have.length ? `Complete NDKs beside it: ${have.join(', ')}` : 'Install NDK 29.0.14206865 from Android Studio (SDK Tools, with "Show package details" ticked).');
+  process.exit(1);
+}
+// no shell: arguments with spaces (like "InkLeaf Native") reach each program whole
+const run = (cmd, args) => execFileSync(cmd, args, { cwd: root, stdio: 'inherit' });
 
 for (const platform of Object.values(ABIS)) run('node', ['tools/fetch-pdfium.mjs', platform]);
 
