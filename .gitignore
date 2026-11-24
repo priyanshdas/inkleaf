@@ -2,3 +2,4 @@
 /third_party/
 *.ppm
 /android/jniLibs/
+/build/
