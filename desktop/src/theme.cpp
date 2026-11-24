@@ -270,7 +270,7 @@ QToolButton[rb="large"]::menu-indicator, QToolButton[rb="small"]::menu-indicator
 #sidebar { background: @panel; border-right: 1px solid @line; }
 #panelHead { border-bottom: 1px solid @line; }
 QToolButton[sideTab="true"] { background: transparent; border: 0; border-radius: 6px; color: @ink2;
-                              min-height: 28px; padding: 0 6px; font-size: 11.5px; font-weight: 600; }
+                              min-height: 28px; padding: 0 9px 0 6px; font-size: 11.5px; font-weight: 600; }
 QToolButton[sideTab="true"]:hover { background: @panel2; }
 QToolButton[sideTab="true"]:checked { background: @panel2; color: @ink; }
 #inspector { background: @panel; border-left: 1px solid @line; }

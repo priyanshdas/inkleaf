@@ -11,7 +11,7 @@ Last updated: 24 Nov 2026, 01:25.
 ## The plan
 
 - [x] **Step 1: the shared engine** (Rust, with PDFium for drawing): done 24 Nov 2026
-- [ ] **Step 2: the desktop app** (Qt Widgets, C++, Windows and Linux): not started
+- [ ] **Step 2: the desktop app** (Qt Widgets, C++, Windows and Linux): started; the window and the page viewer are built
 - [ ] **Step 3: the Android app** (Kotlin, Jetpack Compose): not started
 - [ ] Later: Mac and iPhone
 - [ ] Later: InkLeaf Docs, spreadsheets, slides and notes on the same engine
@@ -20,11 +20,19 @@ Electron 3.x stays the released version until 4.0 matches it.
 
 ## Waiting for your check
 
-Nothing right now.
+The desktop app's first part: the window and the page viewer (build steps in `desktop/README.md`). Check:
+
+- The welcome screen, and opening PDFs (button, drag and drop, recent files, a password-protected one)
+- Tabs: several files open, switching, closing
+- Ribbon and classic toolbar (View › Classic toolbar, and back from the InkLeaf menu › Layout); folding the ribbon with Ctrl+F1
+- Scrolling, Page Up and Page Down, the page box, Ctrl and the mouse wheel to zoom, the zoom menu, fit width and fit page
+- Thumbnails follow the page and take you to a page when clicked
+- Light, dark and match-system themes
+- Pages look sharp at 125% and 150% Windows scaling
 
 ## Working on now
 
-Step 2, the desktop app (Qt): planning it first, from the plan doc and 3.x.
+Step 2, the desktop app. Built so far: the window and page viewer (waiting for your check). Next: find, selecting and copying text, and printing; then adding text, drawing, highlights and shapes, and saving.
 
 ---
 
@@ -131,16 +139,16 @@ Linux packages), so the installer stays small. The engine makes the HTML.
 
 ### The window
 
-- [ ] Start screen: open, recent files, new blank PDF
-- [ ] Tabs, one per open document
-- [ ] Ribbon or classic toolbar, as in 3.x
+- [ ] Start screen: open, recent files, new blank PDF *(built, waiting for a check; new blank PDF comes later)*
+- [ ] Tabs, one per open document *(built, waiting for a check)*
+- [ ] Ribbon or classic toolbar, as in 3.x *(built, waiting for a check)*
 - [ ] All tools page (Ctrl+K), searchable, grouped as in 3.x
-- [ ] Page view: continuous scroll and single page, zoom, fit width, fit page
-- [ ] Thumbnails sidebar, dragging to reorder
+- [ ] Page view: continuous scroll and single page, zoom, fit width, fit page *(built, waiting for a check; single page comes later)*
+- [ ] Thumbnails sidebar, dragging to reorder *(built, waiting for a check; dragging comes later)*
 - [ ] Bookmarks panel (edit, drag, nest)
 - [ ] Comments panel
 - [ ] Settings (Ctrl+,): theme, language, defaults
-- [ ] Light and dark themes that follow the system
+- [ ] Light and dark themes that follow the system *(built, waiting for a check)*
 - [ ] The interface in 30 languages (3.x's translations)
 
 ### Tools

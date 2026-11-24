@@ -75,7 +75,9 @@ void PageView::layoutPages() {
 
 void PageView::updateScrollBars() {
     const QSize view = viewport()->size();
-    horizontalScrollBar()->setRange(0, std::max(0, int(std::ceil(content.width())) - view.width()));
+    // a pixel or two over is rounding, not a reason for a scroll bar
+    const int over = int(std::ceil(content.width())) - view.width();
+    horizontalScrollBar()->setRange(0, over > 2 ? over : 0);
     verticalScrollBar()->setRange(0, std::max(0, int(std::ceil(content.height())) - view.height()));
     horizontalScrollBar()->setPageStep(view.width());
     verticalScrollBar()->setPageStep(view.height());

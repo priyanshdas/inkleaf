@@ -155,7 +155,7 @@ Rail::Rail(Commands &commands, QWidget *parent) : QWidget(parent) {
 
     auto *column = new QVBoxLayout(this);
     column->setContentsMargins(5, 8, 5, 12);
-    column->setSpacing(2);
+    column->setSpacing(4);
 
     const QList<QStringList> groups = {
         {"select", "hand"},

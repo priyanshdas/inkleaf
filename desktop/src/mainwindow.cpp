@@ -324,7 +324,10 @@ void MainWindow::showTab(int index) {
         setWindowTitle(doc.name() + " – InkLeaf PDF");
         pager->show(tabs[index].view->currentPage() + 1, int(doc.pages().size()));
         zoomBox->show(tabs[index].view->zoom());
-        sidebar->findChild<QToolButton *>("pagesTab")->setText(QString::number(doc.pages().size()));
+        auto *pagesTab = sidebar->findChild<QToolButton *>("pagesTab");
+        pagesTab->setText(QString::number(doc.pages().size()));
+        // icon, gap, number, and the padding either side
+        pagesTab->setMinimumWidth(16 + 6 + pagesTab->fontMetrics().horizontalAdvance(pagesTab->text()) + 15 + 4);
         tabs[index].view->setFocus();
     } else {
         views->setCurrentWidget(welcome);
