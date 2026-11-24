@@ -30,9 +30,16 @@ The desktop app's first part: the window and the page viewer (build steps in `de
 - Light, dark and match-system themes
 - Pages look sharp at 125% and 150% Windows scaling
 
+And the second part, find, copy and print:
+
+- Ctrl+F: matches marked in yellow, the current one in orange; Enter and Shift+Enter step through, Esc closes; the match case button
+- Selecting text by dragging (also across pages), double-click for a word, Shift-click to stretch, Ctrl+A for all of it
+- Ctrl+C or right-click › Copy, then paste into Notepad: the words come out right
+- Print (Ctrl+P): all pages, a range, the current page; a wide page turns to fit the paper (try "Microsoft Print to PDF")
+
 ## Working on now
 
-Step 2, the desktop app. Built so far: the window and page viewer (waiting for your check). Next: find, selecting and copying text, and printing; then adding text, drawing, highlights and shapes, and saving.
+Step 2, the desktop app. Built so far: the window, the page viewer, find, copying text and printing (waiting for your check). Next: adding text, drawing, highlights and shapes, the properties panel, undo, and saving.
 
 ---
 
@@ -162,9 +169,9 @@ Linux packages), so the installer stays small. The engine makes the HTML.
 - [ ] Sign: draw, type or upload, saved signatures
 - [ ] Pictures
 - [ ] Fill forms, and design new form fields
-- [ ] Select and copy text
-- [ ] Find (Ctrl+F)
-- [ ] Print (Ctrl+P) with preview
+- [ ] Select and copy text *(built, waiting for a check)*
+- [ ] Find (Ctrl+F) *(built, waiting for a check)*
+- [ ] Print (Ctrl+P) with preview *(built, waiting for a check; the preview comes later)*
 - [ ] Pages: reorder, rotate, delete, insert blank, insert from PDF, crop, extract, split
 - [ ] Watermark, page numbers, header and footer dialogs
 - [ ] Compress, repair, unlock, protect, PDF/A, compare

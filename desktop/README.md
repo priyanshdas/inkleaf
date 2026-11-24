@@ -13,11 +13,17 @@ PowerShell, from the repo folder:
 
 ```powershell
 node tools/fetch-pdfium.mjs        # once; skip it if third_party\pdfium\win-x64 is there
-$qt = (Resolve-Path "C:\Qt\6.12.*\msvc2022_64").Path
-cmake -S desktop -B build\desktop -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$qt"
+$env:Path = "C:\Qt\Tools\CMake_64\bin;" + $env:Path
+cmake -S desktop -B build\desktop -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="C:\Qt\6.12.1\msvc2022_64"
 cmake --build build\desktop --config Release
 & "build\desktop\Release\InkLeaf PDF.exe"
 ```
+
+Run them one at a time. The `$env:Path` line puts the CMake that came with
+Qt within reach; it lasts for that PowerShell window only. Write the Qt
+folder out in full (with its exact version): with two Qt versions
+installed, a pattern like `6.12.*` matches both and CMake finds neither.
+If a set-up step fails, delete `build\desktop` before trying again.
 
 The build also builds the engine (with cargo) and puts the engine,
 pdfium.dll and Qt's own DLLs next to the program, so it starts from a

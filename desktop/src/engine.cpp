@@ -192,6 +192,97 @@ QImage Document::draw(const QString &pageId, double scale, const QRect &tile, co
         owned);
 }
 
+namespace {
+
+QVector<QPolygonF> quadsFrom(const QJsonValue &list) {
+    QVector<QPolygonF> out;
+    for (const QJsonValue &quad : list.toArray()) {
+        QPolygonF polygon;
+        for (const QJsonValue &corner : quad.toArray())
+            polygon << QPointF(corner[0].toDouble(), corner[1].toDouble());
+        out.push_back(polygon);
+    }
+    return out;
+}
+
+}  // namespace
+
+QVector<Match> Document::find(const QString &query, bool matchCase) {
+    const QByteArray q = query.toUtf8();
+    QJsonValue found;
+    {
+        QMutexLocker hold(&lock);
+        found = takeJson(ik_editor_find(editor, q.constData(), matchCase ? 1 : 0));
+    }
+    QVector<Match> out;
+    for (const QJsonValue &m : found.toArray()) out.push_back({m["pageId"].toString(), quadsFrom(m["quads"])});
+    return out;
+}
+
+QVector<QRectF> Document::charBoxes(const QString &pageId) {
+    QMutexLocker hold(&lock);
+    auto cached = charCache.constFind(pageId);
+    if (cached != charCache.cend()) return *cached;
+    QVector<QRectF> boxes;
+    IkText *text = nullptr;
+    const QByteArray id = pageId.toUtf8();
+    if (ik_editor_text(editor, id.constData(), &text) == IK_OK && text) {
+        const size_t n = ik_text_count(text);
+        const IkChar *chars = ik_text_chars(text);
+        boxes.reserve(qsizetype(n));
+        for (size_t i = 0; i < n; ++i) {
+            const IkChar &c = chars[i];
+            boxes.push_back(QRectF(QPointF(c.left, c.bottom), QPointF(c.right, c.top)).normalized());
+        }
+        ik_text_free(text);
+    }
+    charCache.insert(pageId, boxes);
+    return boxes;
+}
+
+int Document::textLength(const QString &pageId) { return int(charBoxes(pageId).size()); }
+
+int Document::caretAt(const QString &pageId, const QPointF &point) {
+    const QByteArray id = pageId.toUtf8();
+    int caret = -1;
+    QMutexLocker hold(&lock);
+    return ik_editor_caret_at(editor, id.constData(), point.x(), point.y(), &caret) == 1 ? caret : -1;
+}
+
+bool Document::wordAt(const QString &pageId, const QPointF &point, int *start, int *end) {
+    const QByteArray id = pageId.toUtf8();
+    QMutexLocker hold(&lock);
+    return ik_editor_word_at(editor, id.constData(), point.x(), point.y(), start, end) == 1;
+}
+
+QString Document::selectedText(const QString &pageId, int from, int to) {
+    const QByteArray id = pageId.toUtf8();
+    QMutexLocker hold(&lock);
+    char *text = ik_editor_selected_text(editor, id.constData(), from, to);
+    if (!text) return {};
+    QString out = QString::fromUtf8(text);
+    ik_string_free(text);
+    return out;
+}
+
+QVector<QPolygonF> Document::selectionQuads(const QString &pageId, int from, int to) {
+    const QByteArray id = pageId.toUtf8();
+    QMutexLocker hold(&lock);
+    return quadsFrom(takeJson(ik_editor_selection_quads(editor, id.constData(), from, to)));
+}
+
+QByteArray Document::save(QString *error) {
+    IkBytes bytes{};
+    QMutexLocker hold(&lock);
+    if (ik_editor_save(editor, nullptr, &bytes, nullptr) != IK_OK) {
+        if (error) *error = lastError();
+        return {};
+    }
+    QByteArray out(reinterpret_cast<const char *>(bytes.data), qsizetype(bytes.len));
+    ik_bytes_free(bytes);
+    return out;
+}
+
 bool Document::canUndo() {
     QMutexLocker hold(&lock);
     return ik_editor_can_undo(editor) == 1;

@@ -4,6 +4,7 @@
 
 #include <QAction>
 #include <QActionGroup>
+#include <QClipboard>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QDesktopServices>
@@ -26,6 +27,8 @@
 #include <QVBoxLayout>
 
 #include "commands.h"
+#include "findbar.h"
+#include "printing.h"
 #include "pageview.h"
 #include "ribbon.h"
 #include "theme.h"
@@ -67,6 +70,8 @@ MainWindow::MainWindow() {
     views = new QStackedWidget(this);
     welcome = new Welcome(*commands, this);
     views->addWidget(welcome);
+    findBar = new FindBar(views);
+    views->installEventFilter(this);  // keeps the find bar in its corner
 
     auto *workspace = new QWidget(this);
     workspace->setObjectName("workspace");
@@ -199,6 +204,16 @@ void MainWindow::wireCommands() {
     on("prev-page", [this] { if (view()) view()->goToPage(view()->currentPage() - 1); });
     on("next-page", [this] { if (view()) view()->goToPage(view()->currentPage() + 1); });
 
+    on("find", [this] {
+        if (view()) findBar->open(view(), view()->selectedText().simplified().left(200));
+    });
+    on("copy", [this] {
+        if (view() && view()->hasSelection()) QApplication::clipboard()->setText(view()->selectedText());
+    });
+    on("print", [this] {
+        if (view()) printDocument(this, view()->document(), view()->currentPage());
+    });
+
     // only continuous scrolling so far; the other two come later
     c.ready("mode-continuous");
     c["mode-continuous"]->setChecked(true);
@@ -222,6 +237,7 @@ void MainWindow::updateCommands() {
         if (enabled && view()) {
             if (name == "prev-page") enabled = view()->currentPage() > 0;
             if (name == "next-page") enabled = view()->currentPage() + 1 < view()->document()->pages().size();
+            if (name == "copy") enabled = view()->hasSelection();
         }
         a->setEnabled(enabled);
     }
@@ -288,6 +304,16 @@ void MainWindow::openFile(const QString &path) {
         if (a->isEnabled()) a->trigger();
     });
     connect(tab.thumbs, &Thumbnails::chosen, tab.view, &PageView::goToPage);
+    connect(tab.view, &PageView::selectionChanged, this, [this] { updateCommands(); });
+    connect(tab.view, &PageView::contextMenuWanted, this, [this](const QPoint &at) {
+        QMenu menu(this);
+        menu.addAction((*commands)["copy"]);
+        menu.addAction(Theme::icon("text-cursor"), "Select all text", this, [this] { if (view()) view()->selectAll(); });
+        menu.addSeparator();
+        menu.addAction((*commands)["find"]);
+        menu.addAction((*commands)["print"]);
+        menu.exec(at);
+    });
 
     tabs.push_back(tab);
     titleBar->tabs()->add(doc->name(), QDir::toNativeSeparators(doc->path()));
@@ -329,7 +355,9 @@ void MainWindow::showTab(int index) {
         // icon, gap, number, and the padding either side
         pagesTab->setMinimumWidth(16 + 6 + pagesTab->fontMetrics().horizontalAdvance(pagesTab->text()) + 15 + 4);
         tabs[index].view->setFocus();
+        findBar->follow(tabs[index].view);
     } else {
+        findBar->follow(nullptr);
         views->setCurrentWidget(welcome);
         setWindowTitle("InkLeaf PDF");
     }
@@ -476,6 +504,11 @@ void MainWindow::updateInspector() {
 void MainWindow::closeEvent(QCloseEvent *e) {
     QSettings().setValue("window/geometry", saveGeometry());
     e->accept();
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == views && event->type() == QEvent::Resize && findBar->isVisible()) findBar->place();
+    return QMainWindow::eventFilter(watched, event);
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent *e) {

@@ -42,11 +42,25 @@ public:
     // The pan tool, or Space held: dragging moves the pages.
     void setPanning(bool on);
 
+    // --- the PDF's own text -------------------------------------------------------
+    bool hasSelection() const;
+    QString selectedText();
+    void selectAll();
+    void clearSelection();
+
+    // Search hits to mark, and which one is current (-1 for none).
+    void setMatches(const QVector<ik::Match> &matches, int current);
+    // Scrolls so the current hit is in sight.
+    void revealMatch(int index);
+
 signals:
     void pageChanged(int index, int count);
     void zoomChanged(double zoom);
     // a tool's single-letter key, pressed while the pages have the keyboard
     void toolKey(const QString &tool);
+    void selectionChanged(bool any);
+    // right-click on the pages
+    void contextMenuWanted(const QPoint &global);
 
 protected:
     void paintEvent(QPaintEvent *) override;
@@ -56,6 +70,8 @@ protected:
     void mousePressEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
     void mouseReleaseEvent(QMouseEvent *) override;
+    void mouseDoubleClickEvent(QMouseEvent *) override;
+    void contextMenuEvent(QContextMenuEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
     void keyReleaseEvent(QKeyEvent *) override;
     bool viewportEvent(QEvent *) override;
@@ -71,6 +87,24 @@ private:
     void onDrawn(const void *owner, const QString &key, const QImage &image);
     void updateCurrent();
     double pixelScale() const;  // pixels per point, sharp screens included
+
+    // between the window and a page's own user space
+    int pageAt(const QPointF &p, bool nearest) const;
+    QPointF toUser(int page, const QPointF &p) const;
+    QPointF fromUser(int page, const QPointF &user) const;
+    bool overText(const QPointF &p);
+    void paintMarks(QPainter &painter, int page, const QRectF &dirty);
+
+    // A spot in the text: a page and a caret on it.
+    struct Spot {
+        int page = -1;
+        int caret = 0;
+        bool operator<(const Spot &o) const { return page < o.page || (page == o.page && caret < o.caret); }
+        bool operator==(const Spot &o) const { return page == o.page && caret == o.caret; }
+    };
+    Spot spotAt(const QPointF &p, bool nearest);
+    void setSelection(const Spot &from, const Spot &to);
+    QVector<QPolygonF> selectionOn(int page);
 
     std::shared_ptr<ik::Document> doc;
     double scale = 1;
@@ -88,6 +122,13 @@ private:
     // a quick small drawing of each page, standing in while tiles come
     QHash<QString, QImage> previews;
     QVector<QString> previewOrder;  // oldest first, to keep only so many
+
+    // selected text runs from `anchor` to `focus` (either way round)
+    Spot anchor, focus;
+    bool selecting = false;
+    QHash<int, QVector<QPolygonF>> selectionCache;
+    QVector<ik::Match> matches;
+    int currentMatch = -1;
 
     QTimer requestSoon;
     bool panning = false;

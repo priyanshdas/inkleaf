@@ -254,8 +254,34 @@ void PageView::mousePressEvent(QMouseEvent *e) {
         viewport()->setCursor(Qt::ClosedHandCursor);
         return;
     }
+    if (e->button() == Qt::LeftButton) {
+        setFocus();
+        const Spot spot = spotAt(e->position(), false);
+        if (spot.page >= 0) {
+            // Shift-click stretches what's selected; a plain click starts afresh
+            if (!(e->modifiers() & Qt::ShiftModifier) || anchor.page < 0) anchor = spot;
+            setSelection(anchor, spot);
+            selecting = true;
+        } else {
+            clearSelection();
+        }
+        return;
+    }
     QAbstractScrollArea::mousePressEvent(e);
 }
+
+void PageView::mouseDoubleClickEvent(QMouseEvent *e) {
+    if (panning || spaceHeld || e->button() != Qt::LeftButton) return;
+    const int page = pageAt(e->position(), false);
+    if (page < 0) return;
+    int start = 0, end = 0;
+    if (doc->wordAt(doc->pages()[page].id, toUser(page, e->position()), &start, &end)) {
+        anchor = {page, start};
+        setSelection(anchor, {page, end});
+    }
+}
+
+void PageView::contextMenuEvent(QContextMenuEvent *e) { emit contextMenuWanted(e->globalPos()); }
 
 void PageView::mouseMoveEvent(QMouseEvent *e) {
     if (dragging) {
@@ -264,6 +290,17 @@ void PageView::mouseMoveEvent(QMouseEvent *e) {
         verticalScrollBar()->setValue(scrollFrom.y() - moved.y());
         return;
     }
+    if (selecting) {
+        // past the top or bottom edge, the pages scroll along
+        const int y = int(e->position().y());
+        if (y < 0) verticalScrollBar()->setValue(verticalScrollBar()->value() + y / 2);
+        if (y > viewport()->height()) verticalScrollBar()->setValue(verticalScrollBar()->value() + (y - viewport()->height()) / 2);
+        const Spot spot = spotAt(e->position(), true);
+        if (spot.page >= 0 && !(spot == focus)) setSelection(anchor, spot);
+        return;
+    }
+    if (!panning && !spaceHeld)
+        viewport()->setCursor(overText(e->position()) ? Qt::IBeamCursor : Qt::ArrowCursor);
     QAbstractScrollArea::mouseMoveEvent(e);
 }
 
@@ -273,6 +310,7 @@ void PageView::mouseReleaseEvent(QMouseEvent *e) {
         setPanning(panning);
         return;
     }
+    selecting = false;
     QAbstractScrollArea::mouseReleaseEvent(e);
 }
 
@@ -283,6 +321,10 @@ void PageView::keyPressEvent(QKeyEvent *e) {
         return;
     }
     if (e->key() == Qt::Key_Space && e->isAutoRepeat()) return;
+    if (e->matches(QKeySequence::SelectAll)) {
+        selectAll();
+        return;
+    }
     if (e->modifiers() == Qt::NoModifier || e->modifiers() == Qt::ShiftModifier) {
         static const QHash<int, QString> keys = {
             {Qt::Key_V, "select"}, {Qt::Key_H, "hand"}, {Qt::Key_E, "edit-text"}, {Qt::Key_T, "text"},
@@ -294,6 +336,12 @@ void PageView::keyPressEvent(QKeyEvent *e) {
             return;
         }
         switch (e->key()) {
+        case Qt::Key_Escape:
+            if (hasSelection()) {
+                clearSelection();
+                return;
+            }
+            break;
         case Qt::Key_Home: goToPage(0); return;
         case Qt::Key_End: goToPage(int(rects.size()) - 1); return;
         default: break;
@@ -455,6 +503,176 @@ void PageView::paintEvent(QPaintEvent *e) {
                 if (target.intersects(dirty)) p.drawImage(target, *tile);
             }
         }
+        paintMarks(p, i, dirty);
         p.restore();
     }
+}
+
+// --- the PDF's own text ------------------------------------------------------------------------------------
+
+int PageView::pageAt(const QPointF &p, bool nearest) const {
+    const QPointF at = p - origin();
+    int best = -1;
+    double bestDistance = 1e18;
+    for (int i = 0; i < rects.size(); ++i) {
+        if (rects[i].contains(at)) return i;
+        if (!nearest) continue;
+        const double d = at.y() < rects[i].top() ? rects[i].top() - at.y()
+                         : at.y() > rects[i].bottom() ? at.y() - rects[i].bottom() : 0;
+        if (d < bestDistance) {
+            bestDistance = d;
+            best = i;
+        }
+    }
+    return best;
+}
+
+QPointF PageView::toUser(int page, const QPointF &p) const {
+    const QPointF shown = (p - pageRect(page).topLeft()) / scale;
+    return doc->pages()[page].toShown.inverted().map(shown);
+}
+
+QPointF PageView::fromUser(int page, const QPointF &user) const {
+    return pageRect(page).topLeft() + doc->pages()[page].toShown.map(user) * scale;
+}
+
+bool PageView::overText(const QPointF &p) {
+    const int page = pageAt(p, false);
+    if (page < 0) return false;
+    const QPointF user = toUser(page, p);
+    for (const QRectF &box : doc->charBoxes(doc->pages()[page].id))
+        if (box.adjusted(-1.5, -1.5, 1.5, 1.5).contains(user)) return true;
+    return false;
+}
+
+PageView::Spot PageView::spotAt(const QPointF &p, bool nearest) {
+    const int page = pageAt(p, nearest);
+    if (page < 0) return {};
+    const QString &id = doc->pages()[page].id;
+    const int caret = doc->caretAt(id, toUser(page, p));
+    if (caret >= 0) return {page, caret};
+    if (!nearest) return {};
+    // dragged off the text: above a page's middle counts as its start, below as its end
+    const QRectF r = pageRect(page);
+    if (p.y() < r.top()) return {page, 0};
+    if (p.y() > r.bottom()) return {page, doc->textLength(id)};
+    return {};
+}
+
+void PageView::setSelection(const Spot &from, const Spot &to) {
+    anchor = from;
+    focus = to;
+    selectionCache.clear();
+    viewport()->update();
+    emit selectionChanged(hasSelection());
+}
+
+bool PageView::hasSelection() const { return anchor.page >= 0 && focus.page >= 0 && !(anchor == focus); }
+
+void PageView::clearSelection() {
+    if (anchor.page < 0 && focus.page < 0) return;
+    setSelection({}, {});
+}
+
+void PageView::selectAll() {
+    const QVector<ik::Page> &pages = doc->pages();
+    if (pages.isEmpty()) return;
+    setSelection({0, 0}, {int(pages.size()) - 1, doc->textLength(pages.last().id)});
+}
+
+QString PageView::selectedText() {
+    if (!hasSelection()) return {};
+    const Spot a = std::min(anchor, focus), b = std::max(anchor, focus);
+    QStringList parts;
+    for (int page = a.page; page <= b.page; ++page) {
+        const QString &id = doc->pages()[page].id;
+        const int from = page == a.page ? a.caret : 0;
+        const int to = page == b.page ? b.caret : doc->textLength(id);
+        if (to > from) parts << doc->selectedText(id, from, to);
+    }
+    return parts.join('\n');
+}
+
+QVector<QPolygonF> PageView::selectionOn(int page) {
+    if (!hasSelection()) return {};
+    const Spot a = std::min(anchor, focus), b = std::max(anchor, focus);
+    if (page < a.page || page > b.page) return {};
+    auto cached = selectionCache.constFind(page);
+    if (cached != selectionCache.cend()) return *cached;
+    const QString &id = doc->pages()[page].id;
+    const int from = page == a.page ? a.caret : 0;
+    const int to = page == b.page ? b.caret : doc->textLength(id);
+    const QVector<QPolygonF> quads = to > from ? doc->selectionQuads(id, from, to) : QVector<QPolygonF>();
+    selectionCache.insert(page, quads);
+    return quads;
+}
+
+void PageView::setMatches(const QVector<ik::Match> &found, int current) {
+    matches = found;
+    currentMatch = current;
+    viewport()->update();
+}
+
+void PageView::revealMatch(int index) {
+    currentMatch = index;
+    if (index < 0 || index >= matches.size() || matches[index].quads.isEmpty()) {
+        viewport()->update();
+        return;
+    }
+    const int page = doc->indexOf(matches[index].pageId);
+    if (page < 0) return;
+    const QPointF at = fromUser(page, matches[index].quads.first().first()) - origin();
+    // into the middle third of the window, unless it's well in sight already
+    const double pad = 120;
+    const int top = verticalScrollBar()->value();
+    if (at.y() < top + pad || at.y() > top + viewport()->height() - pad)
+        verticalScrollBar()->setValue(qRound(at.y() - viewport()->height() / 3.0));
+    const int left = horizontalScrollBar()->value();
+    if (at.x() < left || at.x() > left + viewport()->width() - 60)
+        horizontalScrollBar()->setValue(qRound(at.x() - viewport()->width() / 3.0));
+    viewport()->update();
+}
+
+void PageView::paintMarks(QPainter &p, int page, const QRectF &dirty) {
+    const QString &id = doc->pages()[page].id;
+    auto outline = [&](const QPolygonF &quad) {
+        QPolygonF shown;
+        for (const QPointF &corner : quad) shown << fromUser(page, corner);
+        return shown;
+    };
+
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    // search hits, as 3.x: soft yellow, the current one orange with a ring
+    if (!matches.isEmpty()) {
+        p.setCompositionMode(QPainter::CompositionMode_Multiply);
+        for (int m = 0; m < matches.size(); ++m) {
+            if (matches[m].pageId != id) continue;
+            const bool current = m == currentMatch;
+            for (const QPolygonF &quad : matches[m].quads) {
+                const QPolygonF shown = outline(quad);
+                if (!shown.boundingRect().intersects(dirty)) continue;
+                p.setPen(Qt::NoPen);
+                p.setBrush(current ? QColor(255, 120, 0, 128) : QColor(255, 200, 0, 90));
+                p.drawPolygon(shown);
+            }
+        }
+        p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        if (currentMatch >= 0 && currentMatch < matches.size() && matches[currentMatch].pageId == id) {
+            p.setPen(QPen(QColor(255, 120, 0, 216), 2));
+            p.setBrush(Qt::NoBrush);
+            for (const QPolygonF &quad : matches[currentMatch].quads) p.drawPolygon(outline(quad));
+        }
+    }
+    // selected text, in InkLeaf green
+    const QVector<QPolygonF> selected = selectionOn(page);
+    if (!selected.isEmpty()) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(43, 115, 86, 77));
+        for (const QPolygonF &quad : selected) {
+            const QPolygonF shown = outline(quad);
+            if (shown.boundingRect().intersects(dirty)) p.drawPolygon(shown);
+        }
+    }
+    p.restore();
 }

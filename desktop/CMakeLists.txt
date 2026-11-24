@@ -79,6 +79,8 @@ qt_add_executable(inkleaf WIN32
     src/pageview.cpp src/pageview.h
     src/thumbnails.cpp src/thumbnails.h
     src/welcome.cpp src/welcome.h
+    src/findbar.cpp src/findbar.h
+    src/printing.cpp src/printing.h
     src/mainwindow.cpp src/mainwindow.h
 )
 

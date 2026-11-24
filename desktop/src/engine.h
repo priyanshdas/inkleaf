@@ -8,7 +8,9 @@
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonValue>
+#include <QHash>
 #include <QMutex>
+#include <QPolygonF>
 #include <QRectF>
 #include <QString>
 #include <QTransform>
@@ -38,6 +40,13 @@ struct Page {
     QSizeF size;
     // user space to shown points (origin top-left, y down)
     QTransform toShown;
+};
+
+// Where a search found its words.
+struct Match {
+    QString pageId;
+    // one outline per line the words are on, in the page's user space
+    QVector<QPolygonF> quads;
 };
 
 // A flag that calls off a drawing request that hasn't started yet.
@@ -79,6 +88,24 @@ public:
     // was cancelled or failed.
     QImage draw(const QString &pageId, double scale, const QRect &tile, const Cancel *cancel = nullptr);
 
+    // --- the page's own text --------------------------------------------------
+    // Every place `query` appears, in page order. Can take a while on a long
+    // document, so it's best called away from the window's thread.
+    QVector<Match> find(const QString &query, bool matchCase);
+    // How many characters the page's text has (carets run from 0 to this).
+    int textLength(const QString &pageId);
+    // The characters' boxes, for telling when the pointer is over text.
+    QVector<QRectF> charBoxes(const QString &pageId);
+    // The caret nearest a point in user space; -1 when nowhere near text.
+    int caretAt(const QString &pageId, const QPointF &point);
+    // The word under a point, as two carets; false when there's none.
+    bool wordAt(const QString &pageId, const QPointF &point, int *start, int *end);
+    QString selectedText(const QString &pageId, int from, int to);
+    QVector<QPolygonF> selectionQuads(const QString &pageId, int from, int to);
+
+    // The whole document as a PDF, with every edit in it (for printing and saving).
+    QByteArray save(QString *error);
+
     bool canUndo();
     bool canRedo();
     bool isDirty();
@@ -91,6 +118,8 @@ private:
     QString name_;
     QString path_;
     QVector<Page> pages_;
+    // each page's character boxes, read once
+    QHash<QString, QVector<QRectF>> charCache;
     QMutex lock;
 };
 

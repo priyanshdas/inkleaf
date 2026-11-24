@@ -320,6 +320,15 @@ QPushButton[recent="true"]:hover { border-color: @lineStrong; }
 #coffeeLink { background: transparent; border: 0; color: @accent; font-weight: 560; }
 #coffeeLink:hover { text-decoration: underline; }
 
+#findBar { background: @panel; border-radius: 8px; }
+#findIcon { background: transparent; border: 0; }
+#findInput { background: transparent; border: 0; padding: 0; font-size: 14px; min-height: 28px; }
+#findCount { color: @ink3; font-size: 12.5px; }
+#findSep { background: @line; }
+QToolButton[findBtn="true"] { background: transparent; border: 0; border-radius: 6px; }
+QToolButton[findBtn="true"]:hover { background: @panel2; }
+QToolButton[findBtn="true"]:checked { background: @accentSoft; }
+
 QLineEdit { background: @panel; border: 1px solid @lineStrong; border-radius: 6px; padding: 5px 8px; color: @ink;
             selection-background-color: @accent; selection-color: @accentInk; }
 QLineEdit:focus { border-color: @accent; }

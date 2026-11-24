@@ -13,6 +13,7 @@
 #include "engine.h"
 
 class Commands;
+class FindBar;
 class CommandBar;
 class Pager;
 class PageView;
@@ -38,6 +39,7 @@ protected:
     void closeEvent(QCloseEvent *) override;
     void dragEnterEvent(QDragEnterEvent *) override;
     void dropEvent(QDropEvent *) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     struct Tab {
@@ -73,6 +75,7 @@ private:
     QStackedWidget *views;
     QStackedWidget *thumbStack;
     Welcome *welcome;
+    FindBar *findBar;
     Pager *pager;
     ZoomBox *zoomBox;
     QVector<Tab> tabs;
