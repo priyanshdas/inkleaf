@@ -11,7 +11,7 @@ Last updated: 24 Nov 2026, 01:25.
 ## The plan
 
 - [x] **Step 1: the shared engine** (Rust, with PDFium for drawing): done 24 Nov 2026
-- [ ] **Step 2: the desktop app** (Qt Widgets, C++, Windows and Linux): started; the window and the page viewer are built
+- [ ] **Step 2: the desktop app** (Qt Widgets, C++, Windows and Linux): started; the window, page viewer, find, copy and print are done
 - [ ] **Step 3: the Android app** (Kotlin, Jetpack Compose): not started
 - [ ] Later: Mac and iPhone
 - [ ] Later: InkLeaf Docs, spreadsheets, slides and notes on the same engine
@@ -20,26 +20,11 @@ Electron 3.x stays the released version until 4.0 matches it.
 
 ## Waiting for your check
 
-The desktop app's first part: the window and the page viewer (build steps in `desktop/README.md`). Check:
-
-- The welcome screen, and opening PDFs (button, drag and drop, recent files, a password-protected one)
-- Tabs: several files open, switching, closing
-- Ribbon and classic toolbar (View › Classic toolbar, and back from the InkLeaf menu › Layout); folding the ribbon with Ctrl+F1
-- Scrolling, Page Up and Page Down, the page box, Ctrl and the mouse wheel to zoom, the zoom menu, fit width and fit page
-- Thumbnails follow the page and take you to a page when clicked
-- Light, dark and match-system themes
-- Pages look sharp at 125% and 150% Windows scaling
-
-And the second part, find, copy and print:
-
-- Ctrl+F: matches marked in yellow, the current one in orange; Enter and Shift+Enter step through, Esc closes; the match case button
-- Selecting text by dragging (also across pages), double-click for a word, Shift-click to stretch, Ctrl+A for all of it
-- Ctrl+C or right-click › Copy, then paste into Notepad: the words come out right
-- Print (Ctrl+P): all pages, a range, the current page; a wide page turns to fit the paper (try "Microsoft Print to PDF")
+Nothing right now.
 
 ## Working on now
 
-Step 2, the desktop app. Built so far: the window, the page viewer, find, copying text and printing (waiting for your check). Next: adding text, drawing, highlights and shapes, the properties panel, undo, and saving.
+Step 2, the desktop app. Done and checked: the window, the page viewer, find, copying text and printing. Next: adding text, drawing, highlights and shapes, the properties panel, undo, and saving.
 
 ---
 
@@ -146,16 +131,18 @@ Linux packages), so the installer stays small. The engine makes the HTML.
 
 ### The window
 
-- [ ] Start screen: open, recent files, new blank PDF *(built, waiting for a check; new blank PDF comes later)*
-- [ ] Tabs, one per open document *(built, waiting for a check)*
-- [ ] Ribbon or classic toolbar, as in 3.x *(built, waiting for a check)*
+- [x] Start screen: open, recent files *(new blank PDF comes later)*
+- [x] Tabs, one per open document
+- [x] Ribbon or classic toolbar, as in 3.x
 - [ ] All tools page (Ctrl+K), searchable, grouped as in 3.x
-- [ ] Page view: continuous scroll and single page, zoom, fit width, fit page *(built, waiting for a check; single page comes later)*
-- [ ] Thumbnails sidebar, dragging to reorder *(built, waiting for a check; dragging comes later)*
+- [x] Page view: continuous scroll, zoom, fit width, fit page
+- [ ] Page view: single page and two side by side
+- [x] Thumbnails sidebar
+- [ ] Thumbnails: dragging to reorder
 - [ ] Bookmarks panel (edit, drag, nest)
 - [ ] Comments panel
 - [ ] Settings (Ctrl+,): theme, language, defaults
-- [ ] Light and dark themes that follow the system *(built, waiting for a check)*
+- [x] Light and dark themes that follow the system
 - [ ] The interface in 30 languages (3.x's translations)
 
 ### Tools
@@ -169,9 +156,10 @@ Linux packages), so the installer stays small. The engine makes the HTML.
 - [ ] Sign: draw, type or upload, saved signatures
 - [ ] Pictures
 - [ ] Fill forms, and design new form fields
-- [ ] Select and copy text *(built, waiting for a check)*
-- [ ] Find (Ctrl+F) *(built, waiting for a check)*
-- [ ] Print (Ctrl+P) with preview *(built, waiting for a check; the preview comes later)*
+- [x] Select and copy text
+- [x] Find (Ctrl+F)
+- [x] Print (Ctrl+P)
+- [ ] Print preview, InkLeaf's own (Windows 11's print dialog shows none for desktop apps)
 - [ ] Pages: reorder, rotate, delete, insert blank, insert from PDF, crop, extract, split
 - [ ] Watermark, page numbers, header and footer dialogs
 - [ ] Compress, repair, unlock, protect, PDF/A, compare
