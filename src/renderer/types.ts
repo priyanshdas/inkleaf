@@ -47,6 +47,23 @@ export interface HighlightAnnot extends Base, Box {
   color: string;
 }
 
+/** How a text mark shows: a highlight over the words, a line under them, or a line through them. */
+export type MarkupKind = 'highlight' | 'underline' | 'strike';
+
+/**
+ * A mark on the PDF's own words, made by selecting them: it follows the
+ * lines of text exactly. (x, y, w, h) is the box around all of it.
+ */
+export interface MarkupAnnot extends Base, Box {
+  type: 'markup';
+  kind: MarkupKind;
+  color: string;
+  /** One box for each line of words, in user space. */
+  lines: Box[];
+  /** Which way the words read: the page's rotation when the mark was made, like pictures. */
+  angle: number;
+}
+
 /** Paints over whatever is underneath. Doesn't remove anything from the file. */
 export interface WhiteoutAnnot extends Base, Box {
   type: 'whiteout';
@@ -130,6 +147,20 @@ export interface NoteAnnot extends Base, Box {
   replyTo?: string;
 }
 
+/**
+ * A mark made in another app (a drawing, shape, stamp or text mark), read
+ * from the file. The file draws it; it can be picked and deleted here.
+ */
+export interface OtherAnnot extends Base, Box {
+  type: 'other';
+  /** The PDF's word for what it is: Ink, Square, Stamp, Highlight… */
+  subtype: string;
+  /** Its object in the file ("12R"), so it can be hidden once deleted. */
+  fileRef: string;
+  author?: string;
+  contents?: string;
+}
+
 /** A rubber stamp such as APPROVED or PAID, optionally with a date. */
 export interface StampAnnot extends Base, Box {
   type: 'stamp';
@@ -162,11 +193,13 @@ export type Annot =
   | LineAnnot
   | ShapeAnnot
   | HighlightAnnot
+  | MarkupAnnot
   | WhiteoutAnnot
   | RedactAnnot
   | TextAnnot
   | ReplaceAnnot
-  | ImageAnnot;
+  | ImageAnnot
+  | OtherAnnot;
 
 export type AnnotType = Annot['type'];
 

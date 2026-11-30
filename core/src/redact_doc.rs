@@ -514,6 +514,36 @@ fn strip_tag_text(doc: &mut Document, page: ObjectId, mcids: &[i64]) {
     }
 }
 
+/// The app draws its own marks into content streams labelled /InkLeafMarks,
+/// and describes them on the page, so they can be edited when the file is
+/// opened again. Redacting merges a page's content into one stream, which
+/// would lose that label. So before redacting: if the app has read the marks
+/// back in and will draw them again (`drop`), their old drawing goes;
+/// otherwise the label goes, and they're redacted like the rest of the page.
+pub fn settle_own_marks(doc: &mut Document, page: ObjectId, drop: bool) {
+    let ids = doc.get_page_contents(page);
+    let own: Vec<ObjectId> = ids
+        .iter()
+        .copied()
+        .filter(|id| doc.get_object(*id).and_then(Object::as_stream).is_ok_and(|s| s.dict.has(b"InkLeafMarks")))
+        .collect();
+    if own.is_empty() {
+        return;
+    }
+    if drop {
+        let keep: Vec<Object> = ids.iter().filter(|id| !own.contains(id)).map(|id| Object::Reference(*id)).collect();
+        if let Ok(p) = doc.get_object_mut(page).and_then(Object::as_dict_mut) {
+            p.set("Contents", Object::Array(keep));
+        }
+    } else {
+        for id in own {
+            if let Ok(Object::Stream(s)) = doc.get_object_mut(id) {
+                s.dict.remove(b"InkLeafMarks");
+            }
+        }
+    }
+}
+
 /// Redacts everything on one page under `rects`.
 pub fn redact_page(doc: &mut Document, page: ObjectId, rects: &[Rect]) -> PageOutcome {
     let mut out = PageOutcome::default();
@@ -621,6 +651,22 @@ mod tests {
         for row in pixels.chunks(10) {
             assert_eq!(row, &[0, 0, 0, 0, 0, 200, 200, 200, 200, 200]);
         }
+    }
+
+    #[test]
+    fn the_apps_own_marks_are_dropped_or_unlabelled_before_redacting() {
+        let (mut doc, page) = sample();
+        let base = doc.add_object(Stream::new(dictionary! {}, b"BT /F1 12 Tf 50 720 Td (SECRET) Tj ET".to_vec()));
+        let marks = doc.add_object(Stream::new(dictionary! { "InkLeafMarks" => true }, b"0 0 1 rg 10 10 50 50 re f".to_vec()));
+        doc.get_object_mut(page).unwrap().as_dict_mut().unwrap().set("Contents", vec![Object::Reference(base), Object::Reference(marks)]);
+
+        let mut kept = doc.clone();
+        settle_own_marks(&mut kept, page, false);
+        assert_eq!(kept.get_page_contents(page), vec![base, marks]);
+        assert!(!kept.get_object(marks).unwrap().as_stream().unwrap().dict.has(b"InkLeafMarks"));
+
+        settle_own_marks(&mut doc, page, true);
+        assert_eq!(doc.get_page_contents(page), vec![base]);
     }
 
     #[test]

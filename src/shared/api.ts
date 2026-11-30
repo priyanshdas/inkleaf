@@ -279,6 +279,10 @@ export interface InkleafApi {
 
   /** Runs a native edit command in the focused text field. */
   nativeEdit(command: 'undo' | 'redo' | 'copy' | 'cut' | 'paste'): void;
+  /** A picture on the system clipboard (or a copied picture file), for pasting onto a page. */
+  clipboardPicture?(): Promise<{ name: string; type: string; data: Uint8Array } | null>;
+  /** Copying a mark in InkLeaf: drops an older picture from the clipboard, so Ctrl+V pastes the mark. */
+  forgetClipboardPicture?(): void;
 
   /** Title and unsaved state for the window; dirtyCount covers every tab. */
   setDocumentState(state: { title: string; dirty: boolean; path: string | null; dirtyCount: number; dirtyName: string }): void;

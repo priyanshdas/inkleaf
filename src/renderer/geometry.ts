@@ -122,6 +122,11 @@ export function turnImage(a: ImageAnnot, angle: number): ImageAnnot {
   return { ...a, angle: turned, ratio: lw / lh, x: cx - w / 2, y: cy - h / 2, w, h };
 }
 
+/** Marks that tint the page under them (multiplied in), so they go below everything else. */
+export function tints(a: Annot): boolean {
+  return a.type === 'highlight' || (a.type === 'markup' && a.kind === 'highlight');
+}
+
 // --- bounds & hit testing ----------------------------------------------------
 
 export function annotBounds(a: Annot): Box {
@@ -186,9 +191,35 @@ export function hitTest(a: Annot, x: number, y: number, tol: number): boolean {
       const [lx, ly] = userToFrame(a, x, y);
       return lx >= b.x0 - tol && lx <= b.x1 + tol && ly >= b.y0 - tol && ly <= b.y1 + tol;
     }
+    case 'markup':
+      // on one of its lines, not in the gaps between them
+      return a.lines.some((line) => boxContains(line, x, y, tol));
     default:
       return boxContains(a, x, y, tol);
   }
+}
+
+/**
+ * Where a text mark's line goes on one line of words, in user space: under
+ * them for an underline, through their middle for a strike-out. "Down" is
+ * down as the words read, which on a turned page isn't down the page.
+ */
+export function markupStroke(line: Box, kind: 'underline' | 'strike', angle: number): { from: Point; to: Point; width: number } {
+  const sideways = angle % 180 !== 0;
+  const along = sideways ? line.h : line.w;
+  const across = sideways ? line.w : line.h;
+  const [rx, ry] = rotateVec(1, 0, angle);
+  const [dx, dy] = rotateVec(0, -1, angle);
+  const cx = line.x + line.w / 2, cy = line.y + line.h / 2;
+  // a line of words is boxed with room for descenders: the strike sits a
+  // little above the middle, the underline just above the bottom
+  const down = kind === 'underline' ? across * 0.4 : -across * 0.08;
+  const mx = cx + dx * down, my = cy + dy * down;
+  return {
+    from: [mx - (rx * along) / 2, my - (ry * along) / 2],
+    to: [mx + (rx * along) / 2, my + (ry * along) / 2],
+    width: Math.max(0.6, across * 0.07),
+  };
 }
 
 // --- moving & resizing -------------------------------------------------------
@@ -200,6 +231,8 @@ export function moveAnnot<T extends Annot>(a: T, dx: number, dy: number): T {
     case 'line':
     case 'arrow':
       return { ...a, x1: a.x1 + dx, y1: a.y1 + dy, x2: a.x2 + dx, y2: a.y2 + dy };
+    case 'markup':
+      return { ...a, x: a.x + dx, y: a.y + dy, lines: a.lines.map((l) => ({ ...l, x: l.x + dx, y: l.y + dy })) };
     // a replacement's cover stays where the original text was; only the new
     // words move
     default:

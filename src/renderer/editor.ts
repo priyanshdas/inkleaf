@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { clearPageText, holdToSelect, selectWordAt, startTextSelect } from './text-select';
+import { clearPageText, holdToSelect, onTextMarks, selectedLines, selectWordAt, startTextSelect } from './text-select';
 import type { EditorDoc } from './document';
 import { annotBounds, clockwiseDegrees, dragHandle, handlesFor, hitTest, moveAnnot, newId, normBox, Point, simplifyStroke, turnHandle, turnImage } from './geometry';
 import { turnGuide } from './render';
-import { DEFAULT_STYLES, loadStyles, saveStyles, ToolStyles } from './styles';
+import { DEFAULT_STYLES, LINE_COLOUR, loadStyles, saveStyles, ToolStyles } from './styles';
 import { TextEditor } from './text-editor';
 import { originalFamily, replacementFor, runAt, runBox, textRuns, within } from './text-finder';
 import { lineWidth } from './fonts';
-import type { Annot, Box, FieldAnnot, FieldKind, ImageAnnot, NoteAnnot, StampAnnot, TextAnnot, Tool } from './types';
+import type { Annot, Box, FieldAnnot, FieldKind, ImageAnnot, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool } from './types';
 import { isModalOpen } from './ui';
 import type { PageView, Viewer } from './viewer';
 
@@ -88,6 +88,45 @@ export class Editor extends EventTarget {
       if (a && (a.type === 'text' || a.type === 'replace')) this.applyStyle('text', { [name]: !a[name] });
     };
     this.attach();
+    onTextMarks((kind) => this.markSelectedText(kind), () => {
+      // the Highlight tool, dragged across words: they're highlighted at once
+      if (this.tool !== 'highlight') return false;
+      return this.markSelectedText('highlight');
+    });
+  }
+
+  /**
+   * Marks the selected words of the PDF: a highlight over each line of them,
+   * or a line under or through them. One mark for each page they're on.
+   */
+  markSelectedText(kind: MarkupKind): boolean {
+    const doc = this.doc;
+    if (!doc || !this.canUseTool('highlight')) return false;
+    const color = kind === 'highlight' ? this.styles.highlight.color : LINE_COLOUR;
+    let last: { pageId: string; id: string } | null = null;
+    for (const { page, lines } of selectedLines()) {
+      const view = this.viewer.viewAt(page);
+      if (!view?.viewport) continue;
+      const boxes = lines.map((r) => {
+        const [x0, y0] = this.viewer.toUser(view, r.left, r.top);
+        const [x1, y1] = this.viewer.toUser(view, r.right, r.bottom);
+        return normBox(x0, y0, x1, y1);
+      }).filter((b) => b.w > 0.5 && b.h > 0.5);
+      if (!boxes.length) continue;
+      const x0 = Math.min(...boxes.map((b) => b.x)), y0 = Math.min(...boxes.map((b) => b.y));
+      const x1 = Math.max(...boxes.map((b) => b.x + b.w)), y1 = Math.max(...boxes.map((b) => b.y + b.h));
+      const annot: MarkupAnnot = {
+        id: newId('mk'), type: 'markup', kind, color, lines: boxes,
+        x: x0, y: y0, w: x1 - x0, h: y1 - y0, angle: doc.displayRotation(view.ref),
+      };
+      doc.addAnnot(view.ref.id, annot);
+      last = { pageId: view.ref.id, id: annot.id };
+    }
+    if (!last) return false;
+    doc.commit();
+    clearPageText();
+    this.select(last);
+    return true;
   }
 
   private get doc() {
@@ -134,7 +173,7 @@ export class Editor extends EventTarget {
     if (tool !== 'select') this.select(null);
     this.tool = tool;
     this.viewer.container.dataset.tool = tool;
-    this.viewer.setTextSelectable(tool === 'select');
+    this.viewer.setTextSelectable(tool === 'select' || tool === 'highlight');
     if (tool !== 'select') clearPageText();
     this.clearHover();
     this.dispatchEvent(new CustomEvent('toolchange'));
@@ -268,7 +307,8 @@ export class Editor extends EventTarget {
 
   copySelected(cut = false) {
     const a = this.selectedAnnot();
-    if (!a) return false;
+    // another app's mark is drawn by the file, so there's nothing here to copy
+    if (!a || a.type === 'other') return false;
     this.clipboard = { annot: structuredClone(a), pasteCount: 0 };
     if (cut) this.deleteSelected();
     return true;
@@ -308,7 +348,7 @@ export class Editor extends EventTarget {
     const doc = this.doc;
     const a = this.selectedAnnot();
     const view = this.selection && this.viewer.views.get(this.selection.pageId);
-    if (!doc || !a || !view?.viewport) return;
+    if (!doc || !a || a.type === 'other' || !view?.viewport) return;
     // convert a screen-direction nudge into user space, honouring rotation
     const [x0, y0] = view.viewport.convertToPdfPoint(0, 0);
     const [x1, y1] = view.viewport.convertToPdfPoint(dxPx * this.viewer.scale, dyPx * this.viewer.scale);
@@ -338,7 +378,7 @@ export class Editor extends EventTarget {
       if (!this.selectingText) clearPageText();
       this.selectingText = false;
     });
-    this.viewer.setTextSelectable(this.tool === 'select');
+    this.viewer.setTextSelectable(this.tool === 'select' || this.tool === 'highlight');
     root.addEventListener('pointermove', (e) => this.onPointerMove(e));
     root.addEventListener('pointerup', (e) => this.onPointerUp(e));
     root.addEventListener('pointercancel', () => this.cancelDrag());
@@ -503,7 +543,10 @@ export class Editor extends EventTarget {
           return;
         }
         const hit = this.topmostAt(view, ux, uy);
-        if (hit) {
+        if (hit?.type === 'other') {
+          // another app's mark: it can be picked (to delete), not moved
+          this.select({ pageId, id: hit.id });
+        } else if (hit) {
           this.select({ pageId, id: hit.id });
           this.drag = { kind: 'move', view, original: hit, start: [ux, uy], moved: false };
           capture();
@@ -656,6 +699,12 @@ export class Editor extends EventTarget {
       }
 
       default:
+        // the Highlight tool pressed on the PDF's words follows them, line by
+        // line, like selecting them; pressed anywhere else it draws a box
+        if (this.tool === 'highlight' && e.pointerType !== 'touch' && startTextSelect(e)) {
+          this.selectingText = true;
+          return;
+        }
         if (BOX_TOOLS.has(this.tool)) {
           const id = newId('box');
           doc.addAnnot(pageId, this.newBox(id, ux, uy));
@@ -1093,7 +1142,8 @@ export class Editor extends EventTarget {
 export function styleGroupFor(type: Annot['type']): keyof ToolStyles {
   switch (type) {
     case 'ink': return 'pen';
-    case 'highlight': return 'highlight';
+    case 'highlight':
+    case 'markup': return 'highlight';
     case 'rect':
     case 'ellipse': return 'shape';
     case 'line':

@@ -6,6 +6,7 @@
 // instead: each end of the selection snaps to the word nearest the pointer.
 
 import { t } from '../shared/i18n';
+import type { MarkupKind } from './types';
 import { h, icon, toast } from './ui';
 
 interface Spot { node: Node; offset: number }
@@ -47,6 +48,7 @@ export function selectWordAt(e: MouseEvent): boolean {
   while (b < text.length && WORD.test(text[b])) b++;
   if (a === b) return false;
   window.getSelection()?.setBaseAndExtent(spot.node, a, spot.node, b);
+  showCopyBar();
   return true;
 }
 
@@ -73,7 +75,6 @@ const STILL = 8;
 
 /** The far end of the word picked by a hold, so dragging backwards keeps the whole word. */
 let wordEnd: Spot | null = null;
-let fromTouch = false;
 
 /**
  * On a touch screen a drag scrolls, so selecting starts with a hold instead:
@@ -111,7 +112,6 @@ export function holdToSelect(e: PointerEvent, began: () => void) {
     anchor = word.start;
     wordEnd = word.end;
     layer = found;
-    fromTouch = true;
     window.getSelection()?.setBaseAndExtent(word.start.node, word.start.offset, word.end.node, word.end.offset);
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', end);
@@ -172,10 +172,73 @@ function end() {
   window.removeEventListener('pointermove', move);
   window.removeEventListener('pointerup', end);
   window.removeEventListener('pointercancel', end);
-  if (fromTouch) {
-    fromTouch = false;
-    showCopyBar();
+  if (!pageTextSelection()) return;
+  // a text tool (Highlight) marks the words straight away; otherwise offer what can be done with them
+  if (selectedHook?.()) return;
+  showCopyBar();
+}
+
+// --- marking the selected words --------------------------------------------------------------------
+
+/** One page's selected words, as boxes on the screen: one for each line. */
+export interface SelectedLines {
+  page: HTMLElement;
+  lines: DOMRect[];
+}
+
+/**
+ * Where the selected words are, page by page, as screen boxes with the bits
+ * of each line joined into one box. Empty if no words on a page are selected.
+ */
+export function selectedLines(): SelectedLines[] {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !pageTextSelection()) return [];
+  const byPage = new Map<HTMLElement, DOMRect[]>();
+  for (let i = 0; i < selection.rangeCount; i++) {
+    for (const r of selection.getRangeAt(i).getClientRects()) {
+      if (r.width < 1 || r.height < 1) continue;
+      const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest<HTMLElement>('.page')
+        ?? pageOfRange(selection.getRangeAt(i));
+      if (!el) continue;
+      const list = byPage.get(el) ?? [];
+      list.push(r);
+      byPage.set(el, list);
+    }
   }
+  return [...byPage].map(([page, rects]) => ({ page, lines: joinLines(rects) }));
+}
+
+function pageOfRange(range: Range): HTMLElement | null {
+  const node = range.startContainer;
+  return (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('.page') ?? null;
+}
+
+/** Joins boxes that sit on the same line (they share most of their height) into one box per line. */
+function joinLines(rects: DOMRect[]): DOMRect[] {
+  const lines: DOMRect[] = [];
+  for (const r of [...rects].sort((a, b) => a.top - b.top || a.left - b.left)) {
+    const same = lines.findIndex((l) => {
+      const overlap = Math.min(l.bottom, r.bottom) - Math.max(l.top, r.top);
+      return overlap > Math.min(l.height, r.height) * 0.5;
+    });
+    if (same < 0) {
+      lines.push(DOMRect.fromRect(r));
+      continue;
+    }
+    const l = lines[same];
+    const left = Math.min(l.left, r.left), top = Math.min(l.top, r.top);
+    lines[same] = new DOMRect(left, top, Math.max(l.right, r.right) - left, Math.max(l.bottom, r.bottom) - top);
+  }
+  return lines;
+}
+
+/** Marks the selected words: set by the editor (see Editor.markSelectedText). */
+let markHook: ((kind: MarkupKind) => void) | null = null;
+/** Called when a selection is finished; true if it was used up (the Highlight tool marks it at once). */
+let selectedHook: (() => boolean) | null = null;
+export function onTextMarks(mark: (kind: MarkupKind) => void, selected: () => boolean) {
+  markHook = mark;
+  selectedHook = selected;
 }
 
 // --- the little Copy bar a touch selection gets ------------------------------------------------
@@ -193,11 +256,21 @@ function showCopyBar() {
   const text = pageTextSelection();
   if (!selection || !text) return;
   const r = selection.getRangeAt(0).getBoundingClientRect();
-  bar = h('div', { class: 'copy-bar', role: 'toolbar' },
+  const keep = (e: Event) => e.stopPropagation();
+  const mark = (kind: MarkupKind, label: string, iconName: string) => h('button', {
+    type: 'button', title: label, 'aria-label': label, class: 'copy-bar-mark',
+    onpointerdown: keep, onmousedown: keep,
+    onclick: () => {
+      hideCopyBar();
+      markHook?.(kind);
+    },
+  }, icon(iconName));
+  bar = h('div', { class: 'copy-bar', role: 'toolbar', 'aria-label': t('Selected text') },
     h('button', {
       type: 'button',
       // keep the selection: a press on the bar shouldn't count as a press on the page
-      onpointerdown: (e: Event) => e.stopPropagation(),
+      onpointerdown: keep,
+      onmousedown: keep,
       onclick: async () => {
         const words = pageTextSelection() || text;
         let copied = false;
@@ -210,7 +283,10 @@ function showCopyBar() {
         clearPageText();
         if (copied) toast(t('Copied.'), 'success');
       },
-    }, icon('copy'), t('Copy')));
+    }, icon('copy'), t('Copy')),
+    markHook ? mark('highlight', t('Highlight'), 'highlighter') : null,
+    markHook ? mark('underline', t('Underline'), 'underline') : null,
+    markHook ? mark('strike', t('Strike out'), 'strikethrough') : null);
   document.body.append(bar);
   // above the words if there's room, otherwise below them
   const height = bar.offsetHeight;

@@ -2,7 +2,9 @@
 import { t } from '../shared/i18n';
 import { newId } from './geometry';
 import { loadPdf, PageInfo, PDFDocumentProxy, readPageInfo } from './pdf';
-import type { Annot, Box, Decor, FormValue, NoteAnnot, OutlineItem, PageRef, Snapshot } from './types';
+import { hideDeleted, otherMarksIn } from './other-marks';
+import { readOwnMarks } from './own-marks';
+import type { Annot, Box, Decor, FormValue, NoteAnnot, OtherAnnot, OutlineItem, PageRef, Snapshot } from './types';
 
 export interface Source {
   id: string;
@@ -66,6 +68,10 @@ export class EditorDoc extends EventTarget {
    * are the only copy and have to be left alone.
    */
   private adoptedNotes = new Set<string>();
+  /** Pages whose InkLeaf marks were read back from the file (own-marks.ts): the exporter redraws them. */
+  private adoptedMarks = new Set<string>();
+  /** Other apps' marks as they were in the file, by page id (other-marks.ts). */
+  private othersFound = new Map<string, OtherAnnot[]>();
   private savedAt!: Snapshot;
 
   static async open(bytes: Uint8Array, name: string, path: string | null): Promise<EditorDoc> {
@@ -99,6 +105,78 @@ export class EditorDoc extends EventTarget {
     this.state = { ...this.state, annots };
     this.resetHistory();
     this.emit({ kind: 'annots', pageIds: this.state.pages.map((p) => p.id) });
+  }
+
+  /**
+   * Picks up the marks already in the file: InkLeaf's own from an earlier
+   * save, and other apps' drawings, shapes and stamps, so they can be
+   * edited or deleted. Called once after opening, like adoptExistingNotes;
+   * if anything's been edited by the time they're read, they're left as
+   * they are in the file.
+   */
+  async adoptExistingMarks() {
+    const source = this.sources.get(this.mainSource);
+    if (!source) return;
+    const meta = await source.pdf.getMetadata().catch(() => null);
+    // pdf.js hands the Info's own keys over as a Map
+    const custom = (meta?.info as { Custom?: Map<string, unknown> | Record<string, unknown> } | undefined)?.Custom;
+    const flagged = !!(custom instanceof Map ? custom.get('InkLeafMarks') : custom?.InkLeafMarks);
+    const [own, others] = await Promise.all([
+      flagged ? readOwnMarks(source.bytes) : Promise.resolve(null),
+      otherMarksIn(source.pdf),
+    ]);
+    if (this.history.length !== 1 || (!own && !others.size)) return;
+
+    // pictures first: each becomes an asset of this document
+    const assetFor = new Map<string, string>();
+    for (const [old, url] of own?.pictures ?? []) {
+      try {
+        assetFor.set(old, (await this.addAsset(url)).id);
+      } catch {
+        return; // a picture that won't load: leave every mark as drawn
+      }
+    }
+    if (this.history.length !== 1) return;
+
+    const annots = { ...this.state.annots };
+    for (const page of this.state.pages) {
+      if (page.src !== this.mainSource) continue;
+      const mine = (own?.pages.get(page.index) ?? []).map((a): Annot => (
+        a.type === 'image' ? { ...a, id: newId('img'), asset: assetFor.get(a.asset) ?? a.asset } : { ...a, id: newId('mk') }
+      ));
+      const theirs = others.get(page.index) ?? [];
+      if (own) this.adoptedMarks.add(page.id);
+      if (theirs.length) this.othersFound.set(page.id, theirs);
+      if (!mine.length && !theirs.length) continue;
+      // their marks sit under ours, as they do in the file
+      annots[page.id] = [...theirs, ...mine, ...(annots[page.id] ?? [])];
+    }
+    this.state = { ...this.state, annots, ...(own?.decor ? { decor: own.decor } : {}) };
+    if (others.size) hideDeleted(source.pdf, () => this.deletedOthers());
+    this.resetHistory();
+    this.emit({ kind: 'all' });
+  }
+
+  /** True when this page's InkLeaf marks were read back in, so the saved file redraws them. */
+  hasAdoptedMarks(pageId: string): boolean {
+    return this.adoptedMarks.has(pageId);
+  }
+
+  /** Other apps' marks deleted from the main file, by their object there. */
+  deletedOthers(): Set<string> {
+    const present = new Set<string>();
+    for (const list of Object.values(this.state.annots)) for (const a of list) if (a.type === 'other') present.add(a.fileRef);
+    const gone = new Set<string>();
+    for (const list of this.othersFound.values()) for (const a of list) if (!present.has(a.fileRef)) gone.add(a.fileRef);
+    return gone;
+  }
+
+  /** Other apps' marks deleted from one page, to take out of it on save. */
+  deletedOthersOn(pageId: string): OtherAnnot[] {
+    const found = this.othersFound.get(pageId);
+    if (!found) return [];
+    const gone = this.deletedOthers();
+    return found.filter((a) => gone.has(a.fileRef));
   }
 
   /** True when the editor holds this page's original comments, so the saved file may replace them. */

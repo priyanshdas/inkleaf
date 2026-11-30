@@ -384,19 +384,19 @@ button:disabled { cursor: default; }
 
 /* --- workspace ------------------------------------------------------------------------ */
 
-#app { --rail-w: 72px; }
+#app { --rail-w: 72px; --side-w: 212px; }
 #app.rail-wide { --rail-w: 184px; }
 
 #workspace {
   position: relative;
   display: grid;
-  grid-template-columns: var(--rail-w) 212px minmax(0, 1fr) 264px;
+  grid-template-columns: var(--rail-w) var(--side-w) minmax(0, 1fr) 264px;
   grid-template-areas: "rail sidebar viewport inspector";
   min-height: 0;
   transition: grid-template-columns 160ms ease;
 }
 .sidebar-hidden #workspace { grid-template-columns: var(--rail-w) 0 minmax(0, 1fr) 264px; }
-.inspector-hidden #workspace { grid-template-columns: var(--rail-w) 212px minmax(0, 1fr) 0; }
+.inspector-hidden #workspace { grid-template-columns: var(--rail-w) var(--side-w) minmax(0, 1fr) 0; }
 .sidebar-hidden.inspector-hidden #workspace { grid-template-columns: var(--rail-w) 0 minmax(0, 1fr) 0; }
 .sidebar-hidden #sidebar, .inspector-hidden #inspector { visibility: hidden; }
 
@@ -534,6 +534,7 @@ button:disabled { cursor: default; }
 /* --- pages sidebar ------------------------------------------------------------------------------ */
 
 #sidebar {
+  position: relative;
   grid-area: sidebar;
   display: flex;
   flex-direction: column;
@@ -718,7 +719,9 @@ button:disabled { cursor: default; }
 
 /* the page's own words, invisible, for selecting and copying with Select */
 .page-text { position: absolute; inset: 0; overflow: hidden; display: none; }
-.viewport[data-tool="select"] .page-text { display: block; }
+.viewport:is([data-tool="select"], [data-tool="highlight"]) .page-text { display: block; }
+/* the Highlight tool marks the words it's dragged across, in the highlight's colour */
+.viewport[data-tool="highlight"] .page-text-layer ::selection { background: rgba(255, 214, 10, 0.45); }
 .page-text-layer {
   --scale-round-x: 1px;
   --scale-round-y: 1px;
@@ -1412,7 +1415,7 @@ kbd {
    beside the page, so it slides in over it instead: from its button, or by
    itself when a shape or text box is picked (see app.ts). */
 @media (max-width: 1100px) {
-  #workspace { grid-template-columns: var(--rail-w) 180px minmax(0, 1fr) 0; }
+  #workspace { grid-template-columns: var(--rail-w) min(var(--side-w), 180px) minmax(0, 1fr) 0; }
   .sidebar-hidden #workspace { grid-template-columns: var(--rail-w) 0 minmax(0, 1fr) 0; }
   #inspector { visibility: hidden; }
   .thumb { width: 150px; }
@@ -1733,7 +1736,33 @@ kbd {
 .bm-row.drop-before::before, .bm-row.drop-after::after { content: ""; position: absolute; inset-inline: calc(var(--depth) * 14px + 4px) 4px; height: 2px; background: var(--accent); border-radius: 1px; pointer-events: none; }
 .bm-row.drop-before::before { top: -1px; }
 .bm-row.drop-after::after { bottom: -1px; }
-.side-actions-row .icon-only { margin-inline-start: auto; padding-inline: 6px; }
+.side-actions-row .icon-only { padding-inline: 6px; }
+.side-actions-row .icon-only:first-of-type { margin-inline-start: auto; }
+.side-actions-row .icon-only[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+/* long bookmark names on several lines, when chosen */
+.bm-list.wrap .bm-row { align-items: flex-start; }
+.bm-list.wrap .bm-title { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; line-height: 1.35; }
+.bm-list.wrap :is(.bm-toggle, .bm-page) { align-self: flex-start; }
+.bm-list.wrap .bm-page { padding-top: 6px; }
+/* the bookmark for the page being read */
+.bm-row.current { background: var(--accent-soft); }
+.bm-row.current .bm-title { color: var(--accent); font-weight: 650; }
+
+/* the sidebar's inner edge: drag it to make the sidebar wider or narrower */
+.side-resize {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  z-index: 5;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.side-resize::after { content: ""; position: absolute; inset-block: 0; inset-inline-end: 0; width: 2px; background: transparent; transition: background 0.12s; }
+.side-resize:hover::after, .side-resize.dragging::after, .side-resize:focus-visible::after { background: var(--accent); }
+.side-resize:focus-visible { outline: none; }
+#workspace.resizing { transition: none; user-select: none; }
+.sidebar-hidden .side-resize, html.mobile .side-resize { display: none; }
 
 /* --- comment card ------------------------------------------------------------------------------- */
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { BASELINE, cssFamily, cssFont, LINE_HEIGHT, lineDirection, lineOffsets, lineWidth, measureText, needsShaping, textLines } from './fonts';
-import { annotBounds, clockwiseDegrees, handlesFor, imageLocalSize, Point, turnHandle } from './geometry';
+import { annotBounds, clockwiseDegrees, handlesFor, imageLocalSize, markupStroke, Point, tints, turnHandle } from './geometry';
 import type { Annot, FieldAnnot, ImageAnnot, LineAnnot, NoteAnnot, StampAnnot, TextStyle } from './types';
 
 export type Transform = [number, number, number, number, number, number];
@@ -287,6 +287,23 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Map<s
       ctx.fillStyle = a.color;
       ctx.fillRect(a.x, a.y, a.w, a.h);
       break;
+    case 'markup':
+      if (a.kind === 'highlight') {
+        ctx.fillStyle = a.color;
+        for (const l of a.lines) ctx.fillRect(l.x, l.y, l.w, l.h);
+        break;
+      }
+      ctx.strokeStyle = a.color;
+      ctx.lineCap = 'butt';
+      for (const l of a.lines) {
+        const s = markupStroke(l, a.kind, a.angle);
+        ctx.lineWidth = s.width;
+        ctx.beginPath();
+        ctx.moveTo(s.from[0], s.from[1]);
+        ctx.lineTo(s.to[0], s.to[1]);
+        ctx.stroke();
+      }
+      break;
     case 'whiteout':
     case 'redact':
       ctx.fillStyle = a.color;
@@ -339,7 +356,7 @@ export function drawAnnots(
   // Highlights go first (and on their own layer when there is one) so they
   // tint the page underneath rather than the other annotations.
   for (const a of annots) {
-    if (a.type !== 'highlight' || options.skip?.has(a.id)) continue;
+    if (!tints(a) || options.skip?.has(a.id)) continue;
     const target = hl ?? ctx;
     target.save();
     target.setTransform(...transform);
@@ -348,7 +365,7 @@ export function drawAnnots(
     target.restore();
   }
   for (const a of annots) {
-    if (a.type === 'highlight' || options.skip?.has(a.id)) continue;
+    if (tints(a) || options.skip?.has(a.id)) continue;
     ctx.save();
     ctx.setTransform(...transform);
     if (options.coverOnly?.has(a.id) && a.type === 'replace') {

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { t } from '../shared/i18n';
-import { app, safeStorage, BrowserWindow, dialog, ipcMain, nativeTheme, protocol, screen, session, shell } from 'electron';
+import { app, clipboard, nativeImage, safeStorage, BrowserWindow, dialog, ipcMain, nativeTheme, protocol, screen, session, shell } from 'electron';
 import os from 'node:os';
 import fs from 'node:fs/promises';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { CombineRequest, DesktopSettings, OpenedFile, RecentFile, SessionState, ThemeSetting } from '../shared/api';
 import type { WindowCommand } from '../shared/commands';
 import { buildMenu } from './menu';
@@ -371,6 +372,42 @@ async function showSomeWindow() {
  * A file's bytes. `new Uint8Array(buffer)` would copy them, which for a big
  * scan is hundreds of megabytes for nothing; this just looks at the same memory.
  */
+const PICTURE_TYPES: Record<string, string> = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp',
+};
+
+/** Files copied in the system's file manager, as paths. */
+async function copiedFiles(items: Electron.ClipboardItem[]): Promise<string[]> {
+  const found: string[] = [];
+  const fromText = (text: string) => {
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      try {
+        if (line.startsWith('file://')) found.push(fileURLToPath(line));
+        else if (path.isAbsolute(line) && !line.includes('\0')) found.push(line);
+      } catch { /* not a local file */ }
+    }
+  };
+  const read = async (item: Electron.ClipboardItem, type: string) => {
+    try {
+      const blob = await item.getType(type) as Blob;
+      return type.includes('FileNameW')
+        ? Buffer.from(await blob.arrayBuffer()).toString('utf16le').replace(/\0[\s\S]*$/, '')
+        : await blob.text();
+    } catch {
+      return '';
+    }
+  };
+  for (const item of items) {
+    for (const type of item.types) {
+      // Linux file managers (text/uri-list, GNOME's own list), macOS Finder
+      // (public.file-url) and Windows Explorer (FileNameW)
+      if (/uri-list|copied-files|file-url|FileNameW/i.test(type)) fromText(await read(item, type));
+    }
+  }
+  return [...new Set(found)];
+}
+
 async function readBytes(file: string): Promise<Uint8Array> {
   const buf = await fs.readFile(file);
   return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
@@ -971,6 +1008,50 @@ function registerIpc() {
 
   ipcMain.on('app:open-external', (_event, url: string) => {
     if (/^https:\/\//i.test(String(url))) shell.openExternal(String(url));
+  });
+
+  // A picture on the system clipboard, for pasting onto a page: a copied
+  // picture or screenshot, or a picture file copied in File Explorer, Finder
+  // or a Linux file manager. Only picture files are read, and only on paste.
+  ipcMain.handle('clipboard:picture', async () => {
+    const items = await clipboard.read().catch(() => []);
+    // a copied picture or screenshot
+    for (const item of items) {
+      const type = item.types.find((ty) => /^image\/(png|jpeg|webp|gif|bmp)$/.test(ty));
+      if (!type) continue;
+      try {
+        const blob = await item.getType(type) as Blob;
+        return { name: 'pasted', type, data: new Uint8Array(await blob.arrayBuffer()) };
+      } catch {
+        // not readable after all: try the next
+      }
+    }
+    // a picture file copied in the file manager
+    for (const file of await copiedFiles(items)) {
+      const type = PICTURE_TYPES[path.extname(file).toLowerCase()];
+      if (!type) continue;
+      try {
+        const stat = await fs.stat(file);
+        if (!stat.isFile() || stat.size > 60 * 1024 * 1024) continue;
+        if (type === 'image/bmp') {
+          // not every part of Chromium draws BMP: Electron turns it into a PNG
+          const bmp = nativeImage.createFromPath(file);
+          if (!bmp.isEmpty()) return { name: path.basename(file), type: 'image/png', data: new Uint8Array(bmp.toPNG()) };
+          continue;
+        }
+        return { name: path.basename(file), type, data: await readBytes(file) };
+      } catch {
+        // gone or unreadable: try the next one
+      }
+    }
+    return null;
+  });
+  // copying a mark inside InkLeaf: an older picture on the clipboard
+  // shouldn't be what Ctrl+V pastes next
+  ipcMain.on('clipboard:forget-picture', async () => {
+    const items = await clipboard.read().catch(() => []);
+    const picture = items.some((item) => item.types.some((ty) => ty.startsWith('image/')));
+    if (picture || (await copiedFiles(items)).some((f) => PICTURE_TYPES[path.extname(f).toLowerCase()])) clipboard.clear();
   });
 
   ipcMain.on('edit:native', (event, command: string) => {

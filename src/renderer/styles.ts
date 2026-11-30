@@ -47,6 +47,8 @@ export const STAMPS = ['APPROVED', 'PAID', 'RECEIVED', 'REVIEWED', 'REJECTED', '
 
 export const INK_COLORS = ['#1a1a1a', '#1d3f91', '#2b7bd6', '#1f8a5b', '#d1345b', '#e8590c', '#7c3aed', '#ffffff'];
 export const HIGHLIGHT_COLORS = ['#ffe169', '#b8f28b', '#9fe3ff', '#ffb3d1', '#ffc37a'];
+/** Underlines and strike-outs start in red, so they stand out from the words. */
+export const LINE_COLOUR = '#d1345b';
 
 const KEY = 'inkleaf.styles.v1';
 

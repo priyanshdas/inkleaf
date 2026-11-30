@@ -91,6 +91,10 @@ pub struct RedactJob {
     /// Zero-based page index.
     pub page: usize,
     pub rects: Vec<Rect>,
+    /// The app read this page's own marks back in and will draw them again,
+    /// so their old drawing goes (see `redact_doc::settle_own_marks`).
+    #[serde(default, rename = "dropOwnMarks")]
+    pub drop_own_marks: bool,
 }
 
 #[derive(Serialize, Default)]
@@ -108,8 +112,10 @@ pub fn redact(bytes: &[u8], jobs: &[RedactJob]) -> CoreResult<(Vec<u8>, RedactRe
 
     // Merge jobs per page so each page is gone through once.
     let mut by_page: BTreeMap<usize, Vec<Rect>> = BTreeMap::new();
+    let mut drop_marks: BTreeMap<usize, bool> = BTreeMap::new();
     for job in jobs {
         by_page.entry(job.page).or_default().extend(job.rects.iter().copied());
+        *drop_marks.entry(job.page).or_default() |= job.drop_own_marks;
     }
 
     let mut problems = Vec::new();
@@ -118,6 +124,7 @@ pub fn redact(bytes: &[u8], jobs: &[RedactJob]) -> CoreResult<(Vec<u8>, RedactRe
             report.warnings.push(format!("Page {} doesn't exist", page_index + 1));
             continue;
         };
+        redact_doc::settle_own_marks(&mut doc, page_id, drop_marks.get(&page_index).copied().unwrap_or(false));
         let outcome = redact_doc::redact_page(&mut doc, page_id, &rects);
         for font in &outcome.skipped_fonts {
             report.warnings.push(format!("Page {}: text in font {} couldn't be checked, but none of it is under a box", page_index + 1, font));

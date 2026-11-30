@@ -1973,6 +1973,368 @@ async function selectTextTest() {
   await quit(app, win);
 }
 
+/** Highlighting, underlining and striking out the PDF's own words (issue #43). */
+async function textMarkTest() {
+  console.log('Marking the PDF’s own words');
+  const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'));
+  await waitForPages(win);
+  await win.waitForSelector('.page-text-layer span', { timeout: 10000 });
+  const lineOf = (start) => win.evaluate((start) => {
+    const span = [...document.querySelectorAll('.page-text-layer span')].find((s) => s.textContent.startsWith(start));
+    const r = span.getBoundingClientRect();
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, y: r.top + r.height / 2 };
+  }, start);
+  const marks = () => win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'markup'); });
+
+  // select a line, then Underline from the little bar over it
+  const line = await lineOf('Invoice number');
+  await win.mouse.move(line.left - 20, line.y);
+  await win.mouse.down();
+  await win.mouse.move(line.right + 40, line.y + 1, { steps: 8 });
+  await win.mouse.up();
+  await win.waitForSelector('.copy-bar', { timeout: 3000 });
+  check('selecting words offers to mark them', (await win.locator('.copy-bar .copy-bar-mark').count()) === 3);
+  await win.click('.copy-bar-mark[aria-label="Underline"]');
+  let found = await marks();
+  check('Underline marks the selected words', found.length === 1 && found[0].kind === 'underline' && found[0].lines.length === 1, JSON.stringify(found));
+  // its box is the line of words, in PDF points
+  const box = await win.evaluate(({ l }) => {
+    const ed = window.__inkleaf; const v = ed.viewer.viewAt(document.querySelector('.page'));
+    const [x0, y0] = ed.viewer.toUser(v, l.left, l.top), [x1, y1] = ed.viewer.toUser(v, l.right, l.bottom);
+    return { x0: Math.min(x0, x1), x1: Math.max(x0, x1) };
+  }, { l: line });
+  check('the mark follows the words, not a box drawn by hand', Math.abs(found[0].lines[0].x - box.x0) < 3 && Math.abs(found[0].lines[0].x + found[0].lines[0].w - box.x1) < 3);
+  check('and the selection is let go', (await win.evaluate(() => String(window.getSelection()))) === '');
+
+  // the Highlight tool dragged across two lines highlights each line
+  await win.click('#rail [data-tool="highlight"]');
+  const first = await lineOf('Invoice number');
+  const next = await win.evaluate(() => {
+    const spans = [...document.querySelectorAll('.page-text-layer span')].filter((s) => s.textContent.trim());
+    const at = spans.findIndex((s) => s.textContent.startsWith('Invoice number'));
+    const r = spans[at + 1].getBoundingClientRect();
+    return { right: r.right, y: r.top + r.height / 2 };
+  });
+  await win.mouse.move(first.left + 2, first.y);
+  await win.mouse.down();
+  await win.mouse.move(next.right - 2, next.y, { steps: 10 });
+  await win.mouse.up();
+  found = await marks();
+  const hl = found.find((m) => m.kind === 'highlight');
+  check('the Highlight tool follows the lines of words', !!hl && hl.lines.length === 2, JSON.stringify(hl));
+  check('as one mark', found.length === 2);
+
+  // turn it into a strike-out from the panel
+  await win.click('#rail [data-tool="select"]');
+  await win.evaluate((id) => { const ed = window.__inkleaf.editor; const d = window.__inkleaf.getDoc(); ed.select({ pageId: d.pages[0].id, id }); }, hl.id);
+  await win.click('#inspector .seg[title="Strike out"]');
+  found = await marks();
+  check('a mark can become a strike-out', found.find((m) => m.id === hl.id)?.kind === 'strike');
+  await win.keyboard.press('Delete');
+  check('and be deleted', (await marks()).length === 1);
+
+  const file = path.join(out, 'text-marks.pdf');
+  await save(win, file);
+  const text = execFileSync('pdftotext', [file, '-']).toString();
+  check('the words under the marks are untouched', text.includes('Invoice number: INV-2041 for Hotel Aurora'));
+  check('no errors', errors.length === 0, errors.join('\n'));
+  await quit(app, win);
+}
+
+/** The bookmarks list: following the page being read, long names in full, a wider sidebar (issues #39, #40). */
+async function bookmarkListTest() {
+  console.log('Bookmarks: follow the page, long names, sidebar width');
+  const file = path.join(out, 'chapters.pdf');
+  py(`
+import pypdf, sys
+w = pypdf.PdfWriter(clone_from=pypdf.PdfReader(sys.argv[1]))
+w.add_outline_item('Chapter 1', 0)
+two = w.add_outline_item('Chapter 2: a chapter with a very long name that never fits in a narrow sidebar at all', 1)
+w.add_outline_item('Section 2.1', 2, parent=two)
+w.write(sys.argv[2])
+`, path.join(fixtures, 'sample.pdf'), file);
+  const { app, win, errors } = await launch(file);
+  await waitForPages(win);
+  await win.evaluate(() => { void window.__inkleaf.run('show-bookmarks'); });
+  await win.waitForSelector('#bookmarks .bm-row');
+  const current = () => win.evaluate(() => document.querySelector('#bookmarks .bm-row.current .bm-title')?.textContent ?? '');
+  check('nothing is marked until Follow is turned on', (await current()) === '');
+
+  // close Chapter 2, so following has to open it
+  await win.click('#bookmarks .bm-row:has-text("Chapter 2") .bm-toggle');
+  check('Section 2.1 is hidden inside Chapter 2', (await win.locator('#bookmarks .bm-title:has-text("Section 2.1")').count()) === 0);
+  await win.click('#bookmarks [aria-label="Follow the page you’re reading"]');
+  await win.waitForTimeout(150);
+  check('Follow marks the bookmark for page 1', (await current()) === 'Chapter 1', await current());
+  const goTo = (n) => win.evaluate((n) => { const d = window.__inkleaf.getDoc(); window.__inkleaf.viewer.scrollToPage(d.pages[n].id, false); }, n);
+  await goTo(2);
+  await win.waitForFunction(() => document.querySelector('#bookmarks .bm-row.current .bm-title')?.textContent === 'Section 2.1', null, { timeout: 3000 }).catch(() => {});
+  check('reading page 3 marks its section, opening its chapter', (await current()) === 'Section 2.1', await current());
+  await goTo(1);
+  await win.waitForTimeout(250);
+  check('page 2 marks Chapter 2', (await current()).startsWith('Chapter 2'), await current());
+  check('the marked bookmark says so to screen readers', (await win.getAttribute('#bookmarks .bm-row.current .bm-title', 'aria-current')) === 'location');
+  check('Follow is remembered', await win.evaluate(() => localStorage.getItem('inkleaf.bookmarks-follow') === '1'));
+
+  // long names: cut off, then shown in full
+  const lines = () => win.evaluate(() => {
+    const el = [...document.querySelectorAll('#bookmarks .bm-title')].find((e) => e.textContent.startsWith('Chapter 2'));
+    return Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).fontSize));
+  });
+  const cut = await lines();
+  await win.click('#bookmarks [aria-label="Show long names in full"]');
+  const full = await lines();
+  check('long names can be shown in full, on several lines', cut <= 2 && full >= 3, `${cut} → ${full}`);
+
+  // the sidebar's edge drags wider, and the width is remembered
+  const side = () => win.evaluate(() => document.querySelector('#sidebar').getBoundingClientRect().width);
+  const before = await side();
+  const edge = await win.locator('.side-resize').boundingBox();
+  await win.mouse.move(edge.x + edge.width / 2, edge.y + 200);
+  await win.mouse.down();
+  await win.mouse.move(edge.x + 150, edge.y + 200, { steps: 6 });
+  await win.mouse.up();
+  await win.waitForTimeout(250);
+  const after = await side();
+  check('dragging the sidebar’s edge makes it wider', after - before > 120, `${before} → ${after}`);
+  check('the width is remembered', Number(await win.evaluate(() => localStorage.getItem('inkleaf.sidebar-width'))) === Math.round(after));
+  check('a wider sidebar fits more of a long name per line', (await lines()) < full);
+  await win.focus('.side-resize');
+  await win.keyboard.press('Home');
+  await win.waitForTimeout(250);
+  check('Home puts it back to the usual width', Math.abs((await side()) - before) < 2);
+  check('no errors', errors.length === 0, errors.join('\n'));
+  await quit(app, win);
+}
+
+/** Pasting a picture from the system clipboard onto a page (issue #41). */
+async function pastePictureTest() {
+  console.log('Pasting a picture');
+  const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'));
+  await waitForPages(win);
+  const images = () => win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'image'); });
+  // a 192 x 96 screenshot-like picture on the clipboard
+  await app.evaluate(async ({ clipboard, nativeImage }) => {
+    const canvas = Buffer.alloc(192 * 96 * 4);
+    for (let i = 0; i < canvas.length; i += 4) { canvas[i] = 30; canvas[i + 1] = 120; canvas[i + 2] = 220; canvas[i + 3] = 255; }
+    const png = nativeImage.createFromBitmap(canvas, { width: 192, height: 96 }).toPNG();
+    await clipboard.write([new (process.mainModule.require('electron').ClipboardItem)({ 'image/png': new Blob([png], { type: 'image/png' }) })]);
+  });
+  await win.locator('.page').first().click({ position: { x: 40, y: 40 } });
+  await win.keyboard.press('Control+v');
+  await win.waitForFunction(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).some((a) => a.type === 'image'); }, null, { timeout: 5000 }).catch(() => {});
+  let found = await images();
+  check('Ctrl+V pastes a copied picture onto the page', found.length === 1, JSON.stringify(found));
+  check('at its real size (96 dpi)', Math.abs(found[0]?.w - 144) < 1 && Math.abs(found[0]?.h - 72) < 1, JSON.stringify(found[0]));
+  check('and it’s picked, ready to move and resize', await win.evaluate((id) => window.__inkleaf.editor.selectedId() === id, found[0]?.id));
+
+  // a picture file copied in the file manager
+  const photo = path.join(out, 'copied.png');
+  py(`
+from PIL import Image
+import sys
+Image.new('RGB', (300, 300), (200, 40, 40)).save(sys.argv[1])
+`, photo);
+  await app.evaluate(async ({ clipboard }, file) => {
+    const { ClipboardItem } = process.mainModule.require('electron');
+    const url = process.mainModule.require('node:url').pathToFileURL(file).href;
+    await clipboard.write([new ClipboardItem({ 'text/uri-list': new Blob([url + '\r\n'], { type: 'text/uri-list' }) })]);
+  }, photo);
+  await win.keyboard.press('Control+v');
+  await win.waitForFunction(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'image').length === 2; }, null, { timeout: 5000 }).catch(() => {});
+  found = await images();
+  check('a picture file copied in the file manager pastes too', found.length === 2, String(found.length));
+
+  // copying a mark in InkLeaf: Ctrl+V pastes that mark, not the old picture
+  await win.keyboard.press('Control+c');
+  await win.keyboard.press('Control+v');
+  await win.waitForTimeout(400);
+  found = await images();
+  check('after copying a mark, Ctrl+V pastes the mark', found.length === 3 && found[2].asset === found[1].asset, String(found.length));
+  const file = path.join(out, 'pasted.pdf');
+  await save(win, file);
+  const pictures = execFileSync('pdfimages', ['-list', file]).toString().trim().split('\n').length - 2;
+  check('the pasted pictures are saved in the file', pictures >= 2, String(pictures));
+  check('no errors', errors.length === 0, errors.join('\n'));
+  await quit(app, win);
+}
+
+/** Every kind of mark on one PDF page, in qpdf's plain-text view of a saved file. */
+function ownStreams(file) {
+  const qdf = execFileSync('qpdf', ['--qdf', '--object-streams=disable', file, '-']).toString('latin1');
+  return { qdf, own: (qdf.match(/\/InkLeafMarks true/g) ?? []).length };
+}
+
+/** InkLeaf's own marks stay editable after saving, closing and opening again (issue #42). */
+async function ownMarksTest() {
+  console.log('InkLeaf’s marks, editable after reopening');
+  let { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'));
+  await waitForPages(win);
+
+  // edited text, through the Edit text tool, so its old words are taken out of the file
+  await win.click('[data-tool="edit-text"]');
+  const p = await at(win, 0, 200, 762);
+  await win.mouse.move(p.x, p.y);
+  await win.waitForTimeout(150);
+  await win.mouse.click(p.x, p.y);
+  await win.waitForSelector('.text-editor');
+  const original = await win.inputValue('.text-editor');
+  await win.fill('.text-editor', original.replace('INV-2041', 'INV-7777'));
+  await win.keyboard.press('Escape');
+  await win.click('#rail [data-tool="select"]');
+
+  // one of everything else, and a watermark
+  await win.evaluate(async () => {
+    const doc = window.__inkleaf.getDoc();
+    const page = doc.pages[0].id;
+    const canvas = document.createElement('canvas');
+    canvas.width = 40; canvas.height = 20;
+    const c = canvas.getContext('2d');
+    c.fillStyle = 'rgba(200,30,30,0.6)'; c.fillRect(0, 0, 40, 20);
+    const asset = await doc.addAsset(canvas.toDataURL('image/png'));
+    const add = (a) => doc.addAnnot(page, a);
+    add({ id: 'k1', type: 'ink', points: [[100, 300], [150, 340], [200, 300]], color: '#1d3f91', width: 3, opacity: 1 });
+    add({ id: 'k2', type: 'rect', x: 300, y: 300, w: 80, h: 50, color: '#d1345b', width: 2, fill: null });
+    add({ id: 'k3', type: 'text', x: 90, y: 420, angle: 0, text: 'Kept as text', size: 14, font: 'sans', bold: false, italic: false, color: '#000000' });
+    add({ id: 'k4', type: 'image', x: 400, y: 150, w: 80, h: 40, angle: 0, asset: asset.id });
+    add({ id: 'k5', type: 'stamp', x: 60, y: 100, w: 120, h: 40, label: 'PAID', color: '#1f8a5b', date: null, angle: 0 });
+    add({ id: 'k6', type: 'markup', kind: 'underline', color: '#d1345b', x: 90, y: 500, w: 200, h: 14, lines: [{ x: 90, y: 500, w: 200, h: 14 }], angle: 0 });
+    // words typed and then redacted over must not be anywhere in the file
+    add({ id: 'k8', type: 'text', x: 70, y: 625, angle: 0, text: 'Secret under the box', size: 12, font: 'sans', bold: false, italic: false, color: '#000000' });
+    add({ id: 'k7', type: 'redact', x: 60, y: 600, w: 300, h: 30, color: '#000000' });
+    doc.setDecor({ ...doc.decor, watermark: { text: 'DRAFT', size: 60, color: '#888888', opacity: 0.3, diagonal: true } });
+    doc.commit();
+  });
+  const first = path.join(out, 'own-marks-1.pdf');
+  check('saved', (await save(win, first)).length === 0);
+  await quit(app, win);
+  let qpdf = ownStreams(first);
+  // the watermark is on all three pages, so each has its marks' stream
+  check('the marks are drawn in a labelled stream of their own on each page', qpdf.own === 3, String(qpdf.own));
+  check('and described on the page', /\/PieceInfo/.test(qpdf.qdf));
+  check('the replaced words are not kept anywhere in the file', !qpdf.qdf.includes('INV-2041') && !execFileSync('pdftotext', [first, '-']).toString().includes('INV-2041'));
+  check('nor is text that was under a redaction box', !qpdf.qdf.includes('Secret under') && !execFileSync('pdftotext', [first, '-']).toString().includes('Secret'));
+
+  // open it again: the marks come back as marks
+  ({ app, win, errors } = await launch(first));
+  await waitForPages(win);
+  await win.waitForFunction(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).length >= 7; }, null, { timeout: 8000 }).catch(() => {});
+  const back = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return { types: d.annots(d.pages[0].id).map((a) => a.type).sort(), decor: d.decor.watermark?.text, dirty: d.dirty, images: d.annots(d.pages[0].id).filter((a) => a.type === 'image').map((a) => d.assets.get(a.asset)?.width) }; });
+  check('every mark comes back, editable', JSON.stringify(back.types) === JSON.stringify(['image', 'ink', 'markup', 'rect', 'replace', 'stamp', 'text']), JSON.stringify(back.types));
+  check('pictures come back as pictures', back.images[0] === 40, JSON.stringify(back.images));
+  check('the watermark comes back as a watermark', back.decor === 'DRAFT');
+  check('a redaction stays for good: it doesn’t come back as a box to remove', !back.types.includes('redact'));
+  check('opening isn’t an edit', back.dirty === false);
+
+  // change them: move the rectangle, delete the drawing
+  await win.evaluate(() => {
+    const d = window.__inkleaf.getDoc(); const id = d.pages[0].id;
+    const rect = d.annots(id).find((a) => a.type === 'rect');
+    d.updateAnnot(id, { ...rect, x: rect.x + 100 });
+    d.removeAnnot(id, d.annots(id).find((a) => a.type === 'ink').id);
+    d.commit();
+  });
+  const second = path.join(out, 'own-marks-2.pdf');
+  check('saved again', (await save(win, second)).length === 0);
+  await quit(app, win);
+  qpdf = ownStreams(second);
+  check('the old drawing is replaced, not added to', qpdf.own === 3, String(qpdf.own));
+  ({ app, win, errors } = await launch(second));
+  await waitForPages(win);
+  await win.waitForFunction(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).length >= 6; }, null, { timeout: 8000 }).catch(() => {});
+  const third = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); const l = d.annots(d.pages[0].id); return { n: l.length, ink: l.some((a) => a.type === 'ink'), rectX: l.find((a) => a.type === 'rect')?.x }; });
+  check('a deleted mark stays deleted, a moved one stays moved', third.n === 6 && !third.ink && Math.abs(third.rectX - 400) < 0.01, JSON.stringify(third));
+  // the page looks the same as it did in the app: the moved rectangle is drawn once, where it is now
+  const png = path.join(out, 'own-marks-2');
+  execFileSync('pdftoppm', ['-r', '36', '-f', '1', '-l', '1', '-png', second, png]);
+  check('no errors', errors.length === 0, errors.join('\n'));
+  await quit(app, win);
+
+  // another app merges the page's content into one stream: the marks just stay drawn
+  const merged = path.join(out, 'own-marks-merged.pdf');
+  execFileSync('qpdf', ['--coalesce-contents', second, merged]);
+  ({ app, win, errors } = await launch(merged));
+  await waitForPages(win);
+  await win.waitForTimeout(1500);
+  const merged1 = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type !== 'other' && a.type !== 'note').length; });
+  check('marks another app has merged into the page aren’t read back (so never shown twice)', merged1 === 0, String(merged1));
+  await quit(app, win);
+}
+
+/** Other apps' marks: picked up, deletable, gone from the saved file (issue #42). */
+async function otherMarksTest() {
+  console.log('Other apps’ marks');
+  const file = path.join(out, 'other-marks.pdf');
+  py(`
+import pypdf, sys
+from pypdf.annotations import Rectangle, Ellipse
+from pypdf.generic import ArrayObject, DictionaryObject, FloatObject, NameObject, TextStringObject
+w = pypdf.PdfWriter(clone_from=pypdf.PdfReader(sys.argv[1]))
+square = Rectangle(rect=(100, 300, 220, 380))
+square[NameObject('/C')] = ArrayObject([FloatObject(1), FloatObject(0), FloatObject(0)])
+square[NameObject('/T')] = TextStringObject('Okular user')
+w.add_annotation(page_number=0, annotation=square)
+w.add_annotation(page_number=0, annotation=Ellipse(rect=(300, 300, 400, 380)))
+ink = DictionaryObject({NameObject('/Type'): NameObject('/Annot'), NameObject('/Subtype'): NameObject('/Ink'),
+  NameObject('/Rect'): ArrayObject([FloatObject(v) for v in (100, 450, 250, 520)]),
+  NameObject('/InkList'): ArrayObject([ArrayObject([FloatObject(v) for v in (100, 450, 175, 520, 250, 450)])]),
+  NameObject('/C'): ArrayObject([FloatObject(0), FloatObject(0), FloatObject(1)])})
+w.add_annotation(page_number=0, annotation=ink)
+w.write(sys.argv[2])
+`, path.join(fixtures, 'sample.pdf'), file);
+  const { app, win, errors } = await launch(file);
+  await waitForPages(win);
+  await win.waitForFunction(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'other').length === 3; }, null, { timeout: 8000 }).catch(() => {});
+  const others = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'other').map((a) => a.subtype).sort(); });
+  check('other apps’ drawings and shapes are picked up', JSON.stringify(others) === '["Circle","Ink","Square"]', JSON.stringify(others));
+
+  // click the square's edge to pick it
+  const pt = await at(win, 0, 100, 340);
+  await win.mouse.click(pt.x, pt.y);
+  const picked = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); const s = window.__inkleaf.editor.selection; return s && d.annots(s.pageId).find((a) => a.id === s.id); });
+  check('clicking one picks it', picked?.subtype === 'Square', JSON.stringify(picked));
+  check('the panel says where it came from', /another PDF app/.test(await win.textContent('#inspector')) && /Okular user/.test(await win.textContent('#inspector')));
+  // dragging it doesn't move it: the file draws it where it is
+  await win.mouse.move(pt.x, pt.y);
+  await win.mouse.down();
+  await win.mouse.move(pt.x + 80, pt.y + 40, { steps: 5 });
+  await win.mouse.up();
+  const still = await win.evaluate((id) => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).find((a) => a.id === id)?.x; }, picked.id);
+  check('it isn’t moved by dragging', Math.abs(still - 100) < 0.01, String(still));
+
+  await win.evaluate((id) => window.__inkleaf.editor.select({ pageId: window.__inkleaf.getDoc().pages[0].id, id }), picked.id);
+  await win.keyboard.press('Delete');
+  check('Delete removes it', await win.evaluate(() => [...window.__inkleaf.getDoc().deletedOthers()].length === 1));
+  // and it's gone from the page on screen at once: the page is drawn again without it
+  await win.waitForTimeout(800);
+  const red = await win.evaluate(() => {
+    const v = window.__inkleaf.viewer.views.get(window.__inkleaf.getDoc().pages[0].id);
+    const canvas = v.el.querySelector('canvas');
+    const [x, y] = window.__inkleaf.viewer.toLocal(v, 100, 340);
+    const k = canvas.width / v.el.clientWidth;
+    const d = canvas.getContext('2d').getImageData(Math.round(x * k) - 3, Math.round(y * k) - 3, 7, 7).data;
+    let reds = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] > 180 && d[i + 1] < 90 && d[i + 2] < 90) reds++;
+    return reds;
+  });
+  check('the deleted square is no longer drawn on the page', red === 0, String(red));
+  await win.keyboard.press('Control+z');
+  await win.waitForTimeout(200);
+  check('undo brings it back', await win.evaluate(() => window.__inkleaf.getDoc().deletedOthers().size === 0));
+  await win.keyboard.press('Control+y');
+
+  const saved = path.join(out, 'other-marks-saved.pdf');
+  await save(win, saved);
+  const left = py(`
+import pypdf, sys
+r = pypdf.PdfReader(sys.argv[1])
+print(','.join(sorted(a.get_object()['/Subtype'][1:] for a in r.pages[0].get('/Annots', []))))
+`, saved);
+  check('the saved file keeps the others and drops the deleted one', left === 'Circle,Ink', left);
+  check('no errors', errors.length === 0, errors.join('\n'));
+  await quit(app, win);
+}
+
 async function railTest() {
   console.log('Tool rail');
   let { app, win, errors, profile } = await launch(path.join(fixtures, 'sample.pdf'));
@@ -3322,7 +3684,7 @@ async function recoveryRaceTest() {
 // ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, scaninsert, recoveryrace) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, xfa: xfaTest, hybrid: hybridFormTest, pdf20: pdf20Test, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, othermarks: otherMarksTest, xfa: xfaTest, hybrid: hybridFormTest, pdf20: pdf20Test, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }

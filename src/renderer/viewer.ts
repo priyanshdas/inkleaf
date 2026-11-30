@@ -3,7 +3,7 @@ import type { EditorDoc } from './document';
 import { decorTexts } from './decor';
 import { AnnotationMode, PageViewport, pageViewport, PDFPageProxy, TextLayer } from './pdf';
 import { drawAnnot, drawAnnots, drawSelection, Transform } from './render';
-import { annotBounds } from './geometry';
+import { annotBounds, tints } from './geometry';
 import type { Annot, PageRef } from './types';
 
 const PAGE_GAP = 20;
@@ -689,7 +689,7 @@ export class Viewer extends EventTarget {
   private bake(view: PageView): { list: readonly Annot[]; fn: Bake } {
     const doc = this.doc!;
     const live = this.liveTarget?.pageId === view.ref.id ? this.liveTarget.annotId : null;
-    const list = doc.annots(view.ref.id).filter((a) => a.type === 'highlight' && a.id !== live && !this.hooks.hidden().has(a.id));
+    const list = doc.annots(view.ref.id).filter((a) => tints(a) && a.id !== live && !this.hooks.hidden().has(a.id));
     return {
       list,
       fn: list.length ? (ctx, transform) => drawAnnots(ctx, transform, [...list], doc.images) : () => {},
@@ -715,7 +715,7 @@ export class Viewer extends EventTarget {
 
     const live = this.liveTarget?.pageId === view.ref.id ? this.liveTarget.annotId : null;
     // watermark, page numbers, header and footer sit under everything else
-    const annots = [...decorTexts(doc, view.ref), ...doc.annots(view.ref.id).filter((a) => a.type !== 'highlight' && a.id !== live)];
+    const annots = [...decorTexts(doc, view.ref), ...doc.annots(view.ref.id).filter((a) => !tints(a) && a.id !== live)];
     const selected = live ? null : this.hooks.selected();
     const selectedAnnot = selected ? doc.annots(view.ref.id).find((a) => a.id === selected) : null;
 
@@ -752,7 +752,7 @@ export class Viewer extends EventTarget {
     this.drawMarks(view);
     // a highlight only appears on the page after a re-render, so leave the
     // live copy up until then to avoid a flicker
-    if (view.renderedKey === '' && view.live && this.doc?.annots(view.ref.id).some((a) => a.id === target.annotId && a.type === 'highlight')) {
+    if (view.renderedKey === '' && view.live && this.doc?.annots(view.ref.id).some((a) => a.id === target.annotId && tints(a))) {
       view.liveUntilRender = true;
       return;
     }
@@ -779,7 +779,7 @@ export class Viewer extends EventTarget {
       view.live.width = w;
       view.live.height = h;
     }
-    view.live.classList.toggle('blend', annot?.type === 'highlight');
+    view.live.classList.toggle('blend', !!annot && tints(annot));
     const ctx = view.live.getContext('2d')!;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (view.liveDirty) ctx.clearRect(...view.liveDirty);
@@ -847,5 +847,21 @@ export class Viewer extends EventTarget {
   toLocal(view: PageView, ux: number, uy: number): [number, number] {
     const [x, y] = view.viewport!.convertToViewportPoint(ux, uy);
     return [x, y];
+  }
+
+  /**
+   * The middle of the part of a page that's on screen, in PDF user space:
+   * where something pasted should land. Null if the page isn't drawn.
+   */
+  visibleCentre(pageId: string): { x: number; y: number } | null {
+    const view = this.views.get(pageId);
+    if (!view?.viewport) return null;
+    const page = view.el.getBoundingClientRect();
+    const seen = this.container.getBoundingClientRect();
+    const left = Math.max(page.left, seen.left), right = Math.min(page.right, seen.right);
+    const top = Math.max(page.top, seen.top), bottom = Math.min(page.bottom, seen.bottom);
+    if (right <= left || bottom <= top) return null;
+    const [x, y] = this.toUser(view, (left + right) / 2, (top + bottom) / 2);
+    return { x, y };
   }
 }

@@ -4,8 +4,8 @@ import { isMobile } from '../shared/platform';
 import { getFamily } from './custom-fonts';
 import type { EditorDoc } from './document';
 import { Editor, styleGroupFor } from './editor';
-import { HIGHLIGHT_COLORS, INK_COLORS, NOTE_COLORS, STAMP_COLORS, STAMPS, ToolStyles } from './styles';
-import type { Annot, FieldAnnot, FieldKind, FontFamily, ImageAnnot, Tool } from './types';
+import { HIGHLIGHT_COLORS, INK_COLORS, LINE_COLOUR, NOTE_COLORS, STAMP_COLORS, STAMPS, ToolStyles } from './styles';
+import type { Annot, FieldAnnot, FieldKind, FontFamily, ImageAnnot, MarkupKind, Tool } from './types';
 import { clockwiseDegrees, turnImage } from './geometry';
 import { h, icon } from './ui';
 
@@ -25,7 +25,7 @@ const TOOLS: Record<Tool, ToolInfo> = {
   'edit-text': { title: msg('Edit text'), icon: 'text-cursor-input', hint: msg('Click a line of text in the PDF to change it. The old words are removed from the file when you save.') },
   text: { title: msg('Add text'), icon: 'type', hint: msg('Click anywhere on a page to start typing.') },
   pen: { title: msg('Draw'), icon: 'pen-line', hint: msg('Draw freehand on the page.') },
-  highlight: { title: msg('Highlight'), icon: 'highlighter', hint: msg('Drag across text to highlight it.') },
+  highlight: { title: msg('Highlight'), icon: 'highlighter', hint: msg('Drag across words to highlight them line by line, or drag a box anywhere else. To underline or strike out words, select them with the Select tool.') },
   rect: { title: msg('Shapes'), icon: 'shapes', hint: msg('Drag to draw. Hold Shift for a perfect square or circle.') },
   ellipse: { title: msg('Shapes'), icon: 'shapes', hint: msg('Drag to draw. Hold Shift for a perfect square or circle.') },
   line: { title: msg('Shapes'), icon: 'shapes', hint: msg('Drag to draw. Hold Shift to snap to 45°.') },
@@ -43,9 +43,24 @@ const TOOLS: Record<Tool, ToolInfo> = {
 
 const ANNOT_NAMES: Record<Annot['type'], string> = {
   ink: msg('Drawing'), line: msg('Line'), arrow: msg('Arrow'), rect: msg('Rectangle'), ellipse: msg('Ellipse'),
-  highlight: msg('Highlight'), whiteout: msg('White-out'), redact: msg('Redaction'), text: msg('Text'),
+  highlight: msg('Highlight'), markup: msg('Text mark'), whiteout: msg('White-out'), redact: msg('Redaction'), text: msg('Text'),
   replace: msg('Edited text'), image: msg('Image'), note: msg('Comment'), stamp: msg('Stamp'), field: msg('Form field'),
+  other: msg('Mark from another app'),
 };
+
+/** Other apps' marks, by the PDF's own name for them. */
+const OTHER_KINDS: Record<string, string> = {
+  Ink: msg('Drawing'), Square: msg('Rectangle'), Circle: msg('Ellipse'), Line: msg('Line'), Polygon: msg('Shape'),
+  PolyLine: msg('Shape'), FreeText: msg('Text'), Stamp: msg('Stamp'), Highlight: msg('Highlight'), Underline: msg('Underline'),
+  StrikeOut: msg('Strike out'), Squiggly: msg('Squiggly underline'), Caret: msg('Insert mark'), FileAttachment: msg('Attached file'),
+  Sound: msg('Sound'), Redact: msg('Redaction (not applied)'),
+};
+
+const MARKUP_KINDS: { label: string; value: MarkupKind; icon: string }[] = [
+  { label: msg('Highlight'), value: 'highlight', icon: 'highlighter' },
+  { label: msg('Underline'), value: 'underline', icon: 'underline' },
+  { label: msg('Strike out'), value: 'strike', icon: 'strikethrough' },
+];
 
 const FIELD_KINDS: { label: string; value: FieldKind }[] = [
   { label: msg('Text'), value: 'text' }, { label: msg('Paragraph'), value: 'multiline' },
@@ -115,6 +130,19 @@ export class Inspector {
     const tool = editor.tool;
     const parts: (HTMLElement | null)[] = [];
 
+    if (active?.annot.type === 'other') {
+      // made in another app: the file draws it, so it can be deleted but not restyled
+      const a = active.annot;
+      parts.push(this.header('pen-tool', ANNOT_NAMES.other, msg('Made in another PDF app. You can delete it; to change it, use the app it came from.')));
+      parts.push(this.section(msg('Details'), h('dl', { class: 'facts' },
+        h('dt', {}, t('Kind')), h('dd', {}, t(OTHER_KINDS[a.subtype] ?? a.subtype)),
+        a.author ? h('dt', {}, t('By')) : null, a.author ? h('dd', {}, a.author) : null,
+        a.contents ? h('dt', {}, t('Note')) : null, a.contents ? h('dd', {}, a.contents) : null)));
+      parts.push(this.section(msg('Actions'), h('div', { class: 'insp-actions' },
+        this.actionButton('trash-2', msg('Delete'), () => editor.deleteSelected(), { danger: true, hint: t('Del') }))));
+      this.root.replaceChildren(...parts.filter((p): p is HTMLElement => !!p));
+      return;
+    }
     if (active) {
       parts.push(this.header(active.annot.type === 'image' ? 'image' : TOOLS[toolFor(active.annot.type)].icon,
         editor.text.active ? t('Editing: {what}', { what: t(ANNOT_NAMES[active.annot.type]) }) : ANNOT_NAMES[active.annot.type],
@@ -224,8 +252,20 @@ export class Inspector {
             [{ label: '25%', value: 0.25 }, { label: '50%', value: 0.5 }, { label: '75%', value: 0.75 }, { label: '100%', value: 1 }],
             v.opacity as number, (opacity) => this.apply('pen', { opacity }))),
         ];
-      case 'highlight':
-        return [this.section(msg('Colour'), this.swatches(HIGHLIGHT_COLORS, v.color as string, (color) => this.apply('highlight', { color })))];
+      case 'highlight': {
+        // a mark on selected words can also be an underline or a strike-out
+        const kind = v.kind as MarkupKind | undefined;
+        if (!kind) return [this.section(msg('Colour'), this.swatches(HIGHLIGHT_COLORS, v.color as string, (color) => this.apply('highlight', { color })))];
+        const lined = kind !== 'highlight';
+        const recolour = (color: string) => this.editor.applyStyle('highlight', { color }, { remember: !lined });
+        return [
+          this.section(msg('Mark'), this.segmented(MARKUP_KINDS, kind, (next) => {
+            const color = next === 'highlight' ? this.editor.styles.highlight.color : LINE_COLOUR;
+            this.editor.applyStyle('highlight', { kind: next, color } as never, { remember: false });
+          })),
+          this.section(msg('Colour'), this.swatches(lined ? INK_COLORS.slice(0, 7) : HIGHLIGHT_COLORS, v.color as string, recolour)),
+        ];
+      }
       case 'shape': {
         const fill = v.fill === null || v.fill === undefined ? 'none' : v.fill === '#ffffff' ? 'white' : 'tint';
         return [
@@ -447,7 +487,8 @@ function toolFor(type: Annot['type']): Tool {
     case 'ink': return 'pen';
     case 'replace': return 'edit-text';
     case 'text': return 'text';
-    case 'highlight': return 'highlight';
+    case 'highlight':
+    case 'markup': return 'highlight';
     case 'whiteout': return 'whiteout';
     case 'redact': return 'redact';
     case 'image': return 'image';

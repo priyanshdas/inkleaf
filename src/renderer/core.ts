@@ -10,6 +10,8 @@ export interface Inspection {
 export interface RedactJob {
   page: number;
   rects: { x0: number; y0: number; x1: number; y1: number }[];
+  /** The page's InkLeaf marks were read back in and will be drawn again (own-marks.ts). */
+  dropOwnMarks?: boolean;
 }
 
 export interface RedactReport {

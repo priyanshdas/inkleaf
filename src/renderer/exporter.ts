@@ -34,6 +34,8 @@ import {
   RGB,
 } from 'pdf-lib';
 import { core, RedactJob } from './core';
+import { clearOwnMarks, contentsNow, describeMarks, flagMarks, keptAsMark, newDrawing } from './own-marks';
+import { removeFromPage } from './other-marks';
 import type { EditorDoc } from './document';
 import { getFamily } from './custom-fonts';
 import {
@@ -41,10 +43,10 @@ import {
   needsShaping, prepareFonts, runWidth, shape, standardFontName, textLines, TextRun,
 } from './fonts';
 import type { Face } from './custom-fonts';
-import { frameToUser, imageLocalSize, rotateVec } from './geometry';
+import { annotBounds, frameToUser, imageLocalSize, markupStroke, rotateVec, tints } from './geometry';
 import { decorTexts } from './decor';
 import { arrowHead, STAMP_BASELINE, stampLayout, TEXT_PAD, UNDERLINE_OFFSET, UNDERLINE_THICKNESS } from './render';
-import type { Annot, FieldAnnot, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
+import type { Annot, Box, FieldAnnot, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
 import { PDF_LIB_STEP } from './pdf';
 import { saveXfa, xfaOf, xfaUnsaveable } from './xfa';
 
@@ -147,6 +149,8 @@ class Writer {
   private unicode: PDFFont | null = null;
   private images = new Map<string, PDFImage>();
   readonly warnings = new Set<string>();
+  /** Pages given InkLeaf marks that can be read back (own-marks.ts). */
+  markedPages = 0;
 
   constructor(private out: PDFDocument, private doc: EditorDoc) {}
 
@@ -476,6 +480,16 @@ class Writer {
       case 'highlight':
         page.drawRectangle({ x: a.x, y: a.y, width: a.w, height: a.h, color: color(a.color), blendMode: BlendMode.Multiply });
         break;
+      case 'markup':
+        for (const l of a.lines) {
+          if (a.kind === 'highlight') {
+            page.drawRectangle({ x: l.x, y: l.y, width: l.w, height: l.h, color: color(a.color), blendMode: BlendMode.Multiply });
+            continue;
+          }
+          const s = markupStroke(l, a.kind, a.angle);
+          page.drawLine({ start: { x: s.from[0], y: s.from[1] }, end: { x: s.to[0], y: s.to[1] }, thickness: s.width, color: color(a.color) });
+        }
+        break;
       case 'whiteout':
       case 'redact':
         page.drawRectangle({ x: a.x, y: a.y, width: a.w, height: a.h, color: color(a.color) });
@@ -523,7 +537,7 @@ function redactionJobs(doc: EditorDoc, pages: readonly PageRef[]): Map<string, R
       .map((b) => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h }));
     if (!rects.length) continue;
     const jobs = bySource.get(page.src) ?? [];
-    jobs.push({ page: page.index, rects });
+    jobs.push({ page: page.index, rects, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
     bySource.set(page.src, jobs);
   }
   return bySource;
@@ -583,13 +597,51 @@ async function decoratePage(page: PDFPage, ref: PageRef, doc: EditorDoc, writer:
     for (const key of ['TrimBox', 'BleedBox', 'ArtBox']) page.node.delete(PDFName.of(key));
   }
   const annots = doc.annots(ref.id);
+  // the marks drawn last time, read back in when the file was opened, make
+  // way for the marks as they are now (own-marks.ts)
+  clearOwnMarks(page, doc.hasAdoptedMarks(ref.id));
+  newDrawing(page);
+
+  // redaction boxes are part of the page for good
+  for (const a of annots) if (a.type === 'redact') await writer.draw(page, a);
+  newDrawing(page);
+
+  // everything else is drawn in streams of its own and described, so it can be edited when the file is opened again
+  const before = contentsNow(page);
+  const kept = marksClearOfRedactions(annots).filter(keptAsMark);
+  const decor = decorTexts(doc, ref);
   // highlights first so later marks sit on top of them, like on screen
-  for (const a of annots) if (a.type === 'highlight') await writer.draw(page, a);
+  for (const a of kept) if (tints(a)) await writer.draw(page, a);
   // then watermark, page numbers, header and footer, under everything else
-  for (const t of decorTexts(doc, ref)) await writer.drawText(page, t);
-  for (const a of annots) if (a.type !== 'highlight') await writer.draw(page, a);
+  for (const t of decor) await writer.draw(page, t);
+  for (const a of kept) if (!tints(a)) await writer.draw(page, a);
+  if (kept.length || decor.length) {
+    const pictures = new Map<string, PDFRef>();
+    for (const a of kept) {
+      if (a.type !== 'image') continue;
+      const image = await writer.image(a.asset);
+      if (image) pictures.set(a.asset, image.ref);
+    }
+    describeMarks(page, before, kept, decor.length ? doc.decor : null, pictures);
+    writer.markedPages++;
+  }
+  newDrawing(page);
 
   replaceNotes(page, notesClearOfRedactions(annots), doc.hasAdoptedNotes(ref.id));
+  removeFromPage(page, doc.deletedOthersOn(ref.id));
+}
+
+/**
+ * Marks with a redaction box over them are left out of the saved file: the
+ * box hides them on screen, and whatever's under a redaction mustn't be in
+ * the file at all (as text to copy, or in the marks kept for editing). Marks
+ * placed on top of a box after it are drawn over it, as on screen.
+ */
+function marksClearOfRedactions(annots: readonly Annot[]): Annot[] {
+  const boxes = annots.map((a, i) => (a.type === 'redact' ? { i, b: a as Box } : null)).filter((x): x is { i: number; b: Box } => !!x);
+  if (!boxes.length) return [...annots];
+  const touches = (a: Box, b: Box) => a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;
+  return annots.filter((a, i) => a.type === 'redact' || !boxes.some((r) => r.i > i && touches(annotBounds(a), r.b)));
 }
 
 /**
@@ -750,6 +802,7 @@ function writeOutline(out: PDFDocument, items: readonly OutlineItem[], pageRefs:
 /** Fields, bookmarks: things that need the finished page list of an output. */
 async function finishPages(out: PDFDocument, pages: readonly PageRef[], doc: EditorDoc, writer: Writer) {
   await createFields(out, pages, doc, writer);
+  flagMarks(out, writer.markedPages > 0);
   if (doc.outline) {
     const refs = new Map(pages.map((p, i) => [p.id, out.getPage(i).ref] as const));
     writeOutline(out, doc.outline, refs);

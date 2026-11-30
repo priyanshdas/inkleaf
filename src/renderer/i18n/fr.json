@@ -1499,6 +1499,27 @@
   "1tfeuj1": "Enregistrer en PDF normal…",
   "1tpbg8z": "Cet outil ne fonctionne pas sur un formulaire XFA. Utilisez Fichier › Enregistrer en PDF normal pour créer une copie que vous pourrez commenter, signer et modifier.",
   "0lki814": "C’est déjà un PDF normal.",
-  "0dznurp": "Formulaire XFA : saisissez vos réponses et enregistrez comme d’habitude. Ses propres boutons et calculs ne fonctionnent pas encore ici."
+  "0dznurp": "Formulaire XFA : saisissez vos réponses et enregistrez comme d’habitude. Ses propres boutons et calculs ne fonctionnent pas encore ici.",
+  "1wxoio1": "Fichier joint",
+  "0n9pol0": "Par",
+  "043f6md": "Détails",
+  "0pv8m22": "Faites glisser sur des mots pour les surligner ligne par ligne, ou tracez un cadre ailleurs. Pour souligner ou barrer des mots, sélectionnez-les avec l’outil Sélection.",
+  "1hdenyi": "Faites glisser pour redimensionner. Double-cliquez pour la largeur habituelle.",
+  "1bbru49": "Suivre la page en cours de lecture",
+  "15j3sm1": "Marque d’insertion",
+  "0hqumoz": "Type",
+  "03sq1vl": "Créé dans une autre application PDF. Vous pouvez le supprimer ; pour le modifier, utilisez l’application d’origine.",
+  "0cv0f5s": "Marque",
+  "07c73ew": "Marque d’une autre application",
+  "05mau71": "Note",
+  "1bnci91": "Caviardage (non appliqué)",
+  "0llkrgb": "Texte sélectionné",
+  "1w70sty": "Afficher les noms longs en entier",
+  "066ry1r": "Largeur de la barre latérale",
+  "1dvvwok": "Son",
+  "1bpze4m": "Soulignement ondulé",
+  "0y8dqlz": "Barrer",
+  "1arhfmb": "Marque de texte",
+  "1nlpum5": "Impossible de lire cette image."
  }
 }

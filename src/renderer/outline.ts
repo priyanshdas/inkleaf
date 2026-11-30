@@ -129,6 +129,38 @@ export function nudgeBookmark(items: readonly OutlineItem[], id: string, key: 'u
   return tree;
 }
 
+/** Remembered choices for the bookmarks list. */
+const FOLLOW_KEY = 'inkleaf.bookmarks-follow';
+const WRAP_KEY = 'inkleaf.bookmarks-wrap';
+function remembered(key: string): boolean {
+  try { return localStorage.getItem(key) === '1'; } catch { return false; }
+}
+function remember(key: string, on: boolean) {
+  try { localStorage.setItem(key, on ? '1' : ''); } catch { /* fine: it's just not remembered */ }
+}
+
+/**
+ * The bookmark for a page: the one whose page is the nearest at or before
+ * it, and of those the last in the list, which is the most specific one (a
+ * section rather than its chapter). Null for pages before any bookmark.
+ */
+export function bookmarkFor(items: readonly OutlineItem[], pageIndex: (id: string) => number, page: number): OutlineItem | null {
+  let best: OutlineItem | null = null;
+  let bestPage = -1;
+  const walk = (list: readonly OutlineItem[]) => {
+    for (const it of list) {
+      const at = it.pageId ? pageIndex(it.pageId) : -1;
+      if (at >= 0 && at <= page && at >= bestPage) {
+        best = it;
+        bestPage = at;
+      }
+      walk(it.children);
+    }
+  };
+  walk(items);
+  return best;
+}
+
 export class OutlinePanel {
   private fromFile: OutlineItem[] = [];
   private loadedFor: EditorDoc | null = null;
@@ -138,7 +170,49 @@ export class OutlinePanel {
   /** The bookmark to give the keyboard to once the list is drawn again. */
   private focusAfter: string | null = null;
 
-  constructor(private root: HTMLElement, private viewer: Viewer, private getDoc: () => EditorDoc | null) {}
+  /** Mark the bookmark for the page being read, and keep it in view (off unless chosen). */
+  private follow = remembered(FOLLOW_KEY);
+  /** Show long names on several lines instead of cutting them off. */
+  private wrap = remembered(WRAP_KEY);
+
+  constructor(private root: HTMLElement, private viewer: Viewer, private getDoc: () => EditorDoc | null) {
+    viewer.addEventListener('pagechange', () => this.markCurrent(true));
+  }
+
+  /**
+   * Marks the bookmark for the page on screen. With `reveal`, bookmarks
+   * around it are opened and the list scrolls so it can be seen; the
+   * keyboard stays where it is.
+   */
+  private markCurrent(reveal: boolean) {
+    const doc = this.getDoc();
+    for (const row of this.root.querySelectorAll('.bm-row.current')) {
+      row.classList.remove('current');
+      row.querySelector('.bm-title')?.removeAttribute('aria-current');
+    }
+    if (!this.follow || !doc || this.loadedFor !== doc) return;
+    const pageId = this.viewer.currentPageId;
+    const items = this.items(doc);
+    const found = pageId ? bookmarkFor(items, (id) => doc.pageIndex(id), doc.pageIndex(pageId)) : null;
+    if (!found) return;
+    if (reveal) {
+      // open the bookmarks it's inside, so it can be shown
+      const closed: string[] = [];
+      for (let at = locate(copyTree(items), found.id); at?.parent; at = locate(copyTree(items), at.parent.id)) {
+        if (this.collapsed.has(at.parent.id)) closed.push(at.parent.id);
+      }
+      if (closed.length) {
+        closed.forEach((id) => this.collapsed.delete(id));
+        void this.render();
+        return;
+      }
+    }
+    const row = this.root.querySelector<HTMLElement>(`.bm-row[data-id="${CSS.escape(found.id)}"]`);
+    if (!row) return;
+    row.classList.add('current');
+    row.querySelector('.bm-title')?.setAttribute('aria-current', 'location');
+    if (reveal && row.offsetParent) row.scrollIntoView({ block: 'nearest' });
+  }
 
   /** The bookmarks in effect: edited ones, or the file's own. */
   private items(doc: EditorDoc): readonly OutlineItem[] {
@@ -176,6 +250,26 @@ export class OutlinePanel {
     });
     walk(items);
     const allOpen = parents.every((id) => !this.collapsed.has(id));
+    const followBtn = h('button', {
+      class: 'btn small icon-only', 'aria-pressed': String(this.follow),
+      title: t('Follow the page you’re reading'), 'aria-label': t('Follow the page you’re reading'),
+    }, icon('locate'));
+    followBtn.addEventListener('click', () => {
+      this.follow = !this.follow;
+      remember(FOLLOW_KEY, this.follow);
+      followBtn.setAttribute('aria-pressed', String(this.follow));
+      this.markCurrent(true);
+    });
+    const wrapBtn = h('button', {
+      class: 'btn small icon-only', 'aria-pressed': String(this.wrap),
+      title: t('Show long names in full'), 'aria-label': t('Show long names in full'),
+    }, icon('wrap-text'));
+    wrapBtn.addEventListener('click', () => {
+      this.wrap = !this.wrap;
+      remember(WRAP_KEY, this.wrap);
+      wrapBtn.setAttribute('aria-pressed', String(this.wrap));
+      this.root.querySelector('.bm-list')?.classList.toggle('wrap', this.wrap);
+    });
     const fold = h('button', { class: 'btn small icon-only', title: allOpen ? t('Collapse all') : t('Expand all'), 'aria-label': allOpen ? t('Collapse all') : t('Expand all') },
       icon(allOpen ? 'chevrons-down-up' : 'chevrons-up-down'));
     fold.addEventListener('click', () => {
@@ -215,15 +309,16 @@ export class OutlinePanel {
     });
 
     this.root.replaceChildren(
-      h('div', { class: 'side-actions-row' }, add, parents.length ? fold : null),
+      h('div', { class: 'side-actions-row' }, add, items.length ? followBtn : null, items.length ? wrapBtn : null, parents.length ? fold : null),
       items.length
-        ? h('div', { class: 'bm-list', role: 'tree' }, ...tree(items, 0))
+        ? h('div', { class: `bm-list${this.wrap ? ' wrap' : ''}`, role: 'tree' }, ...tree(items, 0))
         : h('div', { class: 'side-empty' }, icon('bookmark'), h('p', {}, t('This PDF has no bookmarks yet. Add one for the page you’re on, and it’s saved with the file.'))),
     );
     if (this.focusAfter) {
       this.root.querySelector<HTMLElement>(`.bm-title[data-id="${CSS.escape(this.focusAfter)}"]`)?.focus();
       this.focusAfter = null;
     }
+    this.markCurrent(false);
   }
 
   private setOpen(id: string, open: boolean) {

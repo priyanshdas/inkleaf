@@ -21,6 +21,7 @@ import { pageTextSelection } from './text-select';
 import type { ExportOptions, ExportResult } from './exporter';
 import { loadFontMetrics } from './fonts';
 import { FormLayer, SignFieldRequest } from './forms';
+import { sidebarResizer } from './side-resize';
 import { XfaBar, XfaPages, xfaOf, xfaToRegularPdf } from './xfa';
 import { newId } from './geometry';
 import { Inspector } from './inspector';
@@ -33,7 +34,7 @@ import type { ImageAnnot, Tool } from './types';
 import { LockedError, receiveCodeDialog, receiveFileDialog, secureShareDialog } from './secure-share';
 import { setupRail } from './rail';
 import { createRibbon, type Ribbon } from './ribbon';
-import { confirmDialog, h, hydrateIcons, icon, localizeStatic, isModalOpen, liveStatus, modal, pickImage, richText, toast, toastHook } from './ui';
+import { confirmDialog, h, hydrateIcons, icon, imageFileToDataUrl, localizeStatic, isModalOpen, liveStatus, modal, pickImage, richText, toast, toastHook } from './ui';
 import { EnhancedView, NEUTRAL, enhancePanel, enhancedCopy, isNeutral, type Enhance } from './enhance';
 import { Viewer } from './viewer';
 import { lastPage, rememberPage } from './reading-place';
@@ -244,9 +245,19 @@ function showError(title: string, err: unknown) {
 let redrawQueued = new Set<string>();
 let redrawFrame = 0;
 
+/** Other apps' marks deleted so far, to notice when the pages need drawing again without them. */
+const othersDeleted = new WeakMap<EditorDoc, string>();
+
 function onDocChange(event: Event) {
-  if (event.target !== doc) return; // a background tab
+  if (!doc || event.target !== doc) return; // a background tab
   const { kind, pageIds } = (event as CustomEvent<ChangeDetail>).detail;
+  // the file draws other apps' marks into the page itself, so deleting one
+  // (or undoing that) means drawing the page again
+  const deleted = [...doc.deletedOthers()].sort().join();
+  if (deleted !== (othersDeleted.get(doc) ?? '')) {
+    othersDeleted.set(doc, deleted);
+    viewer.invalidate();
+  }
   if (kind === 'pages' || kind === 'all') {
     viewer.syncPages();
     thumbs.sync();
@@ -568,10 +579,13 @@ async function openFileNow(file: OpenedFile) {
     const page = file.page || lastPage(file.path, fingerprintOf(opened));
     if (page) tab.pendingPage = page;
     rememberThumbnail(opened);
-    // comments already in the file become editable notes
-    opened.adoptExistingNotes().then(() => {
-      if (opened === doc) renderSide();
-    }).catch(() => {});
+    // marks already in the file (InkLeaf's own from an earlier save, and
+    // other apps') can be edited or deleted, and its comments become notes
+    opened.adoptExistingMarks().catch(() => {})
+      .then(() => opened.adoptExistingNotes())
+      .then(() => {
+        if (opened === doc) renderSide();
+      }).catch(() => {});
     if (opened.wasProtected) {
       toast(t('This PDF was protected. InkLeaf PDF will save it without the protection.'), 'info', 8000);
     }
@@ -760,6 +774,65 @@ async function startSign() {
   if (!picked || !doc) return;
   const asset = await doc.addAsset(picked.dataUrl);
   editor.startPlacement({ assetId: asset.id, width: picked.kind === 'initials' ? 60 : 150, then: 'sign' });
+}
+
+/** A picture from the system clipboard, read the way this platform allows. */
+async function clipboardPicture(): Promise<Blob | null> {
+  if (api.clipboardPicture) {
+    const found = await api.clipboardPicture().catch(() => null);
+    return found ? new Blob([found.data as BlobPart], { type: found.type }) : null;
+  }
+  try {
+    for (const item of await navigator.clipboard.read()) {
+      const type = item.types.find((ty) => ty.startsWith('image/'));
+      if (type) return await item.getType(type);
+    }
+  } catch {
+    // no permission, or nothing readable
+  }
+  return null;
+}
+
+/**
+ * Pastes a copied picture or screenshot onto the page being read, in the
+ * middle of what's on screen, ready to move, resize and turn. False if the
+ * clipboard holds no picture.
+ */
+async function pastePicture(): Promise<boolean> {
+  if (!doc || xfaOf(doc)) return false;
+  const blob = await clipboardPicture();
+  if (!blob || !doc) return false;
+  let dataUrl: string;
+  try {
+    dataUrl = await imageFileToDataUrl(blob);
+  } catch {
+    toast(t('That picture couldn’t be read.'), 'error');
+    return true;
+  }
+  const target = doc;
+  const asset = await target.addAsset(dataUrl);
+  const pageId = viewer.currentPageId ?? target.pages[0]?.id;
+  const page = pageId ? target.page(pageId) : null;
+  if (!page || target !== doc) return true;
+  const angle = target.displayRotation(page);
+  const box = target.viewBox(page);
+  const shown = target.displaySize(page);
+  // 96 dots per inch, like a screenshot shown at its real size, but never more than half the page
+  let lw = (asset.width * 72) / 96, lh = (asset.height * 72) / 96;
+  const fit = Math.min(1, (shown.width * 0.5) / lw, (shown.height * 0.5) / lh);
+  lw *= fit;
+  lh *= fit;
+  const sideways = angle % 180 !== 0;
+  const w = sideways ? lh : lw, h = sideways ? lw : lh;
+  const centre = viewer.visibleCentre(page.id) ?? { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+  const x = Math.min(Math.max(centre.x - w / 2, box.x), box.x + box.w - w);
+  const y = Math.min(Math.max(centre.y - h / 2, box.y), box.y + box.h - h);
+  const annot: ImageAnnot = { id: newId('img'), type: 'image', angle, asset: asset.id, x, y, w, h };
+  target.addAnnot(page.id, annot);
+  target.commit();
+  editor.setTool('select');
+  editor.select({ pageId: page.id, id: annot.id });
+  return true;
 }
 
 async function startImage() {
@@ -951,8 +1024,8 @@ async function run(command: Command) {
       if (isTyping() || isModalOpen()) return api.nativeEdit(command);
       // words selected on the page itself copy as plain text
       if (command === 'copy' && pageTextSelection()) return api.nativeEdit('copy');
-      if (command === 'paste') editor.paste();
-      else editor.copySelected(command === 'cut');
+      if (command === 'paste') return void pastePicture().then((done) => done || editor.paste());
+      if (editor.copySelected(command === 'cut')) api.forgetClipboardPicture?.();
       return;
     case 'delete':
       if (isTyping()) return;
@@ -2548,6 +2621,7 @@ async function start() {
   }
   // Settings (or another window's choice) can switch layouts
   window.addEventListener('inkleaf-layout', (e) => setLayout((e as CustomEvent<boolean>).detail, true));
+  if (!isMobile()) sidebarResizer($('#app'), $('#sidebar'), $('#workspace'));
   try {
     if (!isMobile() && localStorage.getItem('inkleaf.sidebar-hidden')) $('#app').classList.add('sidebar-hidden');
     if (!isMobile() && localStorage.getItem('inkleaf.inspector-hidden')) $('#app').classList.add('inspector-hidden');

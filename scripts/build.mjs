@@ -63,6 +63,7 @@ const iconNames = [
   'corner-down-right', 'chevrons-down-up', 'chevrons-up-down', 'arrow-right-left',
   'clipboard-paste', 'chevron-up', 'ratio', 'app-window', 'fullscreen', 'settings-2', 'file-down',
   'git-branch', 'message-circle', 'messages-square',
+  'locate', 'wrap-text', 'strikethrough', 'image-plus',
 ];
 
 function writeIcons() {
