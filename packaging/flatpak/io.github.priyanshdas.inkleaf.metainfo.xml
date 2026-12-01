@@ -60,6 +60,54 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+      <release version="3.3.6" date="2026-12-01">
+      <description>
+        <p>Marks stay editable, text highlighting, and pasting pictures.</p>
+        <ul>
+          <li>Drawings, shapes, text, pictures, stamps and highlights added in InkLeaf PDF can be moved, changed or deleted after saving and opening the file again</li>
+          <li>Marks made in other PDF apps can be selected and deleted</li>
+          <li>Select words to highlight, underline or strike them out; the Highlight tool follows each line of text</li>
+          <li>Paste a screenshot, a copied picture or a copied picture file onto a page with Ctrl+V</li>
+          <li>The bookmarks list can follow the page being read and show long names in full, and the sidebar can be made wider</li>
+          <li>Text typed and then covered by a redaction box is removed from the saved file</li>
+        </ul>
+      </description>
+    </release>
+    <release version="3.3.5" date="2026-11-27">
+      <description>
+        <p>XFA forms, PDF 2.0, and turning pictures to any angle.</p>
+        <ul>
+          <li>XFA forms, used for many government, tax and immigration forms, can be opened, filled in and saved</li>
+          <li>Save as a Regular PDF makes an ordinary copy of a filled XFA form that every tool can work on</li>
+          <li>Print, thumbnails and Find work on XFA forms</li>
+          <li>PDF 2.0 files stay PDF 2.0 when saved</li>
+          <li>Pictures can be turned to any angle with a round handle, a slider or an angle box, and straightened</li>
+          <li>A Get Started screen the first time the app opens, with a choice of four sizes for the built-in AI</li>
+          <li>The properties panel works in narrow windows</li>
+        </ul>
+      </description>
+    </release>
+    <release version="3.3.4" date="2026-11-24">
+      <description>
+        <p>Safer saving, and opening where you left off.</p>
+        <ul>
+          <li>Saved files no longer keep anything that was deleted, left out or redacted</li>
+          <li>Redaction now also covers pictures, drawings inside the page, comments and their replies, hidden text descriptions and page thumbnails</li>
+          <li>A PDF opens on the page it was left on, also when another app opens it</li>
+          <li>Links to the InkLeaf community on Reddit and Discord</li>
+        </ul>
+      </description>
+    </release>
+    <release version="3.3.3" date="2026-11-22">
+      <description>
+        <p>Fixes for menus and Find.</p>
+        <ul>
+          <li>The main menu is translated in every language</li>
+          <li>Menus are no longer cut off in small windows</li>
+          <li>Find works in vertical Chinese, Japanese and Korean text</li>
+        </ul>
+      </description>
+    </release>
     <release version="3.3.2" date="2026-11-17">
       <description>
         <p>Fixes, and saving that works better in the Flatpak.</p>
