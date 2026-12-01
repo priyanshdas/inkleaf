@@ -1521,6 +1521,23 @@
   "0y8dqlz": "Potong",
   "1arhfmb": "Tanda teks",
   "1nlpum5": "Gambar itu tidak dapat dibaca.",
-  "0f5k3ws": "Pengimbas tidak menghantar halaman. Jika anda memilih penyuap dokumen dalam tetingkap pengimbas sendiri, tetapkan juga \"Kertas\" kepada \"Penyuap dokumen\" di sini, kemudian cuba lagi."
+  "0f5k3ws": "Pengimbas tidak menghantar halaman. Jika anda memilih penyuap dokumen dalam tetingkap pengimbas sendiri, tetapkan juga \"Kertas\" kepada \"Penyuap dokumen\" di sini, kemudian cuba lagi.",
+  "143i85t": "{count, plural, other {Diletakkan pada # halaman lagi.}}",
+  "1ktwxxf": "Salinan diletakkan di tempat yang sama pada setiap halaman. Setiap salinan boleh dialih atau dipadam sendiri kemudian.",
+  "1m4zo4f": "Semua halaman lain ({count})",
+  "0b2j13i": "Contohnya 2-5, 8",
+  "0wft0wi": "Pilih sekurang-kurangnya satu halaman selain halaman ini.",
+  "0ws7zex": "Letak pada halaman lain",
+  "0d9v8ql": "Letak pada halaman lain…",
+  "12hfmkr": "Letak pada halaman",
+  "14pjeu6": "Halaman ini:",
+  "1oz8tqm": "Kawasan berwarna dicetak jauh lebih cerah; teks dan garisan kekal gelap.",
+  "09a2jc9": "Warna lebih cerah",
+  "03tlu3u": "Mati",
+  "1h6mtib": "Menyediakan halaman {n} daripada {total}…",
+  "16gaf27": "Mencetak hitam putih, tanpa kawasan berwarna dan lorekan.",
+  "0i4curg": "Mencetak halaman seperti sedia ada.",
+  "1698ef2": "Jimat toner",
+  "1vhwoqi": "Teks dan garisan sahaja"
  }
 }

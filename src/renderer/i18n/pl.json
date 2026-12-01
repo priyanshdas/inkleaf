@@ -1521,6 +1521,23 @@
   "0y8dqlz": "Przekreślenie",
   "1arhfmb": "Oznaczenie tekstu",
   "1nlpum5": "Nie udało się odczytać tego obrazu.",
-  "0f5k3ws": "Skaner nie przesłał strony. Jeśli w oknie samego skanera wybrano podajnik dokumentów, ustaw tu także „Papier” na „Podajnik dokumentów” i spróbuj ponownie."
+  "0f5k3ws": "Skaner nie przesłał strony. Jeśli w oknie samego skanera wybrano podajnik dokumentów, ustaw tu także „Papier” na „Podajnik dokumentów” i spróbuj ponownie.",
+  "143i85t": "{count, plural, one {Dodano na # kolejnej stronie.} few {Dodano na # kolejnych stronach.} many {Dodano na # kolejnych stronach.} other {Dodano na # kolejnych stronach.}}",
+  "1ktwxxf": "Kopia trafi w to samo miejsce na każdej stronie. Każdą kopię można potem osobno przesunąć lub usunąć.",
+  "1m4zo4f": "Wszystkie pozostałe strony ({count})",
+  "0b2j13i": "Na przykład 2-5, 8",
+  "0wft0wi": "Wybierz co najmniej jedną stronę inną niż ta.",
+  "0ws7zex": "Umieść na innych stronach",
+  "0d9v8ql": "Umieść na innych stronach…",
+  "12hfmkr": "Umieść na stronach",
+  "14pjeu6": "Te strony:",
+  "1oz8tqm": "Kolorowe obszary drukują się dużo jaśniej; tekst i linie pozostają ciemne.",
+  "09a2jc9": "Jaśniejsze kolory",
+  "03tlu3u": "Wyłączone",
+  "1h6mtib": "Przygotowywanie strony {n} z {total}…",
+  "16gaf27": "Drukuje w czerni i bieli, pomijając kolorowe obszary i cieniowanie.",
+  "0i4curg": "Drukuje strony tak, jak są.",
+  "1698ef2": "Oszczędzaj toner",
+  "1vhwoqi": "Tylko tekst i linie"
  }
 }

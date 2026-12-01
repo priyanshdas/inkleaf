@@ -1521,6 +1521,23 @@
   "0y8dqlz": "Tachar",
   "1arhfmb": "Marca de texto",
   "1nlpum5": "No se pudo leer esa imagen.",
-  "0f5k3ws": "El escáner no envió ninguna página. Si elegiste el alimentador de documentos en la ventana propia del escáner, pon «Papel» en «Alimentador de documentos» también aquí y vuelve a intentarlo."
+  "0f5k3ws": "El escáner no envió ninguna página. Si elegiste el alimentador de documentos en la ventana propia del escáner, pon «Papel» en «Alimentador de documentos» también aquí y vuelve a intentarlo.",
+  "143i85t": "{count, plural, one {Añadido a # página más.} other {Añadido a # páginas más.}}",
+  "1ktwxxf": "Se pone una copia en el mismo lugar de cada página. Después, cada copia se puede mover o eliminar por separado.",
+  "1m4zo4f": "Todas las demás páginas ({count})",
+  "0b2j13i": "Por ejemplo 2-5, 8",
+  "0wft0wi": "Elige al menos una página distinta de esta.",
+  "0ws7zex": "Poner en otras páginas",
+  "0d9v8ql": "Poner en otras páginas…",
+  "12hfmkr": "Poner en las páginas",
+  "14pjeu6": "Estas páginas:",
+  "1oz8tqm": "Las zonas de color se imprimen mucho más claras; el texto y las líneas siguen oscuros.",
+  "09a2jc9": "Colores más claros",
+  "03tlu3u": "Desactivado",
+  "1h6mtib": "Preparando la página {n} de {total}…",
+  "16gaf27": "Imprime en blanco y negro, sin las zonas de color ni los sombreados.",
+  "0i4curg": "Imprime las páginas tal como son.",
+  "1698ef2": "Ahorrar tóner",
+  "1vhwoqi": "Solo texto y líneas"
  }
 }

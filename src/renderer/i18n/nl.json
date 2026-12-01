@@ -1521,6 +1521,23 @@
   "0y8dqlz": "Doorhalen",
   "1arhfmb": "Tekstmarkering",
   "1nlpum5": "Die afbeelding kon niet worden gelezen.",
-  "0f5k3ws": "De scanner heeft geen pagina gestuurd. Hebt u in het eigen venster van de scanner de documentinvoer gekozen, zet hier dan ook \"Papier\" op \"Documentinvoer\" en probeer het opnieuw."
+  "0f5k3ws": "De scanner heeft geen pagina gestuurd. Hebt u in het eigen venster van de scanner de documentinvoer gekozen, zet hier dan ook \"Papier\" op \"Documentinvoer\" en probeer het opnieuw.",
+  "143i85t": "{count, plural, one {Op # pagina extra gezet.} other {Op # pagina’s extra gezet.}}",
+  "1ktwxxf": "Er komt een kopie op dezelfde plek op elke pagina. Elke kopie kan daarna los worden verplaatst of verwijderd.",
+  "1m4zo4f": "Alle andere pagina’s ({count})",
+  "0b2j13i": "Bijvoorbeeld 2-5, 8",
+  "0wft0wi": "Kies minstens één andere pagina dan deze.",
+  "0ws7zex": "Op andere pagina’s zetten",
+  "0d9v8ql": "Op andere pagina’s zetten…",
+  "12hfmkr": "Op pagina’s zetten",
+  "14pjeu6": "Deze pagina’s:",
+  "1oz8tqm": "Gekleurde vlakken worden veel lichter afgedrukt; tekst en lijnen blijven donker.",
+  "09a2jc9": "Lichtere kleuren",
+  "03tlu3u": "Uit",
+  "1h6mtib": "Pagina {n} van {total} voorbereiden…",
+  "16gaf27": "Drukt in zwart-wit af, zonder gekleurde vlakken en arcering.",
+  "0i4curg": "Drukt de pagina’s af zoals ze zijn.",
+  "1698ef2": "Toner besparen",
+  "1vhwoqi": "Alleen tekst en lijnen"
  }
 }

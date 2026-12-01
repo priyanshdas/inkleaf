@@ -1521,6 +1521,23 @@
   "0y8dqlz": "Coret",
   "1arhfmb": "Tanda teks",
   "1nlpum5": "Gambar itu tidak bisa dibaca.",
-  "0f5k3ws": "Pemindai tidak mengirim halaman. Jika Anda memilih pengumpan dokumen di jendela pemindai sendiri, atur juga \"Kertas\" ke \"Pengumpan dokumen\" di sini, lalu coba lagi."
+  "0f5k3ws": "Pemindai tidak mengirim halaman. Jika Anda memilih pengumpan dokumen di jendela pemindai sendiri, atur juga \"Kertas\" ke \"Pengumpan dokumen\" di sini, lalu coba lagi.",
+  "143i85t": "{count, plural, other {Dipasang di # halaman lagi.}}",
+  "1ktwxxf": "Salinan dipasang di tempat yang sama di setiap halaman. Setiap salinan bisa dipindah atau dihapus sendiri-sendiri nanti.",
+  "1m4zo4f": "Semua halaman lain ({count})",
+  "0b2j13i": "Misalnya 2-5, 8",
+  "0wft0wi": "Pilih setidaknya satu halaman selain halaman ini.",
+  "0ws7zex": "Pasang di halaman lain",
+  "0d9v8ql": "Pasang di halaman lain…",
+  "12hfmkr": "Pasang di halaman",
+  "14pjeu6": "Halaman ini:",
+  "1oz8tqm": "Area berwarna dicetak jauh lebih terang; teks dan garis tetap gelap.",
+  "09a2jc9": "Warna lebih terang",
+  "03tlu3u": "Mati",
+  "1h6mtib": "Menyiapkan halaman {n} dari {total}…",
+  "16gaf27": "Mencetak hitam putih, tanpa area berwarna dan bayangan.",
+  "0i4curg": "Mencetak halaman apa adanya.",
+  "1698ef2": "Hemat toner",
+  "1vhwoqi": "Hanya teks dan garis"
  }
 }

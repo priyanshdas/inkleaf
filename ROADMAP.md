@@ -27,6 +27,26 @@ getting fixes.
       from 3.x, with nothing to set up again
 - [x] A new website, with release notes, a features page and this roadmap
 
+## Now for 3.x: 3.4.0
+
+While 4.0 is built, 3.4.0 brings the last big features to the current app.
+
+- [ ] **XFA forms, complete.** Everything a form expects, for every kind of
+      XFA form: its own calculations and checks, fields that show and hide,
+      "add row" and growing sections, the 2D barcodes government forms print
+      from your answers, filling a form from data and sending just the data,
+      and XFA signatures.
+- [ ] **Change repeated parts of every page at once.** InkLeaf finds what sits
+      in the same place on every page (a coloured header or footer band, a
+      logo, a page border) and lets you hide or recolour it everywhere in one go.
+- [ ] **Repeat a mark on every page.** Draw a white-out box, a stamp or any
+      other mark once and put it on every page, or on the pages you pick.
+- [ ] **Toner-saving printing.** Print solid coloured areas lighter, or leave
+      them out, while text stays sharp and dark.
+- [ ] **PDF 2.0, complete.** Every sample file from the PDF Association opens
+      and saves correctly, text is written the 2.0 way, and nothing new in
+      2.0 is lost on save.
+
 ## Next
 
 - [ ] **Flathub.** InkLeaf PDF has been submitted; the reviewers asked to look

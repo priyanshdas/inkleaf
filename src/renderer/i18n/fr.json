@@ -1521,6 +1521,23 @@
   "0y8dqlz": "Barrer",
   "1arhfmb": "Marque de texte",
   "1nlpum5": "Impossible de lire cette image.",
-  "0f5k3ws": "Le scanner n’a envoyé aucune page. Si vous avez choisi le chargeur de documents dans la fenêtre du scanner, réglez aussi « Papier » sur « Chargeur de documents » ici, puis réessayez."
+  "0f5k3ws": "Le scanner n’a envoyé aucune page. Si vous avez choisi le chargeur de documents dans la fenêtre du scanner, réglez aussi « Papier » sur « Chargeur de documents » ici, puis réessayez.",
+  "143i85t": "{count, plural, one {Placé sur # page de plus.} other {Placé sur # pages de plus.}}",
+  "1ktwxxf": "Une copie est placée au même endroit sur chaque page. Chaque copie peut ensuite être déplacée ou supprimée séparément.",
+  "1m4zo4f": "Toutes les autres pages ({count})",
+  "0b2j13i": "Par exemple 2-5, 8",
+  "0wft0wi": "Choisissez au moins une autre page que celle-ci.",
+  "0ws7zex": "Placer sur d’autres pages",
+  "0d9v8ql": "Placer sur d’autres pages…",
+  "12hfmkr": "Placer sur les pages",
+  "14pjeu6": "Ces pages :",
+  "1oz8tqm": "Les zones de couleur s’impriment beaucoup plus clair ; le texte et les traits restent foncés.",
+  "09a2jc9": "Couleurs plus claires",
+  "03tlu3u": "Désactivé",
+  "1h6mtib": "Préparation de la page {n} sur {total}…",
+  "16gaf27": "Imprime en noir et blanc, sans les zones de couleur ni les ombrages.",
+  "0i4curg": "Imprime les pages telles quelles.",
+  "1698ef2": "Économiser le toner",
+  "1vhwoqi": "Texte et traits uniquement"
  }
 }

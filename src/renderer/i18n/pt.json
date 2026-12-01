@@ -1521,6 +1521,23 @@
   "0y8dqlz": "Riscar",
   "1arhfmb": "Marca de texto",
   "1nlpum5": "Não foi possível ler essa imagem.",
-  "0f5k3ws": "O scanner não enviou nenhuma página. Se você escolheu o alimentador de documentos na janela do próprio scanner, defina também \"Papel\" como \"Alimentador de documentos\" aqui e tente de novo."
+  "0f5k3ws": "O scanner não enviou nenhuma página. Se você escolheu o alimentador de documentos na janela do próprio scanner, defina também \"Papel\" como \"Alimentador de documentos\" aqui e tente de novo.",
+  "143i85t": "{count, plural, one {Colocado em mais # página.} other {Colocado em mais # páginas.}}",
+  "1ktwxxf": "Uma cópia vai para o mesmo lugar em cada página. Depois, cada cópia pode ser movida ou excluída separadamente.",
+  "1m4zo4f": "Todas as outras páginas ({count})",
+  "0b2j13i": "Por exemplo 2-5, 8",
+  "0wft0wi": "Escolha pelo menos uma página além desta.",
+  "0ws7zex": "Colocar em outras páginas",
+  "0d9v8ql": "Colocar em outras páginas…",
+  "12hfmkr": "Colocar nas páginas",
+  "14pjeu6": "Estas páginas:",
+  "1oz8tqm": "As áreas coloridas são impressas bem mais claras; texto e linhas continuam escuros.",
+  "09a2jc9": "Cores mais claras",
+  "03tlu3u": "Desligado",
+  "1h6mtib": "Preparando a página {n} de {total}…",
+  "16gaf27": "Imprime em preto e branco, sem áreas coloridas e sombreamentos.",
+  "0i4curg": "Imprime as páginas como estão.",
+  "1698ef2": "Economizar toner",
+  "1vhwoqi": "Só texto e linhas"
  }
 }

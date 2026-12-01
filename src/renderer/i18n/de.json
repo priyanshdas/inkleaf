@@ -1521,6 +1521,23 @@
   "0y8dqlz": "Durchstreichen",
   "1arhfmb": "Textmarkierung",
   "1nlpum5": "Dieses Bild konnte nicht gelesen werden.",
-  "0f5k3ws": "Der Scanner hat keine Seite gesendet. Wenn Sie im eigenen Fenster des Scanners den Vorlageneinzug gewählt haben, stellen Sie „Papier“ auch hier auf „Vorlageneinzug“ und versuchen Sie es erneut."
+  "0f5k3ws": "Der Scanner hat keine Seite gesendet. Wenn Sie im eigenen Fenster des Scanners den Vorlageneinzug gewählt haben, stellen Sie „Papier“ auch hier auf „Vorlageneinzug“ und versuchen Sie es erneut.",
+  "143i85t": "{count, plural, one {Auf # weitere Seite gesetzt.} other {Auf # weitere Seiten gesetzt.}}",
+  "1ktwxxf": "Auf jeder Seite kommt eine Kopie an dieselbe Stelle. Jede Kopie lässt sich danach einzeln verschieben oder löschen.",
+  "1m4zo4f": "Alle anderen Seiten ({count})",
+  "0b2j13i": "Zum Beispiel 2-5, 8",
+  "0wft0wi": "Wählen Sie mindestens eine andere Seite als diese.",
+  "0ws7zex": "Auf andere Seiten setzen",
+  "0d9v8ql": "Auf andere Seiten setzen…",
+  "12hfmkr": "Auf Seiten setzen",
+  "14pjeu6": "Diese Seiten:",
+  "1oz8tqm": "Farbige Flächen werden viel heller gedruckt; Text und Linien bleiben dunkel.",
+  "09a2jc9": "Hellere Farben",
+  "03tlu3u": "Aus",
+  "1h6mtib": "Seite {n} von {total} wird vorbereitet…",
+  "16gaf27": "Druckt schwarz-weiß, ohne farbige Flächen und Schattierungen.",
+  "0i4curg": "Druckt die Seiten so, wie sie sind.",
+  "1698ef2": "Toner sparen",
+  "1vhwoqi": "Nur Text und Linien"
  }
 }

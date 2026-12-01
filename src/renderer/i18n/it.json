@@ -1521,6 +1521,23 @@
   "0y8dqlz": "Barrato",
   "1arhfmb": "Segno sul testo",
   "1nlpum5": "Impossibile leggere l’immagine.",
-  "0f5k3ws": "Lo scanner non ha inviato alcuna pagina. Se hai scelto l’alimentatore di documenti nella finestra dello scanner, imposta anche qui «Carta» su «Alimentatore documenti», poi riprova."
+  "0f5k3ws": "Lo scanner non ha inviato alcuna pagina. Se hai scelto l’alimentatore di documenti nella finestra dello scanner, imposta anche qui «Carta» su «Alimentatore documenti», poi riprova.",
+  "143i85t": "{count, plural, one {Messo su # pagina in più.} other {Messo su # pagine in più.}}",
+  "1ktwxxf": "Una copia va nello stesso punto di ogni pagina. Ogni copia si può poi spostare o eliminare da sola.",
+  "1m4zo4f": "Tutte le altre pagine ({count})",
+  "0b2j13i": "Per esempio 2-5, 8",
+  "0wft0wi": "Scegli almeno una pagina diversa da questa.",
+  "0ws7zex": "Metti su altre pagine",
+  "0d9v8ql": "Metti su altre pagine…",
+  "12hfmkr": "Metti sulle pagine",
+  "14pjeu6": "Queste pagine:",
+  "1oz8tqm": "Le aree colorate vengono stampate molto più chiare; testo e linee restano scuri.",
+  "09a2jc9": "Colori più chiari",
+  "03tlu3u": "Disattivato",
+  "1h6mtib": "Preparazione della pagina {n} di {total}…",
+  "16gaf27": "Stampa in bianco e nero, senza aree colorate e ombreggiature.",
+  "0i4curg": "Stampa le pagine così come sono.",
+  "1698ef2": "Risparmia toner",
+  "1vhwoqi": "Solo testo e linee"
  }
 }

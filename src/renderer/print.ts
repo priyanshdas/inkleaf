@@ -9,6 +9,7 @@ import { t } from '../shared/i18n';
 import type { EditorDoc } from './document';
 import { parseRanges } from './page-tools';
 import { loadPdf } from './pdf';
+import { rememberedToner, rememberToner, tonerPicture, type TonerMode } from './toner';
 import { h, modal } from './ui';
 
 /** Print resolution. 200 dpi is crisp on paper without huge memory use. */
@@ -57,11 +58,11 @@ export async function printDocument(doc: EditorDoc, progress: (done: number, tot
     }
     progress(pdf.numPages, pdf.numPages);
     beforePreview?.();
-    const chosen = await choosePages(urls, Math.min(current, urls.length - 1));
-    if (!chosen) return;
-    for (const i of chosen) {
+    const picked = await choosePages(urls, Math.min(current, urls.length - 1));
+    if (!picked) return;
+    for (const i of picked.pages) {
       const img = document.createElement('img');
-      img.src = urls[i];
+      img.src = picked.urls[i];
       img.alt = '';
       root.append(img);
     }
@@ -74,17 +75,27 @@ export async function printDocument(doc: EditorDoc, progress: (done: number, tot
     document.documentElement.classList.remove('printing');
     root.remove();
     urls.forEach((u) => URL.revokeObjectURL(u));
+    made.forEach((u) => URL.revokeObjectURL(u));
+    made.length = 0;
     pdf.loadingTask.destroy();
   }
 }
 
+/** Page pictures made with toner saved, to free once printing is done. */
+const made: string[] = [];
+
 /**
- * The preview: every page as it will print, and which of them to print.
- * Returns the chosen pages (zero-based, in order), or null if cancelled.
+ * The preview: every page as it will print, which of them to print, and
+ * whether to save toner. Returns the chosen pages (zero-based, in order) and
+ * the page pictures to print them from, or null if cancelled.
  */
-async function choosePages(urls: string[], current: number): Promise<number[] | null> {
+async function choosePages(urls: string[], current: number): Promise<{ pages: number[]; urls: string[] } | null> {
   const total = urls.length;
   let chosen = urls.map((_, i) => i);
+  // the page pictures for each way of saving toner, made when first chosen
+  const versions = new Map<TonerMode, string[]>([['off', urls]]);
+  let toner: TonerMode = 'off';
+  let preparing: Promise<void> | null = null;
 
   const sheets = urls.map((url, i) => h('figure', { class: 'print-sheet' },
     h('img', { src: url, alt: t('Page {n}', { n: i + 1 }), loading: 'lazy' }),
@@ -116,7 +127,49 @@ async function choosePages(urls: string[], current: number): Promise<number[] | 
     sheets.forEach((sheet, i) => sheet.classList.toggle('skipped', !on.has(i)));
     summary.textContent = t('{count, plural, one {# page will print.} other {# pages will print.}}', { count: chosen.length });
   };
-  const pagesForm = h('div', { class: 'print-options' }, all, one, total > 1 ? some : '', summary, error);
+  const tonerChoice = h('select', { class: 'field-input print-toner', 'aria-label': t('Save toner') },
+    new Option(t('Off'), 'off'),
+    new Option(t('Lighter colours'), 'light'),
+    new Option(t('Text and lines only'), 'text')) as HTMLSelectElement;
+  const tonerHint = h('p', { class: 'field-hint' });
+  const tonerHints: Record<TonerMode, string> = {
+    off: t('Prints the pages as they are.'),
+    light: t('Coloured areas print much lighter; text and lines stay dark.'),
+    text: t('Prints in black and white, leaving out coloured areas and shading.'),
+  };
+  const showToner = async (mode: TonerMode) => {
+    toner = mode;
+    tonerHint.textContent = tonerHints[mode];
+    let list = versions.get(mode);
+    if (!list) {
+      list = [];
+      versions.set(mode, list);
+      const job = (async () => {
+        for (let i = 0; i < urls.length; i++) {
+          summary.textContent = t('Preparing page {n} of {total}…', { n: i + 1, total: urls.length });
+          const url = URL.createObjectURL(await tonerPicture(urls[i], mode));
+          made.push(url);
+          list![i] = url;
+          if (toner === mode) (sheets[i].querySelector('img') as HTMLImageElement).src = url;
+        }
+      })();
+      preparing = job;
+      await job.catch(() => versions.delete(mode));
+      if (preparing === job) preparing = null;
+      update();
+      return;
+    }
+    sheets.forEach((sheet, i) => { (sheet.querySelector('img') as HTMLImageElement).src = list![i] ?? urls[i]; });
+  };
+  tonerChoice.addEventListener('change', () => {
+    const mode = tonerChoice.value as TonerMode;
+    rememberToner(mode);
+    void showToner(mode);
+  });
+  const tonerBox = h('div', { class: 'print-toner-box' },
+    h('label', { class: 'field-label' }, t('Save toner'), tonerChoice), tonerHint);
+
+  const pagesForm = h('div', { class: 'print-options' }, all, one, total > 1 ? some : '', summary, error, tonerBox);
   if (total < 2) one.remove();
   pagesForm.addEventListener('change', update);
   range.addEventListener('input', () => {
@@ -135,14 +188,18 @@ async function choosePages(urls: string[], current: number): Promise<number[] | 
     update();
   }));
   update();
+  tonerChoice.value = rememberedToner();
+  void showToner(tonerChoice.value as TonerMode);
 
   const answer = await modal({
     title: t('Print preview'),
     wide: true,
     body: h('div', { class: 'print-dialog' }, pages, pagesForm),
     buttons: [{ label: t('Cancel'), value: 'cancel' }, { label: t('Print…'), value: 'print', primary: true }],
-    validate: (value) => {
+    validate: async (value) => {
       if (value !== 'print') return true;
+      // pages still being prepared for saving toner: wait for them
+      while (preparing) await preparing;
       update();
       if (chosen.length) return true;
       error.textContent ||= t('Enter at least one page.');
@@ -151,5 +208,5 @@ async function choosePages(urls: string[], current: number): Promise<number[] | 
     },
     onOpen: () => sheets[current]?.scrollIntoView({ block: 'nearest' }),
   });
-  return answer === 'print' ? chosen : null;
+  return answer === 'print' ? { pages: chosen, urls: versions.get(toner) ?? urls } : null;
 }

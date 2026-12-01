@@ -2335,6 +2335,137 @@ print(','.join(sorted(a.get_object()['/Subtype'][1:] for a in r.pages[0].get('/A
   await quit(app, win);
 }
 
+/** One mark on every page, or on chosen pages (3.4.0; asked for on r/pdf to hide a header band before printing). */
+async function repeatMarkTest() {
+  console.log('Putting a mark on other pages');
+  // three pages: two the size of the sample, and a taller one at the end
+  const file = path.join(out, 'repeat.pdf');
+  py(`
+import pypdf, sys
+w = pypdf.PdfWriter(clone_from=pypdf.PdfReader(sys.argv[1]))
+w.remove_page(2)
+w.add_blank_page(width=w.pages[0].mediabox.width, height=float(w.pages[0].mediabox.height) + 200)
+w.write(sys.argv[2])
+`, path.join(fixtures, 'sample.pdf'), file);
+  const { app, win, errors } = await launch(file);
+  await waitForPages(win);
+  const marks = () => win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.pages.map((p) => d.annots(p.id).filter((a) => a.type === 'whiteout').map((a) => ({ x: a.x, y: a.y, w: a.w, h: a.h }))); });
+  // a white-out over a band at the bottom of page 1
+  const id = await win.evaluate(() => {
+    const d = window.__inkleaf.getDoc(); const page = d.pages[0];
+    d.addAnnot(page.id, { id: 'band', type: 'whiteout', x: 0, y: 0, w: 200, h: 40, color: '#ffffff' });
+    d.commit();
+    window.__inkleaf.editor.select({ pageId: page.id, id: 'band' });
+    return 'band';
+  });
+  await win.click('#inspector button:has-text("Put on other pages")');
+  await win.waitForSelector('.repeat-mark');
+  await win.click('.modal button:has-text("Put on pages")');
+  await win.waitForTimeout(200);
+  let m = await marks();
+  check('it goes on all the other pages', m.every((l) => l.length === 1), JSON.stringify(m));
+  check('in the same place on a page the same size', m[1][0].x === 0 && m[1][0].y === 0);
+  check('and still at the bottom of a taller page', m[2][0].y === 0 && m[2][0].h === 40, JSON.stringify(m[2]));
+  await win.keyboard.press('Control+z');
+  m = await marks();
+  check('one undo takes all the copies away', m[0].length === 1 && !m[1].length && !m[2].length, JSON.stringify(m));
+
+  // just page 3, and a band at the top this time: it stays at the top of the taller page
+  await win.evaluate(() => {
+    const d = window.__inkleaf.getDoc(); const page = d.pages[0];
+    const vb = d.viewBox(page);
+    d.updateAnnot(page.id, { id: 'band', type: 'whiteout', x: 0, y: vb.y + vb.h - 40, w: 200, h: 40, color: '#ffffff' });
+    d.commit();
+    window.__inkleaf.editor.select({ pageId: page.id, id: 'band' });
+  });
+  await win.click('#inspector button:has-text("Put on other pages")');
+  await win.fill('.repeat-mark .field-input', '3');
+  if (shots) await win.screenshot({ path: path.join(shots, 'repeat-mark.png') });
+  await win.click('.modal button:has-text("Put on pages")');
+  await win.waitForTimeout(200);
+  m = await marks();
+  const tall = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); const vb = d.viewBox(d.pages[2]); return vb.y + vb.h; });
+  check('only the pages picked get a copy', !m[1].length && m[2].length === 1, JSON.stringify(m));
+  check('a band at the top stays at the top of a taller page', Math.abs(m[2][0].y + 40 - tall) < 0.01, JSON.stringify(m[2]));
+  // a page number that isn't there is caught
+  await win.evaluate(() => window.__inkleaf.editor.select({ pageId: window.__inkleaf.getDoc().pages[0].id, id: 'band' }));
+  await win.click('#inspector button:has-text("Put on other pages")');
+  await win.fill('.repeat-mark .field-input', '9');
+  await win.click('.modal button:has-text("Put on pages")');
+  check('a page that isn’t there is caught', /has 3 pages/.test(await win.textContent('.repeat-mark .field-error')));
+  await win.keyboard.press('Escape');
+
+  const saved = path.join(out, 'repeat-saved.pdf');
+  await save(win, saved);
+  check('saved', fs.existsSync(saved));
+  check('no errors', errors.length === 0, errors.join('\n'));
+  await quit(app, win);
+}
+
+/** Printing with less toner: coloured areas lighter or left out, text kept dark (3.4.0). */
+async function tonerTest() {
+  console.log('Printing with less toner');
+  const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'));
+  await waitForPages(win);
+  await win.evaluate(() => { try { localStorage.removeItem('inkleaf.print-toner'); } catch {} });
+  await app.evaluate(({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents;
+    wc.print = (_opts, done) => {
+      wc.executeJavaScript('[...document.querySelectorAll("#print-root img")].map((i) => i.src)').then((srcs) => {
+        globalThis.__printed = srcs;
+        done(false, 'cancelled');
+      });
+    };
+  });
+  // how much toner page 1 takes, and how many of its pixels are text-dark
+  const measure = () => win.evaluate(async () => {
+    const img = document.querySelector('.print-sheet img');
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const px = ctx.getImageData(0, 0, c.width, c.height).data;
+    let toner = 0, dark = 0, colour = 0;
+    for (let i = 0; i < px.length; i += 4) {
+      const l = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+      // toner spent on everything that isn't text: shading, tints, coloured areas
+      if (l >= 100) toner += 255 - l;
+      if (l < 60) dark++;
+      if (Math.max(px[i], px[i + 1], px[i + 2]) - Math.min(px[i], px[i + 1], px[i + 2]) > 30) colour++;
+    }
+    return { toner, dark, colour, src: img.src };
+  });
+  await win.evaluate(() => { void window.__inkleaf.run('print'); });
+  await win.waitForSelector('.print-dialog .print-sheet img', { timeout: 30000 });
+  check('the preview offers to save toner, off at first', (await win.inputValue('.print-toner')) === 'off');
+  const plain = await measure();
+  if (shots) await win.screenshot({ path: path.join(shots, 'toner-off.png') });
+
+  await win.selectOption('.print-toner', 'light');
+  await win.waitForFunction((src) => document.querySelector('.print-sheet img').src !== src, plain.src, { timeout: 15000 });
+  const light = await measure();
+  if (shots) await win.screenshot({ path: path.join(shots, 'toner-light.png') });
+  check('Lighter colours uses much less toner on coloured areas', light.toner < plain.toner * 0.35, `${Math.round(light.toner / plain.toner * 100)}%`);
+  check('and keeps the text dark', light.dark >= plain.dark * 0.85, `${light.dark} of ${plain.dark}`);
+
+  await win.selectOption('.print-toner', 'text');
+  await win.waitForFunction((src) => document.querySelector('.print-sheet img').src !== src, light.src, { timeout: 15000 });
+  const text = await measure();
+  if (shots) await win.screenshot({ path: path.join(shots, 'toner-text.png') });
+  check('Text and lines only leaves out colour', text.colour === 0 && text.toner < light.toner, `${text.colour} coloured pixels`);
+  check('and still keeps the text', text.dark >= plain.dark * 0.85, `${text.dark} of ${plain.dark}`);
+
+  await win.click('.modal button:has-text("Print…")');
+  await win.waitForTimeout(1000);
+  const printed = await app.evaluate(() => globalThis.__printed);
+  check('what prints is what the preview showed', printed?.[0] === text.src, JSON.stringify(printed?.slice(0, 1)));
+  check('the choice is remembered', (await win.evaluate(() => localStorage.getItem('inkleaf.print-toner'))) === 'text');
+  check('the PDF itself isn’t changed', (await win.evaluate(() => window.__inkleaf.getDoc().dirty)) === false);
+  check('no errors', errors.length === 0, errors.join('\n'));
+  await quit(app, win);
+}
+
 async function railTest() {
   console.log('Tool rail');
   let { app, win, errors, profile } = await launch(path.join(fixtures, 'sample.pdf'));
@@ -3684,7 +3815,7 @@ async function recoveryRaceTest() {
 // ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, scaninsert, recoveryrace) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, othermarks: otherMarksTest, xfa: xfaTest, hybrid: hybridFormTest, pdf20: pdf20Test, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, othermarks: otherMarksTest, xfa: xfaTest, hybrid: hybridFormTest, pdf20: pdf20Test, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }

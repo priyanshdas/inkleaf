@@ -1259,6 +1259,11 @@ button.form-field {
 }
 .field-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .field-hint { color: var(--ink-3); font-size: 12px; }
+/* Put on other pages (repeat-mark.ts) */
+.repeat-mark { display: grid; gap: 10px; }
+.repeat-mark .radio-row { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.repeat-mark .radio-row input { margin: 0; accent-color: var(--accent); }
+.repeat-mark .field-input { margin-inline-start: 26px; width: calc(100% - 26px); }
 .field-error { margin: 4px 0 0; min-height: 1em; color: var(--danger); font-size: 12px; }
 .form-stack { display: flex; flex-direction: column; }
 .select { height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); }
@@ -2555,6 +2560,10 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .print-choice input[type="radio"] { accent-color: var(--accent); margin: 0; }
 .print-range { flex: 1 1 100%; margin-inline-start: 24px; width: auto; }
 .print-summary { margin: 4px 0 0; }
+/* Save toner (toner.ts) */
+.print-toner-box { margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 6px; }
+.print-toner-box .field-label { display: grid; gap: 6px; font-size: 13.5px; }
+.print-toner-box .field-hint { margin: 0; }
 @media (max-width: 640px) {
   .print-dialog { grid-template-columns: 1fr; }
   .print-preview { max-height: 46vh; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }

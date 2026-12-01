@@ -1521,6 +1521,23 @@
   "0y8dqlz": "Gạch ngang",
   "1arhfmb": "Dấu trên chữ",
   "1nlpum5": "Không đọc được ảnh đó.",
-  "0f5k3ws": "Máy quét không gửi trang nào. Nếu bạn đã chọn khay nạp tài liệu trong cửa sổ riêng của máy quét, hãy đặt \"Giấy\" thành \"Khay nạp tài liệu\" ở đây nữa, rồi thử lại."
+  "0f5k3ws": "Máy quét không gửi trang nào. Nếu bạn đã chọn khay nạp tài liệu trong cửa sổ riêng của máy quét, hãy đặt \"Giấy\" thành \"Khay nạp tài liệu\" ở đây nữa, rồi thử lại.",
+  "143i85t": "{count, plural, other {Đã đặt thêm lên # trang.}}",
+  "1ktwxxf": "Một bản sao được đặt ở cùng vị trí trên mỗi trang. Sau đó có thể di chuyển hoặc xóa riêng từng bản sao.",
+  "1m4zo4f": "Tất cả các trang khác ({count})",
+  "0b2j13i": "Ví dụ 2-5, 8",
+  "0wft0wi": "Hãy chọn ít nhất một trang khác trang này.",
+  "0ws7zex": "Đặt lên trang khác",
+  "0d9v8ql": "Đặt lên trang khác…",
+  "12hfmkr": "Đặt lên các trang",
+  "14pjeu6": "Các trang này:",
+  "1oz8tqm": "Các vùng có màu được in nhạt hơn nhiều; chữ và đường kẻ vẫn đậm.",
+  "09a2jc9": "Màu nhạt hơn",
+  "03tlu3u": "Tắt",
+  "1h6mtib": "Đang chuẩn bị trang {n}/{total}…",
+  "16gaf27": "In đen trắng, bỏ các vùng có màu và phần tô bóng.",
+  "0i4curg": "In các trang như hiện có.",
+  "1698ef2": "Tiết kiệm mực",
+  "1vhwoqi": "Chỉ chữ và đường kẻ"
  }
 }

@@ -1521,6 +1521,23 @@
   "0y8dqlz": "Kata",
   "1arhfmb": "Alama ya maandishi",
   "1nlpum5": "Picha hiyo haikuweza kusomwa.",
-  "0f5k3ws": "Skana haikutuma ukurasa. Ikiwa ulichagua kilisha hati kwenye dirisha la skana yenyewe, weka pia \"Karatasi\" kuwa \"Kilishaji cha nyaraka\" hapa, kisha ujaribu tena."
+  "0f5k3ws": "Skana haikutuma ukurasa. Ikiwa ulichagua kilisha hati kwenye dirisha la skana yenyewe, weka pia \"Karatasi\" kuwa \"Kilishaji cha nyaraka\" hapa, kisha ujaribu tena.",
+  "143i85t": "{count, plural, one {Imewekwa kwenye ukurasa # zaidi.} other {Imewekwa kwenye kurasa # zaidi.}}",
+  "1ktwxxf": "Nakala huwekwa mahali palepale kwenye kila ukurasa. Kila nakala inaweza kusogezwa au kufutwa peke yake baadaye.",
+  "1m4zo4f": "Kurasa nyingine zote ({count})",
+  "0b2j13i": "Kwa mfano 2-5, 8",
+  "0wft0wi": "Chagua angalau ukurasa mmoja tofauti na huu.",
+  "0ws7zex": "Weka kwenye kurasa nyingine",
+  "0d9v8ql": "Weka kwenye kurasa nyingine…",
+  "12hfmkr": "Weka kwenye kurasa",
+  "14pjeu6": "Kurasa hizi:",
+  "1oz8tqm": "Maeneo yenye rangi huchapishwa mepesi zaidi; maandishi na mistari hubaki meusi.",
+  "09a2jc9": "Rangi nyepesi",
+  "03tlu3u": "Imezimwa",
+  "1h6mtib": "Inaandaa ukurasa {n} wa {total}…",
+  "16gaf27": "Huchapisha kwa nyeusi na nyeupe, bila maeneo ya rangi na vivuli.",
+  "0i4curg": "Huchapisha kurasa jinsi zilivyo.",
+  "1698ef2": "Okoa tona",
+  "1vhwoqi": "Maandishi na mistari pekee"
  }
 }

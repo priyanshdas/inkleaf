@@ -1521,6 +1521,23 @@
   "0y8dqlz": "Üstünü çiz",
   "1arhfmb": "Metin işareti",
   "1nlpum5": "O resim okunamadı.",
-  "0f5k3ws": "Tarayıcı sayfa göndermedi. Tarayıcının kendi penceresinde belge besleyiciyi seçtiyseniz burada da \"Kâğıt\" ayarını \"Belge besleyici\" yapın, sonra yeniden deneyin."
+  "0f5k3ws": "Tarayıcı sayfa göndermedi. Tarayıcının kendi penceresinde belge besleyiciyi seçtiyseniz burada da \"Kâğıt\" ayarını \"Belge besleyici\" yapın, sonra yeniden deneyin.",
+  "143i85t": "{count, plural, one {# sayfaya daha kondu.} other {# sayfaya daha kondu.}}",
+  "1ktwxxf": "Her sayfada aynı yere bir kopya konur. Her kopya sonradan ayrı ayrı taşınabilir ya da silinebilir.",
+  "1m4zo4f": "Diğer tüm sayfalar ({count})",
+  "0b2j13i": "Örneğin 2-5, 8",
+  "0wft0wi": "Bu sayfadan başka en az bir sayfa seçin.",
+  "0ws7zex": "Diğer sayfalara koy",
+  "0d9v8ql": "Diğer sayfalara koy…",
+  "12hfmkr": "Sayfalara koy",
+  "14pjeu6": "Bu sayfalar:",
+  "1oz8tqm": "Renkli alanlar çok daha açık basılır; metin ve çizgiler koyu kalır.",
+  "09a2jc9": "Daha açık renkler",
+  "03tlu3u": "Kapalı",
+  "1h6mtib": "{total} sayfanın {n}. sayfası hazırlanıyor…",
+  "16gaf27": "Renkli alanları ve gölgelemeyi atlayarak siyah beyaz basar.",
+  "0i4curg": "Sayfaları olduğu gibi basar.",
+  "1698ef2": "Toner tasarrufu",
+  "1vhwoqi": "Yalnızca metin ve çizgiler"
  }
 }

@@ -4,10 +4,11 @@ import { isMobile } from '../shared/platform';
 import { getFamily } from './custom-fonts';
 import type { EditorDoc } from './document';
 import { Editor, styleGroupFor } from './editor';
+import { canRepeat, repeatMark } from './repeat-mark';
 import { HIGHLIGHT_COLORS, INK_COLORS, LINE_COLOUR, NOTE_COLORS, STAMP_COLORS, STAMPS, ToolStyles } from './styles';
 import type { Annot, FieldAnnot, FieldKind, FontFamily, ImageAnnot, MarkupKind, Tool } from './types';
 import { clockwiseDegrees, turnImage } from './geometry';
-import { h, icon } from './ui';
+import { h, icon, toast } from './ui';
 
 // The properties panel on the right. It describes whatever you're about to
 // do (the current tool) or have selected, and shows the document when
@@ -451,6 +452,18 @@ export class Inspector {
         doc.commit();
       }),
       this.actionButton('copy', msg('Duplicate'), () => editor.duplicateSelected(), { hint: isMobile() ? undefined : t('Ctrl+D') }),
+    );
+    // one mark, on every page: a white-out over a header band, a stamp, a logo
+    if (doc && doc.pages.length > 1 && canRepeat(a)) {
+      list.append(this.actionButton('files', msg('Put on other pages…'), () => {
+        const at = editor.selection;
+        if (!at) return;
+        void repeatMark(doc, at.pageId, a).then((n) => {
+          if (n) toast(t('{count, plural, one {Put on # more page.} other {Put on # more pages.}}', { count: n }), 'success');
+        });
+      }));
+    }
+    list.append(
       this.actionButton('trash-2', msg('Delete'), () => editor.deleteSelected(), { danger: true, hint: t('Del') }),
     );
     return list;
