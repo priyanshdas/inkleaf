@@ -13,6 +13,7 @@ pub mod lexer;
 pub mod redact;
 pub mod redact_doc;
 pub mod stray_pages;
+pub mod xfa;
 
 use lopdf::encryption::crypt_filters::{Aes256CryptFilter, CryptFilter};
 use lopdf::{Document, EncryptionState, EncryptionVersion, LoadOptions, Object, ObjectId, Permissions, SaveOptions};
@@ -569,4 +570,25 @@ pub unsafe extern "C" fn ik_protect(pdf: *const u8, pdf_len: usize, req: *const 
 pub unsafe extern "C" fn ik_repair(pdf: *const u8, pdf_len: usize) -> i32 {
     let bytes = slice(pdf, pdf_len);
     finish(repair(bytes).map(|(out, pages)| (out, format!("{{\"pages\":{pages}}}"))))
+}
+
+/// The XFA form's packets as JSON: `[{"name": "template", "xml": "…"}, …]`.
+///
+/// # Safety
+/// The pointer/length pair must describe a readable region of wasm memory.
+#[no_mangle]
+pub unsafe extern "C" fn ik_xfa_packets(pdf: *const u8, pdf_len: usize) -> i32 {
+    let bytes = slice(pdf, pdf_len);
+    finish(xfa::packets(bytes).map(|p| (Vec::new(), serde_json::to_string(&p).unwrap())))
+}
+
+/// `datasets` is the whole `<xfa:datasets>` element, as UTF-8 text.
+///
+/// # Safety
+/// Both pointer/length pairs must describe readable regions of wasm memory.
+#[no_mangle]
+pub unsafe extern "C" fn ik_xfa_set_data(pdf: *const u8, pdf_len: usize, data: *const u8, data_len: usize) -> i32 {
+    let bytes = slice(pdf, pdf_len);
+    let datasets = String::from_utf8_lossy(slice(data, data_len)).into_owned();
+    finish(xfa::set_data(bytes, &datasets).map(|out| (out, "{}".into())))
 }

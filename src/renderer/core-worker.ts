@@ -19,13 +19,15 @@ interface CoreExports {
   ik_compress(ptr: number, len: number, levelPtr: number, levelLen: number): number;
   ik_protect(ptr: number, len: number, reqPtr: number, reqLen: number): number;
   ik_repair(ptr: number, len: number): number;
+  ik_xfa_packets(ptr: number, len: number): number;
+  ik_xfa_set_data(ptr: number, len: number, dataPtr: number, dataLen: number): number;
 }
 
 export interface CoreRequest {
   id: number;
-  op: 'inspect' | 'decrypt' | 'redact' | 'finalize' | 'font' | 'compress' | 'protect' | 'repair';
+  op: 'inspect' | 'decrypt' | 'redact' | 'finalize' | 'font' | 'compress' | 'protect' | 'repair' | 'xfa-packets' | 'xfa-set-data';
   pdf: Uint8Array;
-  /** Password for decrypt, JSON jobs for redact, JSON request for font. */
+  /** Password for decrypt, JSON jobs for redact, JSON request for font, XML for xfa-set-data. */
   arg?: string;
 }
 
@@ -69,6 +71,8 @@ function run(c: CoreExports, request: CoreRequest): CoreResponse {
       case 'compress': status = c.ik_compress(pdfPtr, pdfLen, argPtr, argLen); break;
       case 'protect': status = c.ik_protect(pdfPtr, pdfLen, argPtr, argLen); break;
       case 'repair': status = c.ik_repair(pdfPtr, pdfLen); break;
+      case 'xfa-packets': status = c.ik_xfa_packets(pdfPtr, pdfLen); break;
+      case 'xfa-set-data': status = c.ik_xfa_set_data(pdfPtr, pdfLen, argPtr, argLen); break;
     }
   } finally {
     c.ik_free(pdfPtr, pdfLen);

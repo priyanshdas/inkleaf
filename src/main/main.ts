@@ -692,6 +692,18 @@ function registerIpc() {
     return Promise.all(result.filePaths.map(async (p) => ({ name: path.basename(p), data: await readBytes(p) })));
   });
 
+  ipcMain.handle('file:pick-form-data', async (event) => {
+    const ctx = contextFor(event.sender);
+    const result = await dialog.showOpenDialog(ctx.win, {
+      title: t('Choose a file with form data'),
+      properties: ['openFile'],
+      filters: [{ name: t('Form data (XML, XDP)'), extensions: ['xml', 'xdp'] }],
+    });
+    if (result.canceled || !result.filePaths[0]) return [];
+    const p = result.filePaths[0];
+    return [{ name: path.basename(p), data: await readBytes(p) }];
+  });
+
   ipcMain.handle('convert:office-available', () => !!findOffice());
   ipcMain.handle('convert:office', (_event, name: string, data: Uint8Array) => officeToPdf(String(name), data));
   ipcMain.handle('convert:html', (_event, html: string, page) => htmlToPdf(String(html), page ?? {}));
@@ -815,6 +827,7 @@ function registerIpc() {
       pdf: [t('PDF document'), 'pdf', t('Save a copy')], docx: [t('Word document'), 'docx', t('Save Word document')],
       xlsx: [t('Excel workbook'), 'xlsx', t('Save Excel workbook')], pptx: [t('PowerPoint presentation'), 'pptx', t('Save PowerPoint presentation')],
       txt: [t('Plain text'), 'txt', t('Save text file')], png: [t('PNG picture'), 'png', t('Save picture')], md: [t('Markdown'), 'md', t('Save Markdown file')], html: [t('Web page'), 'html', t('Save web page')],
+      xml: [t('Form data (XML)'), 'xml', t('Save form data')],
     };
     const [label, ext, title] = kinds[kind] ?? kinds.pdf;
     const result = await dialog.showSaveDialog(ctx.win, {

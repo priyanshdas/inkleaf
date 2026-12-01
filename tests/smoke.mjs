@@ -3578,6 +3578,80 @@ async function xfaHolds(file, text) {
   return { pure, found };
 }
 
+async function xfaDataTest() {
+  console.log('\nXFA form data in and out (xfa-imm1344e.pdf)');
+  const { app, win, errors } = await launch(path.join(fixtures, 'xfa-imm1344e.pdf'));
+  await waitForPages(win);
+  await win.waitForSelector('.page-forms .xfaLayer input', { state: 'attached', timeout: 30000 });
+  const field = win.locator('.page-forms .xfaLayer input[type="text"]:not([readonly]):visible').nth(3);
+  await field.scrollIntoViewIfNeeded();
+  await field.fill('W123');
+  await field.press('Tab');
+
+  // export: the answers as an XML file, the data element on its own
+  const xml = path.join(out, 'xfa-data.xml');
+  await stubDialog(app, 'showSaveDialog', xml);
+  await win.evaluate(() => window.__inkleaf.run('form-data-export'));
+  for (let i = 0; i < 100 && !fs.existsSync(xml); i++) await new Promise((r) => setTimeout(r, 200));
+  const exported = fs.existsSync(xml) ? fs.readFileSync(xml, 'utf8') : '';
+  check('the data is saved as an XML file', exported.startsWith('<?xml'), exported.slice(0, 80));
+  check('it has what was typed', exported.includes('W123'));
+  check('it is the form\'s data on its own, not the whole form', !/<template|<xdp:xdp|<config/.test(exported));
+
+  // import: changed data comes back into the form
+  const changed = path.join(out, 'xfa-data-changed.xml');
+  fs.writeFileSync(changed, exported.replace('W123', 'IM42'));
+  const before = await win.evaluate(() => { window.__before = window.__inkleaf.getDoc(); return window.__before.name; });
+  await stubDialog(app, 'showOpenDialog', [changed]);
+  await win.evaluate(() => { void window.__inkleaf.run('form-data-import'); });
+  // there are unsaved answers, so it asks before replacing them
+  await win.waitForSelector('.modal button:has-text("Replace")', { timeout: 20000 });
+  await modalButton(win, 'Replace');
+  await win.waitForFunction(() => window.__inkleaf.getDoc() && window.__inkleaf.getDoc() !== window.__before, null, { timeout: 30000 });
+  await win.waitForSelector('.page-forms .xfaLayer input', { state: 'attached', timeout: 30000 });
+  await win.waitForFunction(() => [...document.querySelectorAll('.page-forms .xfaLayer input')].some((el) => el.value === 'IM42'), null, { timeout: 20000 }).catch(() => {});
+  const after = await win.evaluate(() => ({
+    name: window.__inkleaf.getDoc().name,
+    dirty: window.__inkleaf.getDoc().dirty,
+    shown: [...document.querySelectorAll('.page-forms .xfaLayer input')].some((el) => el.value === 'IM42'),
+    tabs: document.querySelectorAll('.tab').length,
+  }));
+  check('the imported answer shows in the form', after.shown);
+  check('it stays the same document, in the same tab', after.name === before && after.tabs <= 1, JSON.stringify(after));
+  check('there is something to save', after.dirty);
+  const file = path.join(out, 'xfa-imported.pdf');
+  const warnings = await save(win, file);
+  check('saved without warnings', warnings.length === 0, warnings.join('; '));
+  const back = await xfaHolds(file, 'IM42');
+  check('the saved file is still an XFA form, with the imported answer', back.pure && back.found, JSON.stringify(back));
+
+  // data for another form: it asks first, and Cancel leaves the form alone
+  const other = path.join(out, 'xfa-data-other.xml');
+  fs.writeFileSync(other, '<?xml version="1.0"?><someOtherForm><Name>Nobody</Name></someOtherForm>');
+  const current = await win.evaluate(() => { window.__before = window.__inkleaf.getDoc(); return true; });
+  await stubDialog(app, 'showOpenDialog', [other]);
+  await win.evaluate(() => { void window.__inkleaf.run('form-data-import'); });
+  await win.waitForSelector('.modal button:has-text("Import")', { timeout: 20000 });
+  const asked = await win.textContent('.modal');
+  await modalButton(win, 'Cancel');
+  await win.waitForTimeout(300);
+  check('data for a different form gets a question first', current && /different form/.test(asked), asked);
+  check('Cancel leaves the form as it was', await win.evaluate(() => window.__inkleaf.getDoc() === window.__before));
+
+  check('no errors', errors.length === 0, errors.join('; '));
+
+  // not XML at all: a clear message, nothing changed (and logged, as every failed tool is)
+  const junk = path.join(out, 'xfa-data-junk.xml');
+  fs.writeFileSync(junk, 'this is not xml <<<');
+  await stubDialog(app, 'showOpenDialog', [junk]);
+  await win.evaluate(() => { void window.__inkleaf.run('form-data-import'); });
+  await win.waitForSelector('.modal', { timeout: 20000 });
+  const message = await win.textContent('.modal');
+  check('a file that isn\'t XML gets a plain message', /isn.t readable XML/.test(message), message);
+  await win.keyboard.press('Escape');
+  await quit(app, win);
+}
+
 async function xfaTest() {
   console.log('\nAn XFA form (xfa-imm1344e.pdf)');
   const { app, win, errors } = await launch(path.join(fixtures, 'xfa-imm1344e.pdf'));
@@ -3887,7 +3961,7 @@ async function recoveryRaceTest() {
 // ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, scaninsert, recoveryrace) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, hybrid: hybridFormTest, pdf20: pdf20Test, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, hybrid: hybridFormTest, pdf20: pdf20Test, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }

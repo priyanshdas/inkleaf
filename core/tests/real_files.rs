@@ -119,3 +119,41 @@ fn protect_needs_the_password_to_open() {
     let plain = decrypt(&out, "s3cret pass").unwrap();
     assert!(contains_text(&plain, "Invoice number"));
 }
+
+// --- XFA forms -------------------------------------------------------------------------
+
+/// The form's data packet, read back the way the app reads it.
+fn datasets(pdf: &[u8]) -> String {
+    inkleaf_core::xfa::packets(pdf).unwrap().into_iter().find(|p| p.name == "datasets").map(|p| p.xml).unwrap_or_default()
+}
+
+#[test]
+fn writes_new_xfa_data_after_the_original_bytes() {
+    let Some(pdf) = fixture("xfa-imm1344e.pdf") else { return };
+    let before = datasets(&pdf);
+    assert!(before.contains("<xfa:data"), "the sample has data to start with");
+    let new = "<xfa:datasets xmlns:xfa=\"http://www.xfa.org/schema/xfa-data/1.0/\"><xfa:data><form1><Marker>Imported by a test</Marker></form1></xfa:data></xfa:datasets>";
+    let out = inkleaf_core::xfa::set_data(&pdf, new).unwrap();
+    // an incremental update: the original file is untouched at the front
+    assert_eq!(&out[..pdf.len()], &pdf[..]);
+    assert!(datasets(&out).contains("Imported by a test"));
+    // the other packets are as they were
+    let template = |b: &[u8]| inkleaf_core::xfa::packets(b).unwrap().into_iter().find(|p| p.name == "template").unwrap().xml;
+    assert_eq!(template(&pdf), template(&out));
+}
+
+#[test]
+fn new_xfa_data_in_an_encrypted_form_stays_encrypted() {
+    let Some(plain) = fixture("xfa-imm1344e.pdf") else { return };
+    // owner-password protection only, as government forms have it
+    let request: ProtectRequest = serde_json::from_str(r#"{"userPassword":"","ownerPassword":"owner","allowPrint":true,"allowCopy":true,"allowEdit":false}"#).unwrap();
+    let pdf = protect(&plain, &request, &[7; 32]).unwrap();
+    let out = inkleaf_core::xfa::set_data(&pdf, "<xfa:datasets xmlns:xfa=\"http://www.xfa.org/schema/xfa-data/1.0/\"><xfa:data><form1><Marker>Secret answer 4711</Marker></form1></xfa:data></xfa:datasets>").unwrap();
+    assert_eq!(&out[..pdf.len()], &pdf[..]);
+    assert!(datasets(&out).contains("Secret answer 4711"), "reads back once decrypted");
+    // the answer isn't sitting in the file as readable text
+    let appended = &out[pdf.len()..];
+    assert!(!appended.windows(18).any(|w| w == b"Secret answer 4711"));
+    assert!(appended.windows(8).any(|w| w == b"/Encrypt"), "the new trailer still points at the encryption");
+    assert!(inspect(&out).unwrap().encrypted);
+}

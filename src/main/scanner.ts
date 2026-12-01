@@ -137,19 +137,26 @@ if ($feeder) {
 [void](Set-WiaProperty $item 6146 ${color === 'color' ? 1 : color === 'gray' ? 2 : 4})
 [void](Set-WiaProperty $item 6147 ${dpi})
 [void](Set-WiaProperty $item 6148 ${dpi})
-# JPEG keeps colour scans small; some drivers only hand over their own format
-$jpeg = $true
+# JPEG keeps colour scans small, but only when the driver says it can make one.
+# Asking anyway and falling back is fine on the glass, but in the feeder the failed
+# try can already pull the paper through, leaving nothing for the second one
+# (issue #44: a Brother in black & white). So the feeder only gets JPEG if it's listed.
+$jpegId = '{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}'
+$listed = $false
+try { foreach ($f in $item.Formats) { if ([string]$f -eq $jpegId) { $listed = $true } } } catch { }
+$jpeg = $listed -or (-not $feeder)
 $n = 0
 while ($true) {
   try {
     if ($jpeg) {
-      try { $image = $item.Transfer('{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}') }
-      catch { if ((Get-Code $_) -eq ${WIA_PAPER_EMPTY}) { throw }; $jpeg = $false; $image = $item.Transfer() }
+      try { $image = $item.Transfer($jpegId) }
+      catch { if ((Get-Code $_) -eq ${WIA_PAPER_EMPTY} -or $feeder) { throw }; $jpeg = $false; $image = $item.Transfer() }
     } else { $image = $item.Transfer() }
   } catch {
     # the feeder running out after the first page is how a stack ends
     if ($n -gt 0 -and $feeder) { break }
-    throw
+    # with WIA's number spelled out, so it can be shown and looked up
+    throw ('INKLEAF:wia ' + (Get-Code $_) + ' ' + $_.Exception.Message)
   }
   $n++
   $image.SaveFile((Join-Path ${psString(dir)} ("page-" + $n + ".img")))
@@ -169,7 +176,18 @@ function wiaMessage(text: string, t: Relay): string {
   if (has(0x80210003)) return messages.nopaper(t);
   if (has(0x80210016, 0x80210008)) return messages.cover(t);
   if (/80040154|ComObject/i.test(text)) return t('Windows’ scanning service (WIA) isn’t available on this computer.');
-  return messages.failed(t);
+  // WIA's own code, for a bug report, as TWAIN's is
+  const code = wiaCode(text);
+  return code ? `${messages.failed(t)} (WIA ${code})` : messages.failed(t);
+}
+
+/** The first WIA or Windows error number in an error's text, as 0x8…, if there is one. */
+export function wiaCode(text: string): string | null {
+  const hex = /0x(8[0-9a-f]{7})/i.exec(text);
+  if (hex) return `0x${hex[1].toUpperCase()}`;
+  const dec = /(-21[0-4]\d{7})\b/.exec(text);
+  if (dec) return `0x${(Number(dec[1]) + 0x100000000).toString(16).toUpperCase()}`;
+  return null;
 }
 
 async function wiaList(): Promise<Scanner[]> {

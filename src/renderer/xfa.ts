@@ -129,8 +129,14 @@ export async function xfaThumbnail(pdf: PDFDocumentProxy, page: PDFPageProxy, sc
   return wrap;
 }
 
-/** The filled form as a PDF that's still an XFA form, the answers written into it. */
-export async function saveXfa(pdf: PDFDocumentProxy): Promise<Uint8Array> {
+/**
+ * The filled form as a PDF that's still an XFA form, the answers written into
+ * it. With nothing typed since it was opened (just after its data was
+ * imported, say), the file as it is already has every answer, and pdf.js
+ * can't save a form nobody has touched, so it's returned unchanged.
+ */
+export async function saveXfa(pdf: PDFDocumentProxy, original: Uint8Array): Promise<Uint8Array> {
+  if (!pdf.annotationStorage.size) return original.slice();
   return pdf.saveDocument();
 }
 

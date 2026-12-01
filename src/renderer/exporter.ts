@@ -930,7 +930,7 @@ export async function exportBatch(doc: EditorDoc, groups: (string[] | null)[], o
   if (xfa) {
     if (groups.some((g) => g)) throw new Error(t('Pages can’t be taken out of an XFA form. Use File › Save as a Regular PDF first, then work on that copy.'));
     if (xfaUnsaveable(doc)) throw new Error(t('Comments, drawings and page changes can’t be kept in an XFA form. Use File › Save as a Regular PDF to keep them.'));
-    const bytes = await saveXfa(xfa);
+    const bytes = await saveXfa(xfa, doc.sources.get(doc.mainSource)!.bytes);
     return groups.map(() => ({ bytes, warnings: [] }));
   }
   await loadFontMetrics();

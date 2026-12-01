@@ -28,6 +28,7 @@ const api: InkleafApi = {
   saveCopy: (data, suggestedName, kind) => ipcRenderer.invoke('file:save-copy', data, suggestedName, kind),
   pickImages: () => ipcRenderer.invoke('file:pick-images'),
   pickConvertible: () => ipcRenderer.invoke('file:pick-convertible'),
+  pickFormData: () => ipcRenderer.invoke('file:pick-form-data'),
   officeAvailable: () => ipcRenderer.invoke('convert:office-available'),
   officeToPdf: (name, data) => ipcRenderer.invoke('convert:office', name, data),
   htmlToPdf: (html, page) => ipcRenderer.invoke('convert:html', html, page),

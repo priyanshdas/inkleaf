@@ -32,17 +32,22 @@ getting fixes.
 While 4.0 is built, 3.4.0 brings the last big features to the current app.
 
 - [ ] **XFA forms, complete.** Everything a form expects, for every kind of
-      XFA form: its own calculations and checks, fields that show and hide,
-      "add row" and growing sections, the 2D barcodes government forms print
-      from your answers, filling a form from data and sending just the data,
-      and XFA signatures.
-- [ ] **Change repeated parts of every page at once.** InkLeaf finds what sits
-      in the same place on every page (a coloured header or footer band, a
-      logo, a page border) and lets you hide or recolour it everywhere in one go.
-- [ ] **Repeat a mark on every page.** Draw a white-out box, a stamp or any
-      other mark once and put it on every page, or on the pages you pick.
-- [ ] **Toner-saving printing.** Print solid coloured areas lighter, or leave
-      them out, while text stays sharp and dark.
+      XFA form:
+  - [x] Fill a form from a data file, and save just the data (File › Import
+        Form Data and Export Form Data), encrypted forms included
+  - [ ] The form's own calculations and checks, and fields that show and hide
+  - [ ] Validate buttons and the form's own messages
+  - [ ] "Add row" and growing sections
+  - [ ] The 2D barcodes government forms print from your answers
+  - [ ] XFA signatures
+- [x] **Change repeated parts of every page at once.** InkLeaf finds what sits
+      in the same place on most pages (a coloured header or footer band, a
+      logo, a page border) and lets you hide, lighten or recolour it
+      everywhere in one go (Tools › Repeated Parts).
+- [x] **Repeat a mark on other pages.** Draw a white-out box, a stamp or any
+      other mark once and put it on every other page, or on the pages you pick.
+- [x] **Toner-saving printing.** Print solid coloured areas lighter, or text
+      only, while text stays sharp and dark.
 - [ ] **PDF 2.0, complete.** Every sample file from the PDF Association opens
       and saves correctly, text is written the 2.0 way, and nothing new in
       2.0 is lost on save.

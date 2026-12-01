@@ -105,6 +105,21 @@ export const core = {
     return expectPdf(await call('protect', pdf, JSON.stringify({ ...options, seed })));
   },
 
+  /** An XFA form's XML parts (template, datasets, config…), in the file's order. */
+  async xfaPackets(pdf: Uint8Array): Promise<{ name: string; xml: string }[]> {
+    const r = await call('xfa-packets', pdf);
+    if (!r.ok) throw new Error(r.error);
+    return r.info as { name: string; xml: string }[];
+  },
+
+  /**
+   * The form with `datasets` (a whole <xfa:datasets> element) as its data,
+   * added after the original bytes, encrypted like the rest if the file is.
+   */
+  async xfaSetData(pdf: Uint8Array, datasets: string): Promise<Uint8Array> {
+    return expectPdf(await call('xfa-set-data', pdf, datasets));
+  },
+
   /** The font file embedded for `name` on a page (zero-based), if it's one we can reuse. */
   async fontFile(pdf: Uint8Array, page: number, name: string): Promise<{ data: Uint8Array; kind: string; baseFont: string }> {
     const r = await call('font', pdf, JSON.stringify({ page, name }));

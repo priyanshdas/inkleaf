@@ -79,7 +79,7 @@ export interface PickedFile {
 }
 
 export type MenuCommand =
-  | 'new' | 'open' | 'save' | 'save-as' | 'save-regular' | 'close' | 'repeated-parts'
+  | 'new' | 'open' | 'save' | 'save-as' | 'save-regular' | 'close' | 'repeated-parts' | 'form-data-import' | 'form-data-export'
   | 'undo' | 'redo' | 'copy' | 'cut' | 'paste' | 'delete' | 'duplicate' | 'select-all-pages'
   | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'zoom-fit-width' | 'zoom-fit-page' | 'toggle-sidebar'
   | 'insert-pdf' | 'insert-blank' | 'insert-scan' | 'extract' | 'split' | 'rotate-left' | 'rotate-right' | 'delete-pages'
@@ -133,7 +133,7 @@ export type PickupEvent =
   | { id: string; state: 'upload-failed'; message: string }
   | { id: string; state: 'taken' };
 
-export type CopyKind = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'txt' | 'md' | 'html' | 'png';
+export type CopyKind = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'txt' | 'md' | 'html' | 'png' | 'xml';
 
 /** Files Inkleaf can turn into a PDF (besides PDFs themselves). */
 export const CONVERTIBLE = ['docx', 'doc', 'odt', 'rtf', 'xlsx', 'xls', 'ods', 'csv', 'pptx', 'ppt', 'odp', 'txt', 'md', 'markdown', 'html', 'htm', 'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'];
@@ -198,6 +198,8 @@ export interface InkleafApi {
   pickImages(): Promise<PickedFile[]>;
   /** Picks documents, spreadsheets, slides, text or pictures to turn into PDFs. */
   pickConvertible(): Promise<PickedFile[]>;
+  /** Picks an XML or XDP file with a form's data (XFA forms). */
+  pickFormData(): Promise<PickedFile[]>;
   /** Whether LibreOffice is installed (for exact Word, Excel and PowerPoint conversion). */
   officeAvailable(): Promise<boolean>;
   /** Converts an office file to PDF with LibreOffice. */

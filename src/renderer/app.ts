@@ -455,7 +455,8 @@ function goToPendingPage(tab: Tab) {
   if (page) viewer.scrollToPage(page.id, false);
 }
 
-function addTab(next: EditorDoc) {
+/** Listens to a document the way every tab's document is listened to. */
+function watchDoc(next: EditorDoc) {
   next.addEventListener('change', onDocChange);
   next.addEventListener('history', () => {
     autosave.schedule(next);
@@ -465,11 +466,41 @@ function addTab(next: EditorDoc) {
       textToolbar.update(); // undo can bring back or take away a text box
     }
   });
+}
+
+function addTab(next: EditorDoc) {
+  watchDoc(next);
   const tab: Tab = { id: newId('t'), doc: next, scale: null, scrollTop: 0, scrollLeft: 0, page: 0, rtl: null };
   const at = activeTab ? tabs.indexOf(activeTab) + 1 : tabs.length;
   tabs.splice(at, 0, tab);
   activate(tab);
   return tab;
+}
+
+/**
+ * Puts a new copy of a tab's document in its place: the same name and file,
+ * and the same page on screen. Used when a form is opened again with new data.
+ */
+function replaceTabDoc(old: EditorDoc, next: EditorDoc) {
+  const tab = tabs.find((x) => x.doc === old);
+  if (!tab) return;
+  if (tab === activeTab) {
+    tab.page = viewer.currentPageId ? Math.max(0, old.pageIndex(viewer.currentPageId)) : tab.page;
+    tab.pendingPage = tab.page;
+    tab.scale = viewer.scale;
+    tab.scrollTop = viewer.container.scrollTop;
+    tab.scrollLeft = viewer.container.scrollLeft;
+  }
+  watchDoc(next);
+  autosave.forget(old);
+  tab.doc = next;
+  if (tab === activeTab) {
+    activeTab = null;
+    activate(tab);
+  } else {
+    updateChrome();
+  }
+  old.destroy();
 }
 
 async function closeTab(tab: Tab): Promise<boolean> {
@@ -628,6 +659,47 @@ async function saveRegular(form: EditorDoc) {
   copy.markUnsaved();
   addTab(copy);
   toast(t('Here’s a regular PDF copy of the form. Every tool works on it; save it to keep it.'), 'success', 7000);
+}
+
+/** The text of an XML file, read as the encoding its first bytes say. */
+function xmlText(data: Uint8Array): string {
+  if (data[0] === 0xff && data[1] === 0xfe) return new TextDecoder('utf-16le').decode(data);
+  if (data[0] === 0xfe && data[1] === 0xff) return new TextDecoder('utf-16be').decode(data);
+  return new TextDecoder().decode(data);
+}
+
+const NOT_XFA = () => t('Form data files work with XFA forms, the kind many government and tax forms are. This PDF isn’t one.');
+
+/** Fills the form from an XML data file, then opens it again so the new answers are laid out. */
+async function importFormData(form: EditorDoc) {
+  if (!xfaOf(form)) {
+    toast(NOT_XFA(), 'info', 7000);
+    return;
+  }
+  const [file] = await api.pickFormData();
+  if (!file) return;
+  const { importXfaData } = await import('./xfa-data');
+  const { bytes, otherForm } = await withBusy(t('Reading the form data…'), () => importXfaData(form, xmlText(file.data)));
+  if (otherForm && !(await confirmDialog(t('Import this data?'),
+    t('“{name}” seems to be data for a different form, so some or all of it may not show up. Import it anyway?', { name: file.name }), t('Import')))) return;
+  if (form.dirty && !(await confirmDialog(t('Replace your answers?'),
+    t('The answers in the form will be replaced with the ones in “{name}”. This can’t be undone, but nothing is saved until you save.', { name: file.name }), t('Replace')))) return;
+  const next = await withBusy(t('Filling in the form…'), () => EditorDoc.open(bytes, form.name, form.path));
+  next.markUnsaved();
+  replaceTabDoc(form, next);
+  toast(t('The answers from “{name}” are in the form. Save to keep them.', { name: file.name }), 'success', 6000);
+}
+
+/** The form's answers as an XML data file, the kind Acrobat's Export Data makes. */
+async function exportFormData(form: EditorDoc) {
+  if (!xfaOf(form)) {
+    toast(NOT_XFA(), 'info', 7000);
+    return;
+  }
+  const { exportXfaData } = await import('./xfa-data');
+  const data = await withBusy(t('Exporting the form data…'), () => exportXfaData(form, false));
+  const saved = await api.saveCopy(data, `${form.name.replace(/\.pdf$/i, '')}.xml`, 'xml');
+  if (saved) toast(t('Form data saved.'), 'success');
 }
 
 async function newBlank() {
@@ -960,6 +1032,9 @@ async function readingDirection(d: EditorDoc): Promise<boolean> {
   }
 }
 
+/** Only for XFA forms (xfa-data.ts). */
+const FORM_DATA = new Set<Command>(['form-data-import', 'form-data-export']);
+
 const NO_DOC_NEEDED = new Set<Command>([
   'new', 'open', 'about', 'shortcuts', 'close', 'close-tab', 'new-window', 'quit', 'fullscreen', 'devtools',
   'theme-system', 'theme-light', 'theme-dark', 'images-to-pdf', 'convert-to-pdf', 'check-updates', 'default-app', 'receive-code', 'receive-file', 'toggle-autosave', 'open-backups', 'open-github', 'open-discord', 'open-reddit', 'report-problem', 'donate', 'get-started',
@@ -993,6 +1068,8 @@ async function run(command: Command) {
     case 'save': return void save();
     case 'save-as': return void save(true);
     case 'save-regular': return tool(t('Couldn’t make a regular PDF'), () => saveRegular(doc!));
+    case 'form-data-import': return tool(t('Couldn’t import the form data'), () => importFormData(doc!));
+    case 'form-data-export': return tool(t('Couldn’t export the form data'), () => exportFormData(doc!));
     case 'close':
     case 'close-tab':
       if (activeTab) await closeTab(activeTab);
@@ -1919,6 +1996,7 @@ function updateRibbon() {
     if (command === 'undo') disabled = !doc?.canUndo;
     if (command === 'redo') disabled = !doc?.canRedo;
     if (command === 'uncrop-all') disabled = !doc?.pages.some((p) => p.crop);
+    if (FORM_DATA.has(command)) disabled = !xfaOf(doc);
     b.disabled = disabled;
     const on = command === `mode-${viewer.mode}` || (command === 'reading-rtl' && viewer.rtl) || command === `theme-${currentTheme}`
       || (command === 'toggle-sidebar' && !$('#app').classList.contains('sidebar-hidden'))
@@ -2058,7 +2136,7 @@ function menuFromTable(entries: MenuEntry[]): (MenuItem | 'separator')[] {
         checked: entry.command.startsWith('theme-') ? entry.command === `theme-${currentTheme}`
           : entry.command === 'toggle-autosave' ? autosave.enabled
             : entry.command === 'toggle-ribbon' ? usingRibbon() : undefined,
-        disabled: !doc && !NO_DOC_NEEDED.has(entry.command),
+        disabled: (!doc && !NO_DOC_NEEDED.has(entry.command)) || (FORM_DATA.has(entry.command) && !xfaOf(doc)),
         command: entry.command,
         action: () => run(entry.command),
       };
