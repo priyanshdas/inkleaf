@@ -245,9 +245,6 @@ function showError(title: string, err: unknown) {
 let redrawQueued = new Set<string>();
 let redrawFrame = 0;
 
-/** The Microsoft Store version (it asks for a rating now and then: rate.ts). */
-let isStoreBuild = false;
-
 /** Other apps' marks deleted so far, to notice when the pages need drawing again without them. */
 const othersDeleted = new WeakMap<EditorDoc, string>();
 
@@ -673,7 +670,6 @@ async function save(saveAs = false): Promise<boolean> {
     rememberThumbnail(current);
     toast(t('Saved “{name}”', { name: current.name }), 'success', 2600);
     suggestCompressing(current, bytes.length);
-    void import('./rate').then((m) => m.savedOnce(api, isStoreBuild)).catch(() => {});
     await showWarnings(warnings);
     return true;
   } catch (err) {
@@ -2633,7 +2629,6 @@ async function start() {
     // ignore
   }
   const [theme, info] = await Promise.all([api.theme(), api.info()]);
-  isStoreBuild = !!info.store;
   currentTheme = theme;
   packaged = info.packaged;
   userName = info.userName;

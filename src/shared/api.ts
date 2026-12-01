@@ -276,8 +276,6 @@ export interface InkleafApi {
 
   /** Opens a web page in the user's browser. */
   openExternal(url: string): void;
-  /** The Microsoft Store version only: opens InkLeaf's page in the Store, at Ratings and reviews. */
-  openStoreReview?(): void;
 
   /** Runs a native edit command in the focused text field. */
   nativeEdit(command: 'undo' | 'redo' | 'copy' | 'cut' | 'paste'): void;
