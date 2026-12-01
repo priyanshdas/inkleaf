@@ -68,6 +68,8 @@ export interface MarkupAnnot extends Base, Box {
 export interface WhiteoutAnnot extends Base, Box {
   type: 'whiteout';
   color: string;
+  /** Under 1, what's underneath shows through: "make lighter" (repeated-parts.ts). */
+  opacity?: number;
 }
 
 /** A filled box that also strips the text underneath out of the PDF on save. */

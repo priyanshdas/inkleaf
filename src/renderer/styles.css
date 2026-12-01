@@ -2560,6 +2560,24 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .print-choice input[type="radio"] { accent-color: var(--accent); margin: 0; }
 .print-range { flex: 1 1 100%; margin-inline-start: 24px; width: auto; }
 .print-summary { margin: 4px 0 0; }
+/* Repeated parts (repeated-parts.ts) */
+.repeated-dialog { display: grid; grid-template-columns: minmax(180px, 260px) 1fr; gap: 20px; align-items: start; }
+.repeated-preview { position: relative; line-height: 0; box-shadow: 0 1px 4px rgba(0, 0, 0, .12); background: #fff; }
+.repeated-preview canvas { width: 100%; height: auto; }
+.repeated-box { position: absolute; box-sizing: border-box; min-width: 4px; min-height: 4px; border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+/* its number, in a little badge on the corner, as in the list */
+.repeated-box > b { position: absolute; top: -9px; left: -9px; display: grid; place-items: center; min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: #fff; font: 700 10.5px/1 var(--font); }
+.repeated-list { display: grid; gap: 8px; max-height: 50vh; overflow: auto; }
+.repeated-row { display: grid; grid-template-columns: auto auto auto minmax(110px, 1fr) auto auto; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.repeated-row input[type="checkbox"] { margin: 0; accent-color: var(--accent); }
+.repeated-number { display: inline-grid; place-items: center; min-width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; }
+.repeated-swatch { width: 18px; height: 18px; border-radius: 4px; border: 1px solid var(--line); }
+.repeated-text { display: grid; gap: 2px; font-size: 13px; }
+.repeated-text span { color: var(--ink-3); font-size: 12px; }
+.repeated-row select { width: auto; min-width: 0; max-width: 11em; }
+.repeated-colour { width: 32px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); background: none; }
+.repeated-colour[hidden] { display: none; }
+@media (max-width: 640px) { .repeated-dialog { grid-template-columns: 1fr; } .repeated-preview { max-width: 220px; } }
 /* Save toner (toner.ts) */
 .print-toner-box { margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 6px; }
 .print-toner-box .field-label { display: grid; gap: 6px; font-size: 13.5px; }

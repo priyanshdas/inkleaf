@@ -1129,6 +1129,11 @@ async function run(command: Command) {
     case 'receive-code': return receiveCodeDialog();
     case 'receive-file': return receiveFileDialog((data, name) => openFile({ name: /\.pdf$/i.test(name) ? name : `${name}.pdf`, path: null, data }), withBusy);
     case 'decor': return tool(t('Couldn’t add that'), () => decorDialog(doc!));
+    case 'repeated-parts': return tool(t('Couldn’t look for repeated parts'), async () => {
+      const { repeatedPartsDialog } = await import('./repeated-parts');
+      const added = await repeatedPartsDialog(doc!, withBusy, progress);
+      if (added) toast(t('{count, plural, one {Added # box. Undo takes it away.} other {Added # boxes. Undo takes them all away.}}', { count: added }), 'success');
+    });
     case 'remove-decor': return doc!.setDecor(NO_DECOR);
     case 'images-to-pdf': return tool(t('Couldn’t make a PDF from those pictures'), () => imagesToPdf(toolHost));
     case 'toggle-ribbon': return setLayout(!usingRibbon(), true);

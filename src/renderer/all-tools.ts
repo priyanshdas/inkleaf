@@ -68,6 +68,7 @@ export const HUB: { group: string; tools: HubTool[] }[] = [
       { title: msg('Add page numbers'), detail: msg('Numbers, headers and footers.'), icon: 'list-ordered', command: 'decor' },
       { title: msg('Add watermark'), detail: msg('Text across every page.'), icon: 'droplets', command: 'decor' },
       { title: msg('Crop PDF'), detail: msg('Trim the edges of pages.'), icon: 'crop', command: 'crop' },
+      { title: msg('Repeated parts'), detail: msg('Hide or lighten what’s on every page, like a header band.'), icon: 'layers', command: 'repeated-parts' },
       { title: msg('Edit PDF'), detail: msg('Change the text that’s already there.'), icon: 'square-pen', command: 'edit-text' },
       { title: msg('PDF forms'), detail: msg('Add fields people can fill in.'), icon: 'text-cursor', command: 'form-builder' },
     ],

@@ -133,6 +133,7 @@ export const MENU: MenuSection[] = [
       { label: msg('Receive a File…'), command: 'receive-file' },
       { label: msg('Remove a Password…'), command: 'unlock' },
       { label: msg('Watermark, Page Numbers & Headers…'), command: 'decor' },
+      { label: msg('Repeated Parts…'), command: 'repeated-parts' },
       { label: msg('Add Form Fields'), command: 'form-builder' },
       { label: msg('Compare With Another PDF…'), command: 'compare' },
       'separator',

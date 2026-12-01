@@ -2466,6 +2466,78 @@ async function tonerTest() {
   await quit(app, win);
 }
 
+/** Finding what repeats on every page, and hiding or lightening it (3.4.0; asked for on r/pdf). */
+async function repeatedPartsTest() {
+  console.log('Repeated parts');
+  // six pages: a blue band across the top, a grey footer band with the page number on it,
+  // a logo on the right (not on page 4), and different body text on each page
+  const file = path.join(out, 'bands.pdf');
+  py(`
+import sys, random
+from reportlab.lib.pagesizes import A4
+from reportlab.pdfgen import canvas
+random.seed(4)
+c = canvas.Canvas(sys.argv[1], pagesize=A4)
+W, H = A4
+words = 'room guest night invoice total breakfast tax service hotel stay check arrival'.split()
+for n in range(1, 7):
+    c.setFillColorRGB(0.20, 0.45, 0.85); c.rect(0, H - 70, W, 70, stroke=0, fill=1)
+    c.setFillColorRGB(1, 1, 1); c.setFont('Helvetica-Bold', 18); c.drawString(40, H - 45, 'Hotel Aurora report')
+    c.setFillColorRGB(0.85, 0.87, 0.90); c.rect(0, 0, W, 40, stroke=0, fill=1)
+    c.setFillColorRGB(0, 0, 0); c.setFont('Helvetica', 10); c.drawString(W / 2 - 20, 15, 'Page %d' % n)
+    if n != 4:
+        c.setFillColorRGB(0.9, 0.3, 0.2); c.circle(W - 60, H - 120, 22, stroke=0, fill=1)
+    c.setFont('Helvetica', 11)
+    for line in range(random.randint(8, 30)):
+        c.drawString(60 + random.randint(0, 40), H - 170 - line * 18, ' '.join(random.choice(words) for _ in range(random.randint(3, 9))))
+    c.showPage()
+c.save()
+`, file);
+  const { app, win, errors } = await launch(file);
+  await waitForPages(win);
+  await win.evaluate(() => { void window.__inkleaf.run('repeated-parts'); });
+  await win.waitForSelector('.repeated-row', { timeout: 30000 });
+  const rows = await win.$$eval('.repeated-row', (els) => els.map((e) => e.querySelector('.repeated-text').textContent));
+  check('it finds the top band, the footer band and the logo', rows.length === 3, JSON.stringify(rows));
+  check('the top band is described as such', /Band across the top.*On 6 pages/.test(rows[0] ?? ''), rows[0]);
+  check('the footer is found, though its page number changes', rows.some((r) => /Band across the bottom.*On 6 pages/.test(r)), JSON.stringify(rows));
+  check('the logo is only on the pages that have it', rows.some((r) => /Near the top.*On 5 pages/.test(r)), JSON.stringify(rows));
+  check('body text isn’t mistaken for a repeated part', !rows.some((r) => /middle/i.test(r)));
+  check('the parts are outlined on a page picture', (await win.locator('.repeated-preview .repeated-box').count()) === 3);
+  if (shots) { await win.waitForTimeout(400); await win.screenshot({ path: path.join(shots, 'repeated-parts.png') }); }
+
+  // hide the top band, lighten the footer, leave the logo alone
+  const rowFor = (re) => win.locator('.repeated-row', { hasText: re });
+  await rowFor(/Band across the bottom/).locator('select').selectOption('lighter');
+  await rowFor(/Near the top/).locator('input[type="checkbox"]').uncheck();
+  await win.click('.modal button:has-text("Apply to pages")');
+  await win.waitForTimeout(300);
+  const boxes = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.pages.map((p) => d.annots(p.id).filter((a) => a.type === 'whiteout').map((a) => ({ y: Math.round(a.y), h: Math.round(a.h), w: Math.round(a.w), o: a.opacity ?? 1 }))); });
+  check('every page gets a box for the band and one for the footer', boxes.every((b) => b.length === 2), JSON.stringify(boxes));
+  const top = boxes[0].find((b) => b.o === 1), bottom = boxes[0].find((b) => b.o < 1);
+  check('the band’s box covers it, edge to edge', !!top && top.y <= 772 && top.y + top.h >= 842 && top.w >= 595, JSON.stringify(top));
+  check('the footer’s box is see-through, to make it lighter', !!bottom && bottom.y <= 0 && bottom.h >= 40, JSON.stringify(bottom));
+  await win.keyboard.press('Control+z');
+  check('one undo takes all the boxes away', await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.pages.every((p) => !d.annots(p.id).some((a) => a.type === 'whiteout')); }));
+  await win.keyboard.press('Control+y');
+
+  const saved = path.join(out, 'bands-saved.pdf');
+  await save(win, saved);
+  // the band is gone from the printout, and the footer is pale
+  execFileSync('pdftoppm', ['-r', '20', '-f', '2', '-l', '2', '-png', saved, path.join(out, 'bands-p2')]);
+  const px = py(`
+from PIL import Image
+import sys
+im = Image.open(sys.argv[1]).convert('RGB'); w, h = im.size
+print(im.getpixel((w // 3, 8)), im.getpixel((w // 8, h - 4)))
+`, path.join(out, 'bands-p2-2.png'));
+  const [band, foot] = [...px.matchAll(/\((\d+), (\d+), (\d+)\)/g)].map((m) => m.slice(1).map(Number));
+  check('the blue band is hidden in the saved file', band.every((v) => v > 245), px);
+  check('the grey footer is lighter in the saved file', foot.every((v) => v > 240 && v < 255) || foot.every((v) => v >= 240), px);
+  check('no errors', errors.length === 0, errors.join('\n'));
+  await quit(app, win);
+}
+
 async function railTest() {
   console.log('Tool rail');
   let { app, win, errors, profile } = await launch(path.join(fixtures, 'sample.pdf'));
@@ -3815,7 +3887,7 @@ async function recoveryRaceTest() {
 // ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, scaninsert, recoveryrace) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, othermarks: otherMarksTest, xfa: xfaTest, hybrid: hybridFormTest, pdf20: pdf20Test, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, hybrid: hybridFormTest, pdf20: pdf20Test, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }

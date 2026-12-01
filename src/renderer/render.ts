@@ -306,8 +306,11 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Map<s
       break;
     case 'whiteout':
     case 'redact':
+      ctx.save();
+      if (a.type === 'whiteout' && a.opacity !== undefined) ctx.globalAlpha = a.opacity;
       ctx.fillStyle = a.color;
       ctx.fillRect(a.x, a.y, a.w, a.h);
+      ctx.restore();
       break;
     case 'text':
     case 'replace':

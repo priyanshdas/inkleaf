@@ -492,7 +492,10 @@ class Writer {
         break;
       case 'whiteout':
       case 'redact':
-        page.drawRectangle({ x: a.x, y: a.y, width: a.w, height: a.h, color: color(a.color) });
+        page.drawRectangle({
+          x: a.x, y: a.y, width: a.w, height: a.h, color: color(a.color),
+          ...(a.type === 'whiteout' && a.opacity !== undefined ? { opacity: a.opacity } : {}),
+        });
         break;
       case 'replace':
         page.drawRectangle({ x: a.cover.x, y: a.cover.y, width: a.cover.w, height: a.cover.h, color: color(a.cover.color) });
