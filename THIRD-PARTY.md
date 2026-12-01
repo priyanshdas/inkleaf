@@ -12,6 +12,7 @@ must travel with any copy of InkLeaf PDF you share.
 | [pdf-lib](https://github.com/Hopding/pdf-lib) | Writing PDFs | MIT |
 | [@pdf-lib/fontkit](https://github.com/Hopding/fontkit) | Reading and embedding fonts | MIT |
 | [lopdf](https://github.com/J-F-Liu/lopdf) | The Rust PDF core | MIT |
+| [QuickJS](https://bellard.org/quickjs/) and [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten) | The sandbox XFA forms' own scripts run in | MIT |
 | [jpeg-decoder](https://github.com/image-rs/jpeg-decoder), [jpeg-encoder](https://github.com/vstroebel/jpeg-encoder) | Compressing photos | MIT / Apache-2.0 |
 | [sha2](https://github.com/RustCrypto/hashes), [flate2](https://github.com/rust-lang/flate2-rs), [serde](https://serde.rs) | Rust core helpers | MIT / Apache-2.0 |
 | [Tesseract](https://github.com/tesseract-ocr/tesseract) and [tesseract.js](https://github.com/naptha/tesseract.js) | Text recognition (OCR) | Apache-2.0 |

@@ -332,6 +332,70 @@ def redact_unmeasured(path):
     base.unlink()
 
 
+# The address the hostile script in xfa-scripts.pdf tries to reach; the
+# smoke test listens there and fails if anything arrives.
+LEAK_PORT = 47391
+
+
+def xfa_scripts(path):
+    """A small XFA form made to test form scripts: rows whose amounts and
+    total calculate themselves (FormCalc), an "Add row" button, a box that
+    shows a field, a check with its own message, a message box, and a field
+    whose script tries every way out of the sandbox it can think of."""
+    from pypdf import PdfWriter
+    from pypdf.generic import ArrayObject, BooleanObject, DecodedStreamObject, DictionaryObject, NameObject
+
+    def field(name, w, ui="<textEdit/>", value="", extra="", attrs=""):
+        return (f'<field name="{name}" w="{w}" h="0.35in"{attrs}><ui>{ui}</ui>'
+                f'<font typeface="Helvetica" size="10pt"/><margin topInset="0.05in" bottomInset="0.05in"/>'
+                f'<caption reserve="0.9in"><value><text>{name}</text></value></caption>'
+                f'{value}{extra}</field>')
+
+    js = 'contentType="application/x-javascript"'
+    leak = (
+        "var p = [typeof fetch, typeof XMLHttpRequest, typeof importScripts, typeof require, typeof process,"
+        " typeof WebSocket, typeof postMessage, typeof self, typeof window, typeof document];"
+        f' xfa.host.gotoURL("http://127.0.0.1:{LEAK_PORT}/goto");'
+        f' app.launchURL("http://127.0.0.1:{LEAK_PORT}/launch");'
+        ' this.rawValue = p.join(",");'
+    )
+    template = f"""<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
+<subform name="order" layout="tb" locale="en_US">
+<pageSet><pageArea name="Page1"><contentArea x="0.5in" y="0.5in" w="7.5in" h="10in"/>
+<medium stock="letter" short="8.5in" long="11in"/></pageArea></pageSet>
+<subform name="items" layout="tb" w="7.5in">
+<subform name="Row" layout="lr-tb" w="7.5in"><occur min="1" max="5"/>
+{field("Qty", "2in", "<numericEdit/>", "<value><integer/></value>")}
+{field("Price", "2in", "<numericEdit/>", "<value><decimal/></value>")}
+{field("Amount", "3in", "<numericEdit/>", "<value><decimal/></value>", "<calculate><script>Qty * Price</script></calculate>", ' access="readOnly"')}
+</subform>
+</subform>
+{field("AddRow", "2in", "<button/>", "", f'<event activity="click"><script {js}>items._Row.addInstance(1);</script></event>')}
+{field("Total", "3in", "<numericEdit/>", "<value><decimal/></value>", "<calculate><script>Sum(items.Row[*].Amount)</script></calculate>", ' access="readOnly"')}
+{field("Discount", "2in", "<checkButton/>", "<items><integer>1</integer><integer>0</integer></items>", f'<event activity="click"><script {js}>Code.presence = this.rawValue == 1 ? "visible" : "hidden";</script></event>')}
+{field("Code", "3in", "<textEdit/>", "", f'<validate scriptTest="error"><message><text name="scriptTest">The code must be 6 capital letters.</text></message><script {js}>this.rawValue == null || /^[A-Z]{{6}}$/.test(this.rawValue)</script></validate>', ' presence="hidden"')}
+{field("Check", "2in", "<button/>", "", f'<event activity="click"><script {js}>xfa.host.messageBox(Total.rawValue > 100 ? "Big order" : "Small order", "Order check", 2, 3);</script></event>')}
+{field("Leak", "7in", "<textEdit/>", "", f'<event activity="initialize"><script {js}>{leak}</script></event>')}
+{field("LeakFc", "7in", "<textEdit/>", "", f'<event activity="initialize"><script>$.rawValue = Get("http://127.0.0.1:{LEAK_PORT}/get")</script></event>')}
+</subform>
+</template>"""
+    datasets = ('<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><order>'
+                '<items><Row><Qty>2</Qty><Price>10</Price></Row></items>'
+                '</order></xfa:data></xfa:datasets>')
+    config = ('<config xmlns="http://www.xfa.org/schema/xci/3.1/"><present><pdf><version>1.7</version></pdf>'
+              '<xdp><packets>*</packets></xdp></present></config>')
+    xdp = f'<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/">{config}{template}{datasets}</xdp:xdp>'
+
+    w = PdfWriter()
+    w.add_blank_page(width=612, height=792)
+    stream = DecodedStreamObject()
+    stream.set_data(xdp.encode("utf-8"))
+    acro = DictionaryObject({NameObject("/Fields"): ArrayObject(), NameObject("/XFA"): w._add_object(stream)})
+    w._root_object[NameObject("/AcroForm")] = w._add_object(acro)
+    w._root_object[NameObject("/NeedsRendering")] = BooleanObject(True)
+    w.write(path)
+
+
 sample(out / "sample.pdf")
 office(out)
 table_pdf(out / "table.pdf")
@@ -343,6 +407,7 @@ vertical_cjk(out / "vertical.pdf")
 linked(out / "linked.pdf")
 redact_hidden(out / "redact-hidden.pdf")
 redact_unmeasured(out / "redact-unmeasured.pdf")
+xfa_scripts(out / "xfa-scripts.pdf")
 subprocess.run(["qpdf", "--encrypt", "", "owner-secret", "256", "--modify=none", "--",
                 str(out / "sample.pdf"), str(out / "owner-locked.pdf")], check=True)
 subprocess.run(["qpdf", "--encrypt", "open-sesame", "owner-secret", "256", "--",

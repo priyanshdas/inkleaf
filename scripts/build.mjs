@@ -204,6 +204,12 @@ function copyStatic() {
   }
   copy(nm('tesseract.js', 'LICENSE.md'), path.join(ocr, 'LICENSE.md'));
 
+  // QuickJS, the sandbox XFA form scripts run in
+  const quickjs = path.join(renderer, 'vendor', 'quickjs');
+  copy(nm('@jitl', 'quickjs-wasmfile-release-asyncify', 'dist', 'emscripten-module.wasm'), path.join(quickjs, 'quickjs.wasm'));
+  // its licence covers both QuickJS (Bellard and Gordon) and quickjs-emscripten
+  copy(nm('@jitl', 'quickjs-wasmfile-release-asyncify', 'LICENSE'), path.join(quickjs, 'LICENSE'));
+
   // HarfBuzz's font subsetter, for writing fonts into PDFs
   copy(nm('harfbuzzjs', 'dist', 'harfbuzz-subset.wasm'), path.join(renderer, 'vendor', 'harfbuzz', 'harfbuzz-subset.wasm'));
   copy(nm('harfbuzzjs', 'LICENSE'), path.join(renderer, 'vendor', 'harfbuzz', 'LICENSE'));
@@ -267,6 +273,23 @@ const targets = [
     outfile: path.join(out, 'renderer', 'core-worker.js'),
     platform: 'browser',
     format: 'esm',
+  },
+  // XFA form scripts: the worker holding the sandbox, and the form engine
+  // that runs inside it (src/renderer/xfa/scripting.ts)
+  {
+    ...common,
+    entryPoints: [r('src', 'renderer', 'xfa', 'script-worker.ts')],
+    outfile: path.join(out, 'renderer', 'script-worker.js'),
+    platform: 'browser',
+    format: 'esm',
+  },
+  {
+    ...common,
+    entryPoints: [r('src', 'renderer', 'xfa', 'engine', 'sandbox.ts')],
+    outfile: path.join(out, 'renderer', 'xfa-engine.js'),
+    platform: 'neutral',
+    format: 'iife',
+    target: 'es2020',
   },
 ];
 

@@ -1587,6 +1587,13 @@
   "0ymr5ro": "Ce fichier n’est pas un XML lisible.",
   "000wn1y": "Les réponses de « {name} » sont dans le formulaire. Enregistrez pour les garder.",
   "01htewn": "Les réponses du formulaire seront remplacées par celles de « {name} ». C’est irréversible, mais rien n’est enregistré tant que vous n’enregistrez pas.",
-  "0wb6hps": "Ce n’est pas un formulaire XFA."
+  "0wb6hps": "Ce n’est pas un formulaire XFA.",
+  "0aqa9v6": "Impossible de remettre le formulaire en page",
+  "05k1zq7": "Message du formulaire",
+  "0r5wqai": "Non",
+  "1pg3876": "La valeur n’est pas valide.",
+  "07dfi7a": "Ce champ est obligatoire.",
+  "190pqag": "Formulaire XFA : saisissez vos réponses et enregistrez comme d’habitude. Ses propres boutons, totaux et vérifications fonctionnent aussi.",
+  "1dudzcg": "Oui"
  }
 }

@@ -21,11 +21,12 @@ interface CoreExports {
   ik_repair(ptr: number, len: number): number;
   ik_xfa_packets(ptr: number, len: number): number;
   ik_xfa_set_data(ptr: number, len: number, dataPtr: number, dataLen: number): number;
+  ik_xfa_set_packets(ptr: number, len: number, reqPtr: number, reqLen: number): number;
 }
 
 export interface CoreRequest {
   id: number;
-  op: 'inspect' | 'decrypt' | 'redact' | 'finalize' | 'font' | 'compress' | 'protect' | 'repair' | 'xfa-packets' | 'xfa-set-data';
+  op: 'inspect' | 'decrypt' | 'redact' | 'finalize' | 'font' | 'compress' | 'protect' | 'repair' | 'xfa-packets' | 'xfa-set-data' | 'xfa-set-packets';
   pdf: Uint8Array;
   /** Password for decrypt, JSON jobs for redact, JSON request for font, XML for xfa-set-data. */
   arg?: string;
@@ -73,6 +74,7 @@ function run(c: CoreExports, request: CoreRequest): CoreResponse {
       case 'repair': status = c.ik_repair(pdfPtr, pdfLen); break;
       case 'xfa-packets': status = c.ik_xfa_packets(pdfPtr, pdfLen); break;
       case 'xfa-set-data': status = c.ik_xfa_set_data(pdfPtr, pdfLen, argPtr, argLen); break;
+      case 'xfa-set-packets': status = c.ik_xfa_set_packets(pdfPtr, pdfLen, argPtr, argLen); break;
     }
   } finally {
     c.ik_free(pdfPtr, pdfLen);

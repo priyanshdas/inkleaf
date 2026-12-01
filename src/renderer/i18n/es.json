@@ -1587,6 +1587,13 @@
   "0ymr5ro": "Ese archivo no es un XML legible.",
   "000wn1y": "Las respuestas de “{name}” ya están en el formulario. Guarda para conservarlas.",
   "01htewn": "Las respuestas del formulario se reemplazarán por las de “{name}”. No se puede deshacer, pero no se guarda nada hasta que guardes.",
-  "0wb6hps": "Esto no es un formulario XFA."
+  "0wb6hps": "Esto no es un formulario XFA.",
+  "0aqa9v6": "No se pudo volver a componer el formulario",
+  "05k1zq7": "Mensaje del formulario",
+  "0r5wqai": "No",
+  "1pg3876": "El valor no es válido.",
+  "07dfi7a": "Este campo es obligatorio.",
+  "190pqag": "Formulario XFA: escribe tus respuestas y guarda como siempre. Sus propios botones, sumas y comprobaciones también funcionan.",
+  "1dudzcg": "Sí"
  }
 }

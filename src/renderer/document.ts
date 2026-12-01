@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { scriptsOf } from './xfa/scripting';
 import { t } from '../shared/i18n';
 import { newId } from './geometry';
 import { loadPdf, PageInfo, PDFDocumentProxy, readPageInfo } from './pdf';
@@ -53,6 +54,12 @@ export class EditorDoc extends EventTarget {
   name = 'Untitled.pdf';
   path: string | null = null;
   mainSource = '';
+  /**
+   * An XFA form laid out again for its scripts (rows added, parts shown) is
+   * opened from a copy made for showing it; saving starts from the file as it
+   * was, so the form's own template goes back unchanged (xfa.ts saveXfa).
+   */
+  xfaSaveBase: Uint8Array | null = null;
   /** Set when the original file was password-protected or locked. */
   wasProtected = false;
 
@@ -245,7 +252,11 @@ export class EditorDoc extends EventTarget {
   }
 
   destroy() {
-    for (const s of this.sources.values()) s.pdf.loadingTask.destroy();
+    for (const s of this.sources.values()) {
+      // an XFA form's scripts stop with it
+      scriptsOf(s.pdf)?.destroy();
+      s.pdf.loadingTask.destroy();
+    }
     this.sources.clear();
   }
 

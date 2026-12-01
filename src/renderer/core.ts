@@ -120,6 +120,11 @@ export const core = {
     return expectPdf(await call('xfa-set-data', pdf, datasets));
   },
 
+  /** The form with some of its packets replaced (template, datasets…), added after the original bytes. */
+  async xfaSetPackets(pdf: Uint8Array, packets: { name: string; xml: string }[]): Promise<Uint8Array> {
+    return expectPdf(await call('xfa-set-packets', pdf, JSON.stringify(packets)));
+  },
+
   /** The font file embedded for `name` on a page (zero-based), if it's one we can reuse. */
   async fontFile(pdf: Uint8Array, page: number, name: string): Promise<{ data: Uint8Array; kind: string; baseFont: string }> {
     const r = await call('font', pdf, JSON.stringify({ page, name }));

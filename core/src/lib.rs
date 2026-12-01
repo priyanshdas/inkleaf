@@ -592,3 +592,25 @@ pub unsafe extern "C" fn ik_xfa_set_data(pdf: *const u8, pdf_len: usize, data: *
     let datasets = String::from_utf8_lossy(slice(data, data_len)).into_owned();
     finish(xfa::set_data(bytes, &datasets).map(|out| (out, "{}".into())))
 }
+
+/// `packets` is JSON: `[{"name": "template", "xml": "<template …>…</template>"}, …]`.
+///
+/// # Safety
+/// Both pointer/length pairs must describe readable regions of wasm memory.
+#[no_mangle]
+pub unsafe extern "C" fn ik_xfa_set_packets(pdf: *const u8, pdf_len: usize, req: *const u8, req_len: usize) -> i32 {
+    #[derive(Deserialize)]
+    struct Packet {
+        name: String,
+        xml: String,
+    }
+    let bytes = slice(pdf, pdf_len);
+    let result = serde_json::from_slice::<Vec<Packet>>(slice(req, req_len))
+        .map_err(|e| format!("Bad packets: {e}"))
+        .and_then(|list| {
+            let pairs: Vec<(String, String)> = list.into_iter().map(|p| (p.name, p.xml)).collect();
+            xfa::set_packets(bytes, &pairs)
+        })
+        .map(|out| (out, "{}".into()));
+    finish(result)
+}

@@ -35,9 +35,11 @@ While 4.0 is built, 3.4.0 brings the last big features to the current app.
       XFA form:
   - [x] Fill a form from a data file, and save just the data (File › Import
         Form Data and Export Form Data), encrypted forms included
-  - [ ] The form's own calculations and checks, and fields that show and hide
-  - [ ] Validate buttons and the form's own messages
-  - [ ] "Add row" and growing sections
+  - [x] The form's own scripts (FormCalc and JavaScript), safely sandboxed:
+        calculations, checks, and fields that show, hide and lock
+  - [x] Validate buttons and the form's own messages
+  - [x] "Add row" buttons
+  - [ ] Sections that grow with their text, and hidden parts that close up
   - [ ] The 2D barcodes government forms print from your answers
   - [ ] XFA signatures
 - [x] **Change repeated parts of every page at once.** InkLeaf finds what sits

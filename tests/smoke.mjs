@@ -14,6 +14,7 @@ import { startFakeLlamaDownloads } from './fake-llama.mjs';
 import { makeFakeScanner, png as fakePng } from './fake-scanner.mjs';
 import { makeFakeEscl } from './fake-escl.mjs';
 import { execFileSync, spawn } from 'node:child_process';
+import http from 'node:http';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -3578,6 +3579,129 @@ async function xfaHolds(file, text) {
   return { pure, found };
 }
 
+/** The value of a field, by its name in the form, as on screen (the first one found). */
+async function xfaValue(win, name, nth = 0) {
+  return win.evaluate(([n, i]) => {
+    const box = [...document.querySelectorAll(`.page-forms .xfaLayer [xfaname="${n}"]`)][i];
+    const input = box?.querySelector('input, select, textarea');
+    if (!input) return null;
+    return input.type === 'checkbox' || input.type === 'radio' ? input.checked : input.value;
+  }, [name, nth]);
+}
+
+async function xfaFill(win, name, value, nth = 0) {
+  const input = win.locator(`.page-forms .xfaLayer [xfaname="${name}"] input`).nth(nth);
+  await input.scrollIntoViewIfNeeded();
+  await input.fill(String(value));
+  await input.press('Tab');
+}
+
+/** Waits until the form's scripts are running and have nothing left to do. */
+async function xfaSettled(win) {
+  await win.waitForFunction(() => !!window.__inkleaf.xfaScripts?.(), null, { timeout: 30000 });
+  // a form's own message box would wait for an answer: give up rather than hang
+  await win.evaluate(async () => {
+    const s = window.__inkleaf.xfaScripts();
+    await Promise.race([(async () => { await s.ready; await s.flush(); })(), new Promise((r) => setTimeout(r, 20000))]);
+  });
+}
+
+async function xfaScriptsTest() {
+  console.log('\nXFA form scripts (xfa-scripts.pdf)');
+  // anything the hostile script manages to send ends up here
+  const hits = [];
+  const server = http.createServer((req, res) => { hits.push(req.url); res.end('leaked'); });
+  await new Promise((resolve) => server.listen(47391, '127.0.0.1', resolve));
+  const { app, win, errors } = await launch(path.join(fixtures, 'xfa-scripts.pdf'));
+  if (process.env.XFA_DEBUG) win.on('console', (m) => console.log('   console:', m.type(), m.text().slice(0, 200)));
+  try {
+    await waitForPages(win);
+    await win.waitForSelector('.page-forms .xfaLayer [xfaname="Qty"] input', { state: 'attached', timeout: 30000 });
+    await xfaSettled(win);
+    const failed = await win.evaluate(() => window.__inkleaf.xfaScripts().failed);
+    check('the form\'s scripts start', !failed);
+
+    // FormCalc: each row's amount, and the total of every row
+    check('a row\'s amount is worked out when the form opens (2 × 10)', await xfaValue(win, 'Amount') === '20', await xfaValue(win, 'Amount'));
+    check('the total too', await xfaValue(win, 'Total') === '20');
+    await xfaFill(win, 'Qty', 3);
+    await xfaSettled(win);
+    check('changing the quantity changes the amount', await xfaValue(win, 'Amount') === '30', await xfaValue(win, 'Amount'));
+    check('and the total', await xfaValue(win, 'Total') === '30');
+
+    // JavaScript: "Add row" adds an instance; the form is laid out again with it
+    const before = await win.evaluate(() => window.__inkleaf.getDoc());
+    await win.locator('.page-forms .xfaLayer [xfaname="AddRow"] button').click();
+    await win.waitForFunction(() => document.querySelectorAll('.page-forms .xfaLayer [xfaname="Qty"]').length === 2, null, { timeout: 30000 }).catch(() => {});
+    check('"Add row" adds a row', (await win.locator('.page-forms .xfaLayer [xfaname="Qty"]').count()) === 2);
+    check('the first row keeps its answers', await xfaValue(win, 'Qty') === '3' && await xfaValue(win, 'Amount') === '30');
+    check('it stays in the same tab', await win.evaluate(() => window.__inkleaf.tabCount()) === 1);
+    void before;
+    await xfaSettled(win);
+    await xfaFill(win, 'Qty', 5, 1);
+    await xfaFill(win, 'Price', 20, 1);
+    await xfaSettled(win);
+    check('the new row works out its own amount', await xfaValue(win, 'Amount', 1) === '100', await xfaValue(win, 'Amount', 1));
+    check('the total adds up every row', await xfaValue(win, 'Total') === '130', await xfaValue(win, 'Total'));
+
+    // a box that shows a field the form starts with hidden
+    check('the code field starts hidden', (await win.locator('.page-forms .xfaLayer [xfaname="Code"]').count()) === 0);
+    await win.locator('.page-forms .xfaLayer [xfaname="Discount"] input').check();
+    await win.waitForSelector('.page-forms .xfaLayer [xfaname="Code"] input', { timeout: 30000 }).catch(() => {});
+    await xfaSettled(win);
+    check('ticking the box shows it', (await win.locator('.page-forms .xfaLayer [xfaname="Code"] input').count()) === 1);
+    check('the answers so far are still there', await xfaValue(win, 'Total') === '130' && await xfaValue(win, 'Discount') === true);
+
+    // the form's own check and its message
+    await xfaFill(win, 'Code', 'abc');
+    await xfaSettled(win);
+    await win.waitForSelector('.toast', { timeout: 5000 }).catch(() => {});
+    const toastText = await win.evaluate(() => [...document.querySelectorAll('.toast')].map((t) => t.textContent).join(' '));
+    check('a value the form turns down gets its own message', /6 capital letters/.test(toastText), toastText);
+    check('and the field is marked', await win.evaluate(() => !!document.querySelector('.page-forms .xfa-problem [xfaname="Code"], .page-forms [xfaname="Code"].xfa-problem')));
+    await xfaFill(win, 'Code', 'ABCDEF');
+    await xfaSettled(win);
+    check('a good value clears the mark', await win.evaluate(() => !document.querySelector('.page-forms [xfaname="Code"].xfa-problem')));
+
+    // the form's message box, with its own buttons
+    await win.locator('.page-forms .xfaLayer [xfaname="Check"] button').click();
+    await win.waitForSelector('.modal', { timeout: 15000 });
+    const box = await win.textContent('.modal');
+    check('the form\'s message box shows, with its title and buttons', /Order check/.test(box) && /Big order/.test(box) && /Yes/.test(box) && /No/.test(box) && /Cancel/.test(box), box);
+    await modalButton(win, 'Yes');
+    await xfaSettled(win);
+    if (shots) await win.screenshot({ path: path.join(shots, 'xfa-scripts.png') });
+
+    // the sandbox: nothing reaches the network or the app
+    const leak = await xfaValue(win, 'Leak');
+    check('a form\'s script has no fetch, XMLHttpRequest, require, process, WebSocket, window or document', leak === Array(10).fill('undefined').join(','), leak);
+    check('FormCalc\'s Get can\'t fetch anything', !(await xfaValue(win, 'LeakFc')));
+    await new Promise((r) => setTimeout(r, 500));
+    check('nothing the form tried reached the network', hits.length === 0, hits.join(', '));
+
+    // saved: still an XFA form, with every answer, and its own template
+    const file = path.join(out, 'xfa-scripts-saved.pdf');
+    const warnings = await save(win, file);
+    check('saved without warnings', warnings.length === 0, warnings.join('; '));
+    const back = await xfaHolds(file, '130');
+    check('the saved form is still an XFA form, the new row\'s total in it', back.pure && back.found, JSON.stringify(back));
+    const saved = fs.readFileSync(file);
+    const original = fs.readFileSync(path.join(fixtures, 'xfa-scripts.pdf'));
+    check('the saved file is the original with the answers added after it', saved.subarray(0, original.length).equals(original));
+    const template = await win.evaluate(async (bytes) => {
+      const core = await window.__inkleaf.core();
+      const packets = await core.xfaPackets(new Uint8Array(bytes));
+      return packets.map((p) => p.xml).join('');
+    }, [...saved]);
+    check('the form keeps its own template (the code field hidden until the box is ticked)', /name="Code"[^>]*presence="hidden"/.test(template));
+    check('the saved data has every answer, the new row\'s and the code too', /<Qty>5<\/Qty>/.test(template) && /<Price>20<\/Price>/.test(template) && /<Code>ABCDEF<\/Code>/.test(template) && /<Discount>1<\/Discount>/.test(template), template.slice(template.indexOf('<xfa:data')).slice(0, 400));
+    check('no errors', errors.length === 0, errors.join('; '));
+  } finally {
+    server.close();
+    await quit(app, win);
+  }
+}
+
 async function xfaDataTest() {
   console.log('\nXFA form data in and out (xfa-imm1344e.pdf)');
   const { app, win, errors } = await launch(path.join(fixtures, 'xfa-imm1344e.pdf'));
@@ -3585,7 +3709,7 @@ async function xfaDataTest() {
   await win.waitForSelector('.page-forms .xfaLayer input', { state: 'attached', timeout: 30000 });
   const field = win.locator('.page-forms .xfaLayer input[type="text"]:not([readonly]):visible').nth(3);
   await field.scrollIntoViewIfNeeded();
-  await field.fill('W123');
+  await field.fill('1962');
   await field.press('Tab');
 
   // export: the answers as an XML file, the data element on its own
@@ -3595,12 +3719,12 @@ async function xfaDataTest() {
   for (let i = 0; i < 100 && !fs.existsSync(xml); i++) await new Promise((r) => setTimeout(r, 200));
   const exported = fs.existsSync(xml) ? fs.readFileSync(xml, 'utf8') : '';
   check('the data is saved as an XML file', exported.startsWith('<?xml'), exported.slice(0, 80));
-  check('it has what was typed', exported.includes('W123'));
+  check('it has what was typed', exported.includes('1962'));
   check('it is the form\'s data on its own, not the whole form', !/<template|<xdp:xdp|<config/.test(exported));
 
   // import: changed data comes back into the form
   const changed = path.join(out, 'xfa-data-changed.xml');
-  fs.writeFileSync(changed, exported.replace('W123', 'IM42'));
+  fs.writeFileSync(changed, exported.replace('1962', '1963'));
   const before = await win.evaluate(() => { window.__before = window.__inkleaf.getDoc(); return window.__before.name; });
   await stubDialog(app, 'showOpenDialog', [changed]);
   await win.evaluate(() => { void window.__inkleaf.run('form-data-import'); });
@@ -3609,11 +3733,11 @@ async function xfaDataTest() {
   await modalButton(win, 'Replace');
   await win.waitForFunction(() => window.__inkleaf.getDoc() && window.__inkleaf.getDoc() !== window.__before, null, { timeout: 30000 });
   await win.waitForSelector('.page-forms .xfaLayer input', { state: 'attached', timeout: 30000 });
-  await win.waitForFunction(() => [...document.querySelectorAll('.page-forms .xfaLayer input')].some((el) => el.value === 'IM42'), null, { timeout: 20000 }).catch(() => {});
+  await win.waitForFunction(() => [...document.querySelectorAll('.page-forms .xfaLayer input')].some((el) => el.value === '1963'), null, { timeout: 20000 }).catch(() => {});
   const after = await win.evaluate(() => ({
     name: window.__inkleaf.getDoc().name,
     dirty: window.__inkleaf.getDoc().dirty,
-    shown: [...document.querySelectorAll('.page-forms .xfaLayer input')].some((el) => el.value === 'IM42'),
+    shown: [...document.querySelectorAll('.page-forms .xfaLayer input')].some((el) => el.value === '1963'),
     tabs: document.querySelectorAll('.tab').length,
   }));
   check('the imported answer shows in the form', after.shown);
@@ -3622,7 +3746,7 @@ async function xfaDataTest() {
   const file = path.join(out, 'xfa-imported.pdf');
   const warnings = await save(win, file);
   check('saved without warnings', warnings.length === 0, warnings.join('; '));
-  const back = await xfaHolds(file, 'IM42');
+  const back = await xfaHolds(file, '1963');
   check('the saved file is still an XFA form, with the imported answer', back.pure && back.found, JSON.stringify(back));
 
   // data for another form: it asks first, and Cancel leaves the form alone
@@ -3674,9 +3798,36 @@ async function xfaTest() {
   // type an answer: the document has something to save
   const field = win.locator('.page-forms .xfaLayer input[type="text"]:not([readonly]):visible').nth(3);
   await field.scrollIntoViewIfNeeded();
-  await field.fill('INKL');
+  await field.fill('1961');
   await win.waitForTimeout(200);
   check('typing marks the form unsaved', await win.evaluate(() => window.__inkleaf.getDoc().dirty));
+
+  // the form's own scripts: they start, fill in the header, and its Validate button works
+  const started = Date.now();
+  await xfaSettled(win);
+  const scripts = await win.evaluate(() => ({ failed: window.__inkleaf.xfaScripts().failed, nodes: window.__inkleaf.xfaScripts().states.size }));
+  check('the form\'s scripts start', !scripts.failed && scripts.nodes > 600, `${JSON.stringify(scripts)} after ${Date.now() - started} ms`);
+  const header = await win.evaluate(() => [...window.__inkleaf.xfaScripts().states.values()].find((x) => x.path.some((p) => p[0] === 'appHeader') && x.value)?.value);
+  check('its scripts fill in the page header from the answers', /Gauss/.test(header ?? ''), header);
+  await win.locator('.page-forms .xfaLayer [xfaname="btnValidate"] button').first().click();
+  // the form says what's wrong in its own words, one message after another,
+  // as in Acrobat: the sample's year of birth (1777) is before what it takes
+  const told = [];
+  for (let i = 0; i < 12; i++) {
+    const open = await win.waitForSelector('.modal', { timeout: i ? 4000 : 30000 }).then(() => true, () => false);
+    if (!open) break;
+    told.push(await win.evaluate(() => document.querySelector('.modal')?.textContent ?? ''));
+    if (shots && /Date of Birth/.test(told.at(-1))) await win.screenshot({ path: path.join(shots, 'xfa-validate.png') });
+    await win.click('.modal .btn-primary, .modal button:has-text("OK")');
+    await win.waitForFunction(() => !document.querySelector('.modal'), null, { timeout: 5000 }).catch(() => {});
+  }
+  if (process.env.XFA_DEBUG) console.log(told.join('\n----\n'));
+  check('the form says what to fix, in its own words', told.some((m) => /Validation Error/.test(m) && /Part 1/.test(m)) && !told.some((m) => /undefined|\[object/.test(m)), told.join(' | '));
+  await win.waitForFunction(() => !!document.activeElement?.closest('.xfaLayer [xfaname]'), null, { timeout: 30000 }).catch(() => {});
+  const focused = await win.evaluate(() => document.activeElement?.closest('[xfaname]')?.getAttribute('xfaname'));
+  check('its Validate button goes to the first answer to fix', !!focused && focused !== 'btnValidate', focused);
+  const flag = await win.evaluate(() => [...window.__inkleaf.xfaScripts().states.values()].find((x) => x.path.at(-1)[0] === 'ApplicationValidatedFlagMirror')?.value);
+  check('and records the result, as the office expects', flag === 'No', flag);
 
   // only selecting and panning: the other tools need a regular copy
   const locked = await win.evaluate(() => window.__inkleaf.editor.canUseTool?.('rect') === false);
@@ -3686,7 +3837,7 @@ async function xfaTest() {
   const file = path.join(out, 'xfa-filled.pdf');
   const warnings = await save(win, file);
   check('saved without warnings', warnings.length === 0, warnings.join('; '));
-  const back = await xfaHolds(file, 'INKL');
+  const back = await xfaHolds(file, '1961');
   check('the saved file is still an XFA form', back.pure);
   check('the typed answer is in the saved form', back.found);
 
@@ -3708,10 +3859,10 @@ async function xfaTest() {
   const regular = path.join(out, 'xfa-regular.pdf');
   await save(win, regular);
   const text = execFileSync('pdftotext', [regular, '-']).toString();
-  const regularInfo = await xfaHolds(regular, 'INKL');
+  const regularInfo = await xfaHolds(regular, '1961');
   check('the regular copy has the same number of pages', (await win.evaluate(() => window.__inkleaf.getDoc().pages.length)) === 7);
   check('the regular copy is not an XFA form', !regularInfo.pure);
-  check('the regular copy has the answers and the form text', text.includes('INKL') && /sponsor/i.test(text), text.slice(0, 120));
+  check('the regular copy has the answers and the form text', text.includes('1961') && /sponsor/i.test(text), text.slice(0, 120));
   check('the regular copy has no "JavaScript disabled" line', !/javascript has been disabled/i.test(text));
   check('no errors', errors.length === 0, errors.join(' | '));
   await quit(app, win);
@@ -3961,7 +4112,7 @@ async function recoveryRaceTest() {
 // ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, scaninsert, recoveryrace) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, hybrid: hybridFormTest, pdf20: pdf20Test, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, hybrid: hybridFormTest, pdf20: pdf20Test, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }

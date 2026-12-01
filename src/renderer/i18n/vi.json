@@ -1587,6 +1587,13 @@
   "0ymr5ro": "Tệp đó không phải XML đọc được.",
   "000wn1y": "Câu trả lời từ “{name}” đã có trong biểu mẫu. Hãy lưu để giữ lại.",
   "01htewn": "Câu trả lời trong biểu mẫu sẽ được thay bằng câu trả lời từ “{name}”. Không thể hoàn tác, nhưng chưa có gì được lưu cho đến khi bạn lưu.",
-  "0wb6hps": "Đây không phải biểu mẫu XFA."
+  "0wb6hps": "Đây không phải biểu mẫu XFA.",
+  "0aqa9v6": "Không thể dàn trang lại biểu mẫu",
+  "05k1zq7": "Thông báo từ biểu mẫu",
+  "0r5wqai": "Không",
+  "1pg3876": "Giá trị không hợp lệ.",
+  "07dfi7a": "Trường này là bắt buộc.",
+  "190pqag": "Biểu mẫu XFA: nhập câu trả lời và lưu như bình thường. Các nút, phép cộng và kiểm tra riêng của nó cũng hoạt động.",
+  "1dudzcg": "Có"
  }
 }

@@ -24,6 +24,7 @@
     "i18n": "node scripts/i18n.mjs",
     "test": "node scripts/build.mjs && node tests/smoke.mjs",
     "test:core": "cd core && cargo test",
+    "test:formcalc": "node tests/formcalc.mjs",
     "dist": "node scripts/build.mjs && electron-builder --publish never",
     "dist:win": "node scripts/build.mjs && electron-builder --win --publish never",
     "dist:win:test": "node scripts/build.mjs && electron-builder --win nsis --publish never -c.compression=store",
@@ -276,7 +277,9 @@
   },
   "desktopName": "inkleaf.desktop",
   "dependencies": {
+    "@jitl/quickjs-wasmfile-release-asyncify": "0.32.0",
     "@vercel/blob": "2.8.2",
-    "electron-updater": "6.8.10"
+    "electron-updater": "6.8.10",
+    "quickjs-emscripten-core": "0.32.0"
   }
 }

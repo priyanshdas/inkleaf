@@ -15,6 +15,7 @@ import { t } from '../shared/i18n';
 import { core } from './core';
 import type { EditorDoc } from './document';
 import { xfaOf } from './xfa';
+import { scriptsOf } from './xfa/scripting';
 
 export const XFA_NS = 'http://www.xfa.org/schema/xfa-data/1.0/';
 const XDP_NS = 'http://ns.adobe.com/xdp/';
@@ -44,11 +45,34 @@ export function lenientXml(text: string): string {
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
 }
 
+/** The usual XFA prefixes, for files that use one without saying what it is. */
+const KNOWN_PREFIXES: Record<string, string> = {
+  xfa: XFA_NS,
+  xdp: XDP_NS,
+  xsi: 'http://www.w3.org/2001/XMLSchema-instance',
+  xhtml: 'http://www.w3.org/1999/xhtml',
+  dd: 'http://ns.adobe.com/data-description/',
+};
+
+/** Declares, on the root element, any of those prefixes the text uses but never declares. */
+export function declarePrefixes(text: string): string {
+  const missing = Object.entries(KNOWN_PREFIXES)
+    .filter(([p]) => new RegExp(`[<\\s]${p}:`).test(text) && !text.includes(`xmlns:${p}=`))
+    .map(([p, ns]) => ` xmlns:${p}="${ns}"`)
+    .join('');
+  if (!missing) return text;
+  // after the root element's name (past any <?xml …?> and comments before it)
+  const root = /<(?![?!])[A-Za-z_][\w.:-]*/.exec(text);
+  if (!root) return text;
+  const at = root.index + root[0].length;
+  return text.slice(0, at) + missing + text.slice(at);
+}
+
 function parseXml(text: string): XMLDocument {
-  const clean = text.replace(/^﻿/, '').trimStart();
+  const clean = text.replace(/^\uFEFF/, '').trimStart();
   const failed = (xml: XMLDocument) => xml.getElementsByTagName('parsererror').length > 0;
   let xml = new DOMParser().parseFromString(clean, 'application/xml');
-  if (failed(xml)) xml = new DOMParser().parseFromString(lenientXml(clean), 'application/xml');
+  if (failed(xml)) xml = new DOMParser().parseFromString(declarePrefixes(lenientXml(clean)), 'application/xml');
   if (failed(xml)) throw new Error(t('That file isn’t readable XML.'));
   return xml;
 }
@@ -76,6 +100,9 @@ export function importedRoot(text: string): Element {
 async function currentDatasets(doc: EditorDoc): Promise<XMLDocument | null> {
   const pdf = xfaOf(doc);
   if (!pdf) return null;
+  // with the form's scripts running, their engine has the data, scripts' changes included
+  const running = await scriptsOf(pdf)?.datasets();
+  if (running) return parseXml(running);
   const packets = await readPackets(await pdf.saveDocument());
   const text = packets.get('datasets');
   return text ? parseXml(text) : null;
@@ -138,7 +165,9 @@ export async function importXfaData(doc: EditorDoc, text: string): Promise<{ byt
   const source = doc.sources.get(doc.mainSource);
   if (!source || !xfaOf(doc)) throw new Error(t('This isn’t an XFA form.'));
   const data = importedRoot(text);
-  const expected = await formDataName(source.bytes);
-  const bytes = await withXfaData(source.bytes, data);
+  // from the file as it was: a copy laid out for the form's scripts isn't what's saved
+  const base = doc.xfaSaveBase ?? source.bytes;
+  const expected = await formDataName(base);
+  const bytes = await withXfaData(base, data);
   return { bytes, otherForm: !!expected && expected !== data.localName };
 }

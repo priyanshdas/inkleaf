@@ -23,6 +23,8 @@ import { loadFontMetrics } from './fonts';
 import { FormLayer, SignFieldRequest } from './forms';
 import { sidebarResizer } from './side-resize';
 import { XfaBar, XfaPages, xfaOf, xfaToRegularPdf } from './xfa';
+import { core } from './core';
+import { scriptsOf } from './xfa/scripting';
 import { newId } from './geometry';
 import { Inspector } from './inspector';
 import {
@@ -91,7 +93,7 @@ const viewer: Viewer = new Viewer($('#viewport'), $('#pages'), {
 const editor = new Editor(viewer, getDoc);
 const forms = new FormLayer(viewer, getDoc);
 // XFA forms: laid out over their pages to be filled in (xfa.ts)
-const xfaPages = new XfaPages(getDoc, (d) => d.markUnsaved());
+const xfaPages = new XfaPages(getDoc, (d) => d.markUnsaved(), (d) => void regrowForm(d));
 const xfaBar = new XfaBar($('#workspace'), () => void run('save-regular'));
 // an XFA form can only keep what's typed into it: the other tools work on a regular copy
 editor.canUseTool = (tool) => !xfaOf(doc) || tool === 'select' || tool === 'hand';
@@ -659,6 +661,29 @@ async function saveRegular(form: EditorDoc) {
   copy.markUnsaved();
   addTab(copy);
   toast(t('Here’s a regular PDF copy of the form. Every tool works on it; save it to keep it.'), 'success', 7000);
+}
+
+/**
+ * A form whose own scripts added or took away rows ("Add another child"):
+ * its data goes into the file and the form is laid out again from it, so
+ * the new rows appear (pdf.js lays a form out once, from its data).
+ */
+let regrowing: Promise<void> = Promise.resolve();
+function regrowForm(form: EditorDoc) {
+  regrowing = regrowing.then(async () => {
+    const pdf = xfaOf(form);
+    const scripts = scriptsOf(pdf);
+    const source = form.sources.get(form.mainSource);
+    if (!pdf || !scripts || !source || !tabs.some((x) => x.doc === form)) return;
+    const packets = await scripts.layoutPackets();
+    if (!packets) return;
+    const bytes = await core.xfaSetPackets(source.bytes, [{ name: 'template', xml: packets.template }, { name: 'datasets', xml: packets.datasets }]);
+    const next = await EditorDoc.open(bytes, form.name, form.path);
+    next.xfaSaveBase = form.xfaSaveBase ?? source.bytes;
+    // it follows something the person did (a row added, a box ticked)
+    next.markUnsaved();
+    replaceTabDoc(form, next);
+  }).catch((err) => showError(t('Couldn’t lay the form out again'), err));
 }
 
 /** The text of an XML file, read as the encoding its first bytes say. */
@@ -2776,6 +2801,7 @@ async function start() {
     openFile: (file: OpenedFile) => openFile(file),
     exportBatch: async (d: EditorDoc, groups: string[][]) => (await import('./exporter')).exportBatch(d, groups),
     core: async () => (await import('./core')).core,
+    xfaScripts: () => scriptsOf(xfaOf(doc)),
   };
 }
 

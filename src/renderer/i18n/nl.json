@@ -1587,6 +1587,13 @@
   "0ymr5ro": "Dat bestand is geen leesbare XML.",
   "000wn1y": "De antwoorden uit “{name}” staan in het formulier. Sla op om ze te bewaren.",
   "01htewn": "De antwoorden in het formulier worden vervangen door die uit “{name}”. Dit kan niet ongedaan worden, maar er wordt niets opgeslagen totdat je opslaat.",
-  "0wb6hps": "Dit is geen XFA-formulier."
+  "0wb6hps": "Dit is geen XFA-formulier.",
+  "0aqa9v6": "Kon het formulier niet opnieuw opmaken",
+  "05k1zq7": "Bericht van het formulier",
+  "0r5wqai": "Nee",
+  "1pg3876": "De waarde is niet geldig.",
+  "07dfi7a": "Dit veld is verplicht.",
+  "190pqag": "XFA-formulier: vul je antwoorden in en sla op zoals altijd. De eigen knoppen, sommen en controles werken ook.",
+  "1dudzcg": "Ja"
  }
 }

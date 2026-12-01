@@ -1587,6 +1587,13 @@
   "0ymr5ro": "Diese Datei ist kein lesbares XML.",
   "000wn1y": "Die Antworten aus „{name}“ stehen jetzt im Formular. Speichere, um sie zu behalten.",
   "01htewn": "Die Antworten im Formular werden durch die aus „{name}“ ersetzt. Das lässt sich nicht rückgängig machen, aber gespeichert wird erst, wenn du speicherst.",
-  "0wb6hps": "Das ist kein XFA-Formular."
+  "0wb6hps": "Das ist kein XFA-Formular.",
+  "0aqa9v6": "Das Formular konnte nicht neu aufgebaut werden",
+  "05k1zq7": "Meldung des Formulars",
+  "0r5wqai": "Nein",
+  "1pg3876": "Der Wert ist ungültig.",
+  "07dfi7a": "Dieses Feld ist erforderlich.",
+  "190pqag": "XFA-Formular: Gib deine Antworten ein und speichere wie gewohnt. Seine eigenen Schaltflächen, Summen und Prüfungen funktionieren auch.",
+  "1dudzcg": "Ja"
  }
 }

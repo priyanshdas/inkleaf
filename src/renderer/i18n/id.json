@@ -1587,6 +1587,13 @@
   "0ymr5ro": "File itu bukan XML yang bisa dibaca.",
   "000wn1y": "Jawaban dari “{name}” sudah ada di formulir. Simpan untuk menyimpannya.",
   "01htewn": "Jawaban di formulir akan diganti dengan jawaban dari “{name}”. Ini tidak bisa dibatalkan, tetapi tidak ada yang disimpan sampai Anda menyimpan.",
-  "0wb6hps": "Ini bukan formulir XFA."
+  "0wb6hps": "Ini bukan formulir XFA.",
+  "0aqa9v6": "Tidak bisa menata ulang formulir",
+  "05k1zq7": "Pesan dari formulir",
+  "0r5wqai": "Tidak",
+  "1pg3876": "Nilainya tidak valid.",
+  "07dfi7a": "Kolom ini wajib diisi.",
+  "190pqag": "Formulir XFA: ketik jawaban Anda lalu simpan seperti biasa. Tombol, penjumlahan, dan pemeriksaannya sendiri juga berfungsi.",
+  "1dudzcg": "Ya"
  }
 }

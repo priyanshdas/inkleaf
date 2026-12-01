@@ -1587,6 +1587,13 @@
   "0ymr5ro": "Bu dosya okunabilir bir XML değil.",
   "000wn1y": "“{name}” içindeki yanıtlar forma eklendi. Korumak için kaydedin.",
   "01htewn": "Formdaki yanıtlar “{name}” içindekilerle değiştirilecek. Bu geri alınamaz, ancak siz kaydedene kadar hiçbir şey kaydedilmez.",
-  "0wb6hps": "Bu bir XFA formu değil."
+  "0wb6hps": "Bu bir XFA formu değil.",
+  "0aqa9v6": "Form yeniden düzenlenemedi",
+  "05k1zq7": "Formdan mesaj",
+  "0r5wqai": "Hayır",
+  "1pg3876": "Değer geçerli değil.",
+  "07dfi7a": "Bu alan zorunludur.",
+  "190pqag": "XFA formu: yanıtlarınızı yazın ve her zamanki gibi kaydedin. Formun kendi düğmeleri, toplamları ve denetimleri de çalışır.",
+  "1dudzcg": "Evet"
  }
 }

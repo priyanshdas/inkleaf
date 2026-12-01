@@ -13,14 +13,15 @@
 // (exporter.ts). "Save as a regular PDF" instead prints the filled pages to an
 // ordinary PDF, which every InkLeaf tool can then work on.
 //
-// What XFA can do that this can't: run the form's own scripts (sums that fill
-// themselves in, buttons that add rows, barcodes made from the answers).
+// The form's own scripts (sums that fill themselves in, fields that show and
+// hide, its Validate button) run in a sandbox: xfa/scripting.ts.
 
 import { XfaLayer, type PDFDocumentProxy, type PDFPageProxy } from 'pdfjs-dist';
 import { t } from '../shared/i18n';
 import type { EditorDoc } from './document';
 import { h, icon } from './ui';
 import type { PageView } from './viewer';
+import { FormScripts, scriptsOf, type FormPackets } from './xfa/scripting';
 
 /** The document's XFA form, or null if it's an ordinary PDF. */
 export function xfaOf(doc: EditorDoc | null | undefined): PDFDocumentProxy | null {
@@ -67,7 +68,23 @@ function hideScriptWarnings(root: HTMLElement) {
 export class XfaPages {
   private built = new WeakMap<PageView, { div: HTMLDivElement; page: PDFPageProxy }>();
 
-  constructor(private getDoc: () => EditorDoc | null, private onEdit: (doc: EditorDoc) => void) {}
+  constructor(
+    private getDoc: () => EditorDoc | null,
+    private onEdit: (doc: EditorDoc) => void,
+    /** The form's scripts added or took away rows: it needs writing and laying out again. */
+    private onStructure: (doc: EditorDoc) => void = () => undefined,
+  ) {}
+
+  /** The form's scripts, started the first time one of its pages is shown. */
+  scripts(doc: EditorDoc, pdf: PDFDocumentProxy): FormScripts {
+    const running = scriptsOf(pdf);
+    if (running) return running;
+    const source = doc.sources.get(doc.mainSource);
+    return new FormScripts(pdf, formPackets(source?.bytes ?? new Uint8Array()), {
+      onEdit: () => this.onEdit(doc),
+      onStructure: () => this.onStructure(doc),
+    });
+  }
 
   async layout(view: PageView): Promise<void> {
     const doc = this.getDoc();
@@ -87,6 +104,7 @@ export class XfaPages {
     view.forms.replaceChildren(div);
     XfaLayer.render({ viewport, div, xfaHtml: xfaHtml as never, annotationStorage: pdf.annotationStorage, linkService: linkService as never, intent: 'display' });
     hideScriptWarnings(div);
+    this.scripts(doc, pdf).attach(div);
     // anything typed, ticked or picked means there's something to save
     const changed = () => this.onEdit(doc);
     div.addEventListener('input', changed);
@@ -129,6 +147,15 @@ export async function xfaThumbnail(pdf: PDFDocumentProxy, page: PDFPageProxy, sc
   return wrap;
 }
 
+/** The parts of the form its scripts need, read from the file. */
+async function formPackets(bytes: Uint8Array): Promise<FormPackets> {
+  const { readPackets } = await import('./xfa-data');
+  const packets = await readPackets(bytes);
+  const template = packets.get('template');
+  if (!template) throw new Error('The form has no template');
+  return { template, datasets: packets.get('datasets') ?? '', config: packets.get('config') };
+}
+
 /**
  * The filled form as a PDF that's still an XFA form, the answers written into
  * it. With nothing typed since it was opened (just after its data was
@@ -136,6 +163,18 @@ export async function xfaThumbnail(pdf: PDFDocumentProxy, page: PDFPageProxy, sc
  * can't save a form nobody has touched, so it's returned unchanged.
  */
 export async function saveXfa(pdf: PDFDocumentProxy, original: Uint8Array): Promise<Uint8Array> {
+  // with its scripts running, the engine has every answer, and whatever the
+  // scripts keep in the data too: that's what goes in
+  const scripts = scriptsOf(pdf);
+  if (scripts && !scripts.failed) {
+    await scripts.flush();
+    await scripts.before('preSave');
+    const datasets = await scripts.datasets();
+    if (datasets) {
+      const { core } = await import('./core');
+      return core.xfaSetData(original, datasets);
+    }
+  }
   if (!pdf.annotationStorage.size) return original.slice();
   return pdf.saveDocument();
 }
@@ -310,7 +349,7 @@ export class XfaBar {
     this.el = h('div', { class: 'xfa-bar', role: 'note', hidden: true },
       icon('file-text'),
       h('span', { class: 'xfa-bar-text' },
-        t('XFA form: type your answers and save as usual. Its own buttons and sums don’t run here yet.')),
+        t('XFA form: type your answers and save as usual. Its own buttons, sums and checks work too.')),
       regular, close);
     regular.addEventListener('click', onRegular);
     close.addEventListener('click', () => {

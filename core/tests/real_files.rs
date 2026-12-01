@@ -157,3 +157,19 @@ fn new_xfa_data_in_an_encrypted_form_stays_encrypted() {
     assert!(appended.windows(8).any(|w| w == b"/Encrypt"), "the new trailer still points at the encryption");
     assert!(inspect(&out).unwrap().encrypted);
 }
+
+#[test]
+fn replaces_packets_in_a_form_kept_as_one_xdp_stream() {
+    let Some(pdf) = fixture("xfa-scripts.pdf") else { return };
+    let packets = inkleaf_core::xfa::packets(&pdf).unwrap();
+    assert_eq!(packets.len(), 1, "the whole form in one stream");
+    assert_eq!(packets[0].name, "xdp");
+    let template = "<template xmlns=\"http://www.xfa.org/schema/xfa-template/3.3/\"><subform name=\"order\"/></template>";
+    let data = "<xfa:datasets xmlns:xfa=\"http://www.xfa.org/schema/xfa-data/1.0/\"><xfa:data><order><Note>replaced</Note></order></xfa:data></xfa:datasets>";
+    let out = inkleaf_core::xfa::set_packets(&pdf, &[("template".into(), template.into()), ("datasets".into(), data.into())]).unwrap();
+    assert_eq!(&out[..pdf.len()], &pdf[..]);
+    let xdp = &inkleaf_core::xfa::packets(&out).unwrap()[0].xml;
+    assert!(xdp.contains("<subform name=\"order\"/></template>") && xdp.contains("<Note>replaced</Note>"));
+    assert!(xdp.contains("<config"), "the config is kept");
+    assert!(!xdp.contains("Add row"), "the old template is gone");
+}

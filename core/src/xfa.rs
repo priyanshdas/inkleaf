@@ -114,12 +114,7 @@ fn flate_stream(text: &str) -> CoreResult<Stream> {
 /// Puts `datasets` in place of the XDP document's own datasets packet, or
 /// adds it before the closing tag when there's none yet.
 pub fn replace_datasets_in_xdp(xdp: &str, datasets: &str) -> CoreResult<String> {
-    if let Some(start) = find_tag_start(xdp, "datasets") {
-        let end = find_close_end(xdp, start, "datasets").ok_or("The form's data part is damaged.")?;
-        return Ok(format!("{}{}{}", &xdp[..start], datasets, &xdp[end..]));
-    }
-    let close = xdp.rfind("</xdp:xdp>").ok_or("The form's XML is damaged.")?;
-    Ok(format!("{}{}{}", &xdp[..close], datasets, &xdp[close..]))
+    replace_packet_in_xdp(xdp, "datasets", datasets)
 }
 
 /// Where `<prefix:local` or `<local` opens (followed by space, `>` or `/`).
@@ -164,6 +159,13 @@ fn find_close_end(xml: &str, start: usize, local: &str) -> Option<usize> {
 /// The file with `datasets` (a whole `<xfa:datasets>` element) as the form's
 /// data, written as an incremental update after the original bytes.
 pub fn set_data(bytes: &[u8], datasets: &str) -> CoreResult<Vec<u8>> {
+    set_packets(bytes, &[("datasets".to_string(), datasets.to_string())])
+}
+
+/// The file with some of the form's packets replaced (each a whole element,
+/// like `<template …>…</template>`), as an incremental update. A packet the
+/// file doesn't have yet is added.
+pub fn set_packets(bytes: &[u8], packets: &[(String, String)]) -> CoreResult<Vec<u8>> {
     let prev = load(bytes, None)?;
     if prev.is_encrypted() {
         return Err("This PDF is locked with a password.".into());
@@ -173,30 +175,37 @@ pub fn set_data(bytes: &[u8], datasets: &str) -> CoreResult<Vec<u8>> {
 
     match found.home {
         XfaHome::Stream(id) => {
-            let xdp = stream_text(update.get_prev_documents(), id)?;
-            let changed = replace_datasets_in_xdp(&xdp, datasets)?;
-            update.new_document.set_object(id, Object::Stream(flate_stream(&changed)?));
+            let mut xdp = stream_text(update.get_prev_documents(), id)?;
+            for (name, xml) in packets {
+                xdp = replace_packet_in_xdp(&xdp, name, xml)?;
+            }
+            update.new_document.set_object(id, Object::Stream(flate_stream(&xdp)?));
         }
         XfaHome::ArrayObject(_, ref items) | XfaHome::ArrayInline(ref items) => {
-            let existing = items.chunks(2).find_map(|pair| match pair {
-                [name, Object::Reference(id)] if packet_name(name).as_deref() == Some("datasets") => Some(*id),
-                _ => None,
-            });
-            let stream = Object::Stream(flate_stream(datasets)?);
-            if let Some(id) = existing {
-                // the same object, newer version: nothing else needs to change
-                update.new_document.set_object(id, stream);
-            } else {
-                // a form saved without any data yet: add the packet before the
-                // template's partner ("form"), or else before the closing part
-                let id = update.new_document.add_object(stream);
-                let mut list = items.clone();
-                let names: Vec<Option<String>> = list.iter().step_by(2).map(packet_name).collect();
-                let at = names.iter().position(|n| n.as_deref() == Some("form"))
-                    .or_else(|| names.iter().position(|n| n.as_deref().is_some_and(|n| n.contains("</xdp:xdp>"))))
-                    .unwrap_or(names.len());
-                list.insert(at * 2, Object::Reference(id));
-                list.insert(at * 2, Object::String(b"datasets".to_vec(), lopdf::StringFormat::Literal));
+            let mut list = items.clone();
+            let mut list_changed = false;
+            for (name, xml) in packets {
+                let existing = list.chunks(2).find_map(|pair| match pair {
+                    [n, Object::Reference(id)] if packet_name(n).as_deref() == Some(name.as_str()) => Some(*id),
+                    _ => None,
+                });
+                let stream = Object::Stream(flate_stream(xml)?);
+                if let Some(id) = existing {
+                    // the same object, newer version: nothing else needs to change
+                    update.new_document.set_object(id, stream);
+                } else {
+                    // not there yet: add it before "form", or else before the closing part
+                    let id = update.new_document.add_object(stream);
+                    let names: Vec<Option<String>> = list.iter().step_by(2).map(packet_name).collect();
+                    let at = names.iter().position(|n| n.as_deref() == Some("form"))
+                        .or_else(|| names.iter().position(|n| n.as_deref().is_some_and(|n| n.contains("</xdp:xdp>"))))
+                        .unwrap_or(names.len());
+                    list.insert(at * 2, Object::Reference(id));
+                    list.insert(at * 2, Object::String(name.as_bytes().to_vec(), lopdf::StringFormat::Literal));
+                    list_changed = true;
+                }
+            }
+            if list_changed {
                 match found.home {
                     XfaHome::ArrayObject(array_id, _) => update.new_document.set_object(array_id, Object::Array(list)),
                     _ => {
@@ -220,6 +229,17 @@ pub fn set_data(bytes: &[u8], datasets: &str) -> CoreResult<Vec<u8>> {
     let mut out = Vec::new();
     update.save_to(&mut out).map_err(|e| format!("Couldn't write the PDF: {e}"))?;
     Ok(out)
+}
+
+/// Puts `packet` (a whole element) in place of the XDP document's packet of
+/// the same name, or adds it before the closing tag.
+pub fn replace_packet_in_xdp(xdp: &str, name: &str, packet: &str) -> CoreResult<String> {
+    if let Some(start) = find_tag_start(xdp, name) {
+        let end = find_close_end(xdp, start, name).ok_or("The form's XML is damaged.")?;
+        return Ok(format!("{}{}{}", &xdp[..start], packet, &xdp[end..]));
+    }
+    let close = xdp.rfind("</xdp:xdp>").ok_or("The form's XML is damaged.")?;
+    Ok(format!("{}{}{}", &xdp[..close], packet, &xdp[close..]))
 }
 
 #[cfg(test)]

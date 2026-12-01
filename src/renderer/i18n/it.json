@@ -1587,6 +1587,13 @@
   "0ymr5ro": "Quel file non è un XML leggibile.",
   "000wn1y": "Le risposte di “{name}” sono nel modulo. Salva per conservarle.",
   "01htewn": "Le risposte del modulo saranno sostituite da quelle di “{name}”. Non si può annullare, ma nulla viene salvato finché non salvi.",
-  "0wb6hps": "Questo non è un modulo XFA."
+  "0wb6hps": "Questo non è un modulo XFA.",
+  "0aqa9v6": "Impossibile reimpaginare il modulo",
+  "05k1zq7": "Messaggio dal modulo",
+  "0r5wqai": "No",
+  "1pg3876": "Il valore non è valido.",
+  "07dfi7a": "Questo campo è obbligatorio.",
+  "190pqag": "Modulo XFA: scrivi le risposte e salva come sempre. Funzionano anche i suoi pulsanti, totali e controlli.",
+  "1dudzcg": "Sì"
  }
 }

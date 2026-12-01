@@ -1587,6 +1587,13 @@
   "0ymr5ro": "Ten plik nie jest czytelnym XML.",
   "000wn1y": "Odpowiedzi z „{name}” są już w formularzu. Zapisz, aby je zachować.",
   "01htewn": "Odpowiedzi w formularzu zostaną zastąpione tymi z „{name}”. Tego nie da się cofnąć, ale nic nie zostanie zapisane, dopóki nie zapiszesz.",
-  "0wb6hps": "To nie jest formularz XFA."
+  "0wb6hps": "To nie jest formularz XFA.",
+  "0aqa9v6": "Nie udało się ponownie ułożyć formularza",
+  "05k1zq7": "Komunikat formularza",
+  "0r5wqai": "Nie",
+  "1pg3876": "Wartość jest nieprawidłowa.",
+  "07dfi7a": "To pole jest wymagane.",
+  "190pqag": "Formularz XFA: wpisz odpowiedzi i zapisz jak zwykle. Jego przyciski, sumy i sprawdzenia też działają.",
+  "1dudzcg": "Tak"
  }
 }

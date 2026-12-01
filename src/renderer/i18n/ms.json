@@ -1587,6 +1587,13 @@
   "0ymr5ro": "Fail itu bukan XML yang boleh dibaca.",
   "000wn1y": "Jawapan daripada “{name}” sudah ada dalam borang. Simpan untuk mengekalkannya.",
   "01htewn": "Jawapan dalam borang akan diganti dengan jawapan daripada “{name}”. Ini tidak boleh dibuat asal, tetapi tiada apa disimpan sehingga anda menyimpan.",
-  "0wb6hps": "Ini bukan borang XFA."
+  "0wb6hps": "Ini bukan borang XFA.",
+  "0aqa9v6": "Tidak dapat menyusun semula borang",
+  "05k1zq7": "Mesej daripada borang",
+  "0r5wqai": "Tidak",
+  "1pg3876": "Nilai tidak sah.",
+  "07dfi7a": "Medan ini wajib diisi.",
+  "190pqag": "Borang XFA: taip jawapan anda dan simpan seperti biasa. Butang, jumlah dan semakan borang itu sendiri juga berfungsi.",
+  "1dudzcg": "Ya"
  }
 }

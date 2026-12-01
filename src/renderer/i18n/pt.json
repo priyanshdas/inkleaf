@@ -1587,6 +1587,13 @@
   "0ymr5ro": "Esse arquivo não é um XML legível.",
   "000wn1y": "As respostas de “{name}” estão no formulário. Salve para mantê-las.",
   "01htewn": "As respostas do formulário serão substituídas pelas de “{name}”. Isso não pode ser desfeito, mas nada é salvo até você salvar.",
-  "0wb6hps": "Este não é um formulário XFA."
+  "0wb6hps": "Este não é um formulário XFA.",
+  "0aqa9v6": "Não foi possível reorganizar o formulário",
+  "05k1zq7": "Mensagem do formulário",
+  "0r5wqai": "Não",
+  "1pg3876": "O valor não é válido.",
+  "07dfi7a": "Este campo é obrigatório.",
+  "190pqag": "Formulário XFA: digite suas respostas e salve como de costume. Os próprios botões, somas e verificações dele também funcionam.",
+  "1dudzcg": "Sim"
  }
 }
