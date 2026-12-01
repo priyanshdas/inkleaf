@@ -1323,6 +1323,7 @@
  "1gb6x03": "The scan couldn’t be read. Try again.",
  "0o35f1r": "The scan was cancelled.",
  "0vojapn": "The scanner didn’t send a page. Check it’s switched on and connected, then try again.",
+ "0f5k3ws": "The scanner didn’t send a page. If you picked the document feeder in the scanner’s own window, set Paper to Document feeder here as well, then try again.",
  "15g9sxz": "The scanner is busy. Wait for it to finish, or close other apps that are using it, then try again.",
  "0fi9rdc": "The scanner isn’t answering. Check it’s switched on and connected, then try again.",
  "13fgbsc": "The scanner says there’s no paper. Put the page on the glass, or in the feeder, and try again.",

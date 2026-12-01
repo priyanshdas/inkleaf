@@ -9,8 +9,13 @@
 //
 // List() prints one "SOURCE<tab>1 or 0 (which manager)<tab>name" line per scanner.
 // Scan() saves page-1.bmp, page-2.bmp… (one from the glass, every sheet in
-// the feeder) and prints "OK<tab>count", or prints "ERR<tab>reason" (cancel,
-// busy, offline, nopaper, nofeeder, noduplex, failed).
+// the feeder) and prints "OK<tab>count", or prints "ERR<tab>reason<tab>code"
+// (reason: cancel, busy, offline, nopaper, nofeeder, noduplex, ownwindow,
+// failed; code: TWAIN's return and condition codes, "rc/cc", for bug reports).
+//
+// Some drivers (Brother's, for one) open their own window even when asked
+// not to, and let the person pick the glass or the feeder there. Whatever is
+// picked in that window is what counts: every page the driver offers is taken.
 
 using System;
 using System.IO;
@@ -95,6 +100,25 @@ namespace Inkleaf
         [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr mem);
         [DllImport("kernel32.dll")] static extern IntPtr GlobalFree(IntPtr mem);
         [DllImport("kernel32.dll")] static extern UIntPtr GlobalSize(IntPtr mem);
+        delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr param);
+        [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc callback, IntPtr param);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+
+        /// True when this process has a window on screen: the driver's own, since Inkleaf's is hidden.
+        static bool DriverWindowShown()
+        {
+            uint me = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+            bool shown = false;
+            EnumWindows(delegate (IntPtr hwnd, IntPtr param)
+            {
+                uint pid;
+                GetWindowThreadProcessId(hwnd, out pid);
+                if (pid == me && hwnd != window && IsWindowVisible(hwnd)) { shown = true; return false; }
+                return true;
+            }, IntPtr.Zero);
+            return shown;
+        }
 
         static bool legacy;
         static TwIdentity app;
@@ -243,7 +267,7 @@ namespace Inkleaf
         {
             Open(useLegacy);
             TwIdentity ds = null;
-            bool opened = false, enabled = false, feeder = source != "glass";
+            bool opened = false, enabled = false, feeder = source != "glass", hasFeeder = false, ownWindow = false;
             int saved = 0;
             IntPtr msg = Marshal.AllocHGlobal(64);
             try
@@ -263,8 +287,11 @@ namespace Inkleaf
                 }
                 else
                 {
-                    Set(ds, CAP_FEEDERENABLED, TWTY_BOOL, 0);
-                    Set(ds, CAP_XFERCOUNT, TWTY_INT16, 1);
+                    // turning the feeder off only works on a scanner that has one
+                    hasFeeder = Set(ds, CAP_FEEDERENABLED, TWTY_BOOL, 0) == RC_SUCCESS;
+                    // as many as it likes: only one page is taken from the glass,
+                    // unless the driver's own window was used to pick the feeder
+                    Set(ds, CAP_XFERCOUNT, TWTY_INT16, 0xFFFF);
                 }
                 Set(ds, ICAP_PIXELTYPE, TWTY_UINT16, (uint)(color == "bw" ? 0 : color == "gray" ? 1 : 2));
                 Set(ds, ICAP_XRESOLUTION, TWTY_FIX32, (uint)dpi);
@@ -274,15 +301,20 @@ namespace Inkleaf
                 TwUserInterface ui = new TwUserInterface();
                 ui.ShowUI = 0; ui.ModalUI = 0; ui.hParent = window;
                 ushort rc = CallWith(ds, DG_CONTROL, DAT_USERINTERFACE, MSG_ENABLEDS, ui);
-                if (rc == RC_CHECKSTATUS) { ui.ShowUI = 1; rc = CallWith(ds, DG_CONTROL, DAT_USERINTERFACE, MSG_ENABLEDS, ui); }
-                if (rc != RC_SUCCESS) { Console.WriteLine("ERR\t" + (feeder ? "nopaper" : Reason(Condition(ds)))); return; }
+                if (rc == RC_CHECKSTATUS) { ui.ShowUI = 1; ownWindow = true; rc = CallWith(ds, DG_CONTROL, DAT_USERINTERFACE, MSG_ENABLEDS, ui); }
+                if (rc != RC_SUCCESS) { ushort cc = Condition(ds); Console.WriteLine("ERR\t" + (feeder ? "nopaper" : Reason(cc)) + "\t" + rc + "/" + cc); return; }
                 enabled = true;
 
                 // the driver tells us through window messages when pages are ready
                 DateTime deadline = DateTime.UtcNow.AddMinutes(15);
                 while (DateTime.UtcNow < deadline)
                 {
-                    if (!PeekMessageW(msg, IntPtr.Zero, 0, 0, 1)) { Thread.Sleep(10); continue; }
+                    if (!PeekMessageW(msg, IntPtr.Zero, 0, 0, 1))
+                    {
+                        if (!ownWindow && DriverWindowShown()) ownWindow = true;
+                        Thread.Sleep(10);
+                        continue;
+                    }
                     TwEvent ev = new TwEvent();
                     ev.pEvent = msg;
                     if (CallWith(ds, DG_CONTROL, DAT_EVENT, MSG_PROCESSEVENT, ev) != RC_DSEVENT)
@@ -291,7 +323,7 @@ namespace Inkleaf
                         DispatchMessageW(msg);
                         continue;
                     }
-                    if (ev.TWMessage == MSG_CLOSEDSREQ || ev.TWMessage == MSG_CLOSEDSOK) { Done(saved, "cancel"); return; }
+                    if (ev.TWMessage == MSG_CLOSEDSREQ || ev.TWMessage == MSG_CLOSEDSOK) { Done(saved, "cancel", ""); return; }
                     if (ev.TWMessage != MSG_XFERREADY) continue;
 
                     // one page after another, for as long as the driver has more
@@ -305,20 +337,27 @@ namespace Inkleaf
                             saved++;
                             try { SaveDib(dib, Path.Combine(dir, "page-" + saved + ".bmp")); } finally { GlobalFree(dib); }
                             CallWith(ds, DG_CONTROL, DAT_PENDINGXFERS, MSG_ENDXFER, pending);
-                            if (feeder && pending.Count != 0) continue;
+                            // the feeder, or the driver's own window (where the feeder may have been picked): every page
+                            if ((feeder || ownWindow) && pending.Count != 0) continue;
                             if (pending.Count != 0) CallWith(ds, DG_CONTROL, DAT_PENDINGXFERS, MSG_RESET, new TwPendingXfers());
-                            Done(saved, null);
+                            Done(saved, null, "");
                             return;
                         }
                         if (dib != IntPtr.Zero) GlobalFree(dib);
-                        string why = rc == RC_CANCEL ? "cancel" : feeder && saved == 0 ? "nopaper" : Reason(Condition(ds));
+                        ushort condition = Condition(ds);
+                        string why = rc == RC_CANCEL ? "cancel"
+                            : feeder && saved == 0 ? "nopaper"
+                            // the glass was asked for, but the scanner has a feeder and its own window was open:
+                            // most likely the feeder was picked there
+                            : !feeder && saved == 0 && hasFeeder && ownWindow ? "ownwindow"
+                            : Reason(condition);
                         CallWith(ds, DG_CONTROL, DAT_PENDINGXFERS, MSG_ENDXFER, pending);
                         if (pending.Count != 0) CallWith(ds, DG_CONTROL, DAT_PENDINGXFERS, MSG_RESET, new TwPendingXfers());
-                        Done(saved, why);
+                        Done(saved, why, rc + "/" + condition);
                         return;
                     }
                 }
-                Done(saved, "offline");
+                Done(saved, "offline", "");
             }
             finally
             {
@@ -330,10 +369,10 @@ namespace Inkleaf
         }
 
         /// Pages already scanned are kept even if a later one went wrong (the feeder ran out, say).
-        static void Done(int saved, string problem)
+        static void Done(int saved, string problem, string code)
         {
             if (saved > 0) Console.WriteLine("OK\t" + saved);
-            else Console.WriteLine("ERR\t" + (problem ?? "failed"));
+            else Console.WriteLine("ERR\t" + (problem ?? "failed") + "\t" + code);
         }
     }
 }

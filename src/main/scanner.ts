@@ -54,6 +54,7 @@ const messages = {
   failed: (t: Relay) => t('The scanner didn’t send a page. Check it’s switched on and connected, then try again.'),
   nofeeder: (t: Relay) => t('This scanner doesn’t have a document feeder that InkLeaf PDF can use. Put the page on the glass and pick Glass instead.'),
   noduplex: (t: Relay) => t('This scanner can’t scan both sides of a page. Pick Document feeder instead.'),
+  ownwindow: (t: Relay) => t('The scanner didn’t send a page. If you picked the document feeder in the scanner’s own window, set Paper to Document feeder here as well, then try again.'),
 };
 
 /** Scan files written to a folder as page-1, page-2…, in order. */
@@ -114,13 +115,25 @@ function Get-Code($err) {
   return 0
 }
 $feeder = ${source === 'glass' ? '$false' : '$true'}
+# newer (WIA 2) drivers, like the one Windows Scan uses, list the feeder as its own item
+$feederItem = $null
+foreach ($candidate in $device.Items) {
+  foreach ($p in $candidate.Properties) {
+    if ($p.PropertyID -eq 4125 -and [string]$p.Value -match 'FE131934-F84C-42AD-8DA4-6129CDDD7288') { $feederItem = $candidate }
+  }
+}
+$item = $device.Items.Item(1)
 if ($feeder) {
-  if (-not (Set-WiaProperty $device 3088 ${source === 'duplex' ? 5 : 1})) { throw 'INKLEAF:${source === 'duplex' ? 'noduplex' : 'nofeeder'}' }
+  $set = Set-WiaProperty $device 3088 ${source === 'duplex' ? 5 : 1}
+  if ($feederItem) {
+    $item = $feederItem
+    if (-not $set) { $set = Set-WiaProperty $item 3088 ${source === 'duplex' ? 5 : 1} }
+    if (-not $set -and ${source === 'duplex' ? '$true' : '$false'}) { throw 'INKLEAF:noduplex' }
+  } elseif (-not $set) { throw 'INKLEAF:${source === 'duplex' ? 'noduplex' : 'nofeeder'}' }
   [void](Set-WiaProperty $device 3096 1)
 } else {
   [void](Set-WiaProperty $device 3088 2)
 }
-$item = $device.Items.Item(1)
 [void](Set-WiaProperty $item 6146 ${color === 'color' ? 1 : color === 'gray' ? 2 : 4})
 [void](Set-WiaProperty $item 6147 ${dpi})
 [void](Set-WiaProperty $item 6148 ${dpi})
@@ -222,8 +235,10 @@ async function twainScanPages(id: string, o: ScanOptions, t: Relay): Promise<Sca
     const result = stdout.toString('utf8').trim().split(/\r?\n/).pop() ?? '';
     const pages = readPages(dir);
     if (result.startsWith('OK') && pages.length) return { pages, dpi: o.dpi };
-    const reason = result.split('\t')[1] as keyof typeof messages | undefined;
-    throw new ScanError((reason && messages[reason] ? messages[reason] : messages.failed)(t));
+    const [, reason, code] = result.split('\t') as [string, keyof typeof messages | undefined, string | undefined];
+    const text = (reason && messages[reason] ? messages[reason] : messages.failed)(t);
+    // TWAIN's own codes, for a bug report, when something went wrong that isn't the person's to fix
+    throw new ScanError(code && reason !== 'cancel' ? `${text} (TWAIN ${code})` : text);
   } catch (err) {
     if (err instanceof ScanError) throw err;
     throw new ScanError(messages.failed(t));

@@ -1520,6 +1520,7 @@
   "1bpze4m": "Sublinhado ondulado",
   "0y8dqlz": "Riscar",
   "1arhfmb": "Marca de texto",
-  "1nlpum5": "Não foi possível ler essa imagem."
+  "1nlpum5": "Não foi possível ler essa imagem.",
+  "0f5k3ws": "O scanner não enviou nenhuma página. Se você escolheu o alimentador de documentos na janela do próprio scanner, defina também \"Papel\" como \"Alimentador de documentos\" aqui e tente de novo."
  }
 }
