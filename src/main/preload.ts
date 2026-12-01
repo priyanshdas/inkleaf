@@ -88,6 +88,7 @@ const api: InkleafApi = {
   },
   showInFolder: (path) => ipcRenderer.send('file:show-in-folder', path),
   openExternal: (url) => ipcRenderer.send('app:open-external', url),
+  openStoreReview: () => ipcRenderer.send('store:review'),
   nativeEdit: (command) => ipcRenderer.send('edit:native', command),
   clipboardPicture: () => ipcRenderer.invoke('clipboard:picture'),
   forgetClipboardPicture: () => ipcRenderer.send('clipboard:forget-picture'),

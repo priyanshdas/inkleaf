@@ -1009,6 +1009,10 @@ function registerIpc() {
   ipcMain.on('app:open-external', (_event, url: string) => {
     if (/^https:\/\//i.test(String(url))) shell.openExternal(String(url));
   });
+  // the Store version asking for a rating: InkLeaf's own page in the Store, nothing else
+  ipcMain.on('store:review', () => {
+    if (process.windowsStore) void shell.openExternal('ms-windows-store://review/?ProductId=9NKC5ZQ6P2JR');
+  });
 
   // A picture on the system clipboard, for pasting onto a page: a copied
   // picture or screenshot, or a picture file copied in File Explorer, Finder
