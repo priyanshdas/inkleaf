@@ -2,6 +2,7 @@
 import { t } from '../shared/i18n';
 import { app, clipboard, nativeImage, safeStorage, BrowserWindow, dialog, ipcMain, nativeTheme, protocol, screen, session, shell } from 'electron';
 import os from 'node:os';
+import tls from 'node:tls';
 import fs from 'node:fs/promises';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -702,6 +703,31 @@ function registerIpc() {
     if (result.canceled || !result.filePaths[0]) return [];
     const p = result.filePaths[0];
     return [{ name: path.basename(p), data: await readBytes(p) }];
+  });
+
+  ipcMain.handle('file:pick-certificate', async (event) => {
+    const ctx = contextFor(event.sender);
+    const result = await dialog.showOpenDialog(ctx.win, {
+      title: t('Choose your certificate file'),
+      properties: ['openFile'],
+      filters: [{ name: t('Certificate with private key (PFX, P12)'), extensions: ['pfx', 'p12'] }],
+    });
+    if (result.canceled || !result.filePaths[0]) return [];
+    const p = result.filePaths[0];
+    return [{ name: path.basename(p), data: await readBytes(p) }];
+  });
+
+  // the roots InkLeaf trusts when checking who signed a PDF: Node's list
+  // (Mozilla's), and the system's own where Node can read it
+  ipcMain.handle('sign:trusted-roots', () => {
+    const system = (tls as unknown as { getCACertificates?: (kind: string) => string[] }).getCACertificates;
+    let own: string[] = [];
+    try {
+      own = system?.('system') ?? [];
+    } catch {
+      own = [];
+    }
+    return [...new Set([...tls.rootCertificates, ...own])];
   });
 
   ipcMain.handle('convert:office-available', () => !!findOffice());

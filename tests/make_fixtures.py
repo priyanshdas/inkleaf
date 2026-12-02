@@ -341,8 +341,9 @@ def xfa_scripts(path):
     """A small XFA form made to test form scripts: rows whose amounts and
     total calculate themselves (FormCalc), an "Add row" button, a box that
     shows a field, a check with its own message, a message box, barcodes (a
-    PDF417 the form fills in and shows, a QR code that follows the total), and
-    a field whose script tries every way out of the sandbox it can think of."""
+    PDF417 the form fills in and shows, a QR code that follows the total), a
+    signature field, and a field whose script tries every way out of the
+    sandbox it can think of."""
     from pypdf import PdfWriter
     from pypdf.generic import ArrayObject, BooleanObject, DecodedStreamObject, DictionaryObject, NameObject
 
@@ -384,6 +385,7 @@ def xfa_scripts(path):
 </subform>
 <field name="Qr" w="1.5in" h="1.5in" access="readOnly"><ui><barcode type="QRCode" moduleWidth="1mm" errorCorrectionLevel="1"/></ui>
 <bind match="none"/><calculate><script {js}>"TOTAL " + Total.rawValue</script></calculate></field>
+<field name="Sign" w="3in" h="0.6in"><ui><signature/></ui><caption reserve="0.9in"><value><text>Signature</text></value></caption></field>
 {field("Leak", "7in", "<textEdit/>", "", f'<event activity="initialize"><script {js}>{leak}</script></event>')}
 {field("LeakFc", "7in", "<textEdit/>", "", f'<event activity="initialize"><script>$.rawValue = Get("http://127.0.0.1:{LEAK_PORT}/get")</script></event>')}
 </subform>

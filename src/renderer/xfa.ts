@@ -73,6 +73,8 @@ export class XfaPages {
     private onEdit: (doc: EditorDoc) => void,
     /** The form's scripts added or took away rows: it needs writing and laying out again. */
     private onStructure: (doc: EditorDoc) => void = () => undefined,
+    /** A signature field of the form, drawn empty by pdf.js: its box goes in `el`. */
+    private onSignatureField: (doc: EditorDoc, el: HTMLElement, field: string) => void = () => undefined,
   ) {}
 
   /** The form's scripts, started the first time one of its pages is shown. */
@@ -83,6 +85,7 @@ export class XfaPages {
     return new FormScripts(pdf, formPackets(source?.bytes ?? new Uint8Array()), {
       onEdit: () => this.onEdit(doc),
       onStructure: () => this.onStructure(doc),
+      signatureField: (el, field) => this.onSignatureField(doc, el, field),
     });
   }
 

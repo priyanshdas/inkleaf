@@ -32,6 +32,8 @@ export interface NodeState {
   fill?: string;
   /** For a barcode field: how its barcode is drawn (it doesn't change). */
   barcode?: BarcodeSpec;
+  /** A signature field: signed with a certificate, not typed in. */
+  signature?: boolean;
 }
 
 /** A barcode field's settings from the template, sizes in points. */
@@ -342,6 +344,7 @@ export class Engine {
     };
     if (field && uiType(n) === 'choiceList') s.items = choiceItems(n);
     if (field && uiType(n) === 'barcode') s.barcode = barcodeSpec(n);
+    if (field && uiType(n) === 'signature') s.signature = true;
     const fill = n.prop('border')?.children.find((c) => c.name === 'fill')?.children.find((c) => c.name === 'color')?.attrs.value;
     if (fill) s.fill = fill;
     return s;

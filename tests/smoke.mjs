@@ -3744,6 +3744,163 @@ async function xfaScriptsTest() {
   }
 }
 
+/** Test certificates made with openssl: a CA, an RSA signer it issued, and an EC signer on its own. */
+function makeCertificates(dir) {
+  const run = (...args) => execFileSync('openssl', args, { cwd: dir, stdio: 'pipe' });
+  run('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.crt', '-days', '3650', '-subj', '/CN=InkLeaf Test CA', '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign');
+  run('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'signer.key', '-out', 'signer.csr', '-subj', '/CN=Asha Rao/O=InkLeaf Tests');
+  fs.writeFileSync(path.join(dir, 'ext.cnf'), 'basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature,nonRepudiation\n');
+  run('x509', '-req', '-in', 'signer.csr', '-CA', 'ca.crt', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'signer.crt', '-days', '3650', '-extfile', 'ext.cnf');
+  run('pkcs12', '-export', '-inkey', 'signer.key', '-in', 'signer.crt', '-certfile', 'ca.crt', '-out', 'signer.pfx', '-passout', 'pass:Correct-Horse-42');
+  run('req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout', 'ec.key', '-out', 'ec.crt', '-days', '3650', '-subj', '/CN=Ravi Kumar');
+  run('pkcs12', '-export', '-legacy', '-inkey', 'ec.key', '-in', 'ec.crt', '-out', 'ec.pfx', '-passout', 'pass:Correct-Horse-42');
+  return { rsa: path.join(dir, 'signer.pfx'), ec: path.join(dir, 'ec.pfx'), ca: path.join(dir, 'ca.crt'), key: fs.readFileSync(path.join(dir, 'signer.key'), 'utf8') };
+}
+
+/** Every file under a folder, as text, to look for what mustn't be there. */
+function everythingIn(dir) {
+  let text = '';
+  for (const e of fs.readdirSync(dir, { withFileTypes: true, recursive: true })) {
+    if (!e.isFile()) continue;
+    try { text += fs.readFileSync(path.join(e.parentPath ?? e.path, e.name)).toString('latin1'); } catch { /* locked: skip */ }
+  }
+  return text;
+}
+
+/** The sign dialog: certificate, password, where; then Sign…. */
+async function fillSignDialog(app, win, pfx, password, where) {
+  await win.waitForSelector('.modal .sig-sign', { timeout: 15000 });
+  await stubDialog(app, 'showOpenDialog', [pfx]);
+  await win.click('.modal .sig-sign button:has-text("Choose")');
+  await win.waitForFunction((name) => document.querySelector('.sig-file-name')?.textContent === name, path.basename(pfx), { timeout: 10000 });
+  await win.fill('.modal .sig-sign input[type="password"]', password);
+  if (where) await win.check(`.modal input[name="sig-where"][value="${where}"]`);
+  await win.click('.modal button:has-text("Sign…")');
+}
+
+async function signaturesTest() {
+  console.log('\nDigital signatures: signing with a certificate, and checking');
+  try {
+    execFileSync('openssl', ['version'], { stdio: 'pipe' });
+  } catch {
+    console.log('  (skipped: openssl isn’t installed)');
+    return;
+  }
+  const dir = fs.mkdtempSync(path.join(out, 'certs-'));
+  const certs = makeCertificates(dir);
+  const profile = fs.mkdtempSync(path.join(out, 'profile-'));
+  const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'), { profile });
+  await waitForPages(win);
+  const barText = () => win.evaluate(() => { const b = document.querySelector('.sig-bar'); return b && !b.hidden ? { text: b.textContent, tone: b.dataset.tone } : null; });
+
+  // a wrong password is caught in the dialog
+  await win.evaluate(() => { void window.__inkleaf.run('sign-certificate'); });
+  await fillSignDialog(app, win, certs.rsa, 'wrong password', 'draw');
+  await win.waitForSelector('.modal .field-error:not(:empty)', { timeout: 15000 });
+  check('a wrong password is caught, and said so', /password isn’t right/.test(await win.textContent('.modal .field-error')));
+
+  // the right one: then a box is drawn on the page, and the signed copy saved
+  const signed = path.join(out, 'signed.pdf');
+  await stubDialog(app, 'showSaveDialog', signed);
+  await win.fill('.modal .sig-sign input[type="password"]', 'Correct-Horse-42');
+  await win.click('.modal button:has-text("Sign…")');
+  await win.waitForFunction(() => document.querySelector('.viewport')?.classList.contains('placing-signature') || !!document.querySelector('.placing-signature'), null, { timeout: 15000 });
+  const page = await win.locator('.page').first().boundingBox();
+  await win.mouse.move(page.x + page.width * 0.55, page.y + page.height * 0.75);
+  await win.mouse.down();
+  await win.mouse.move(page.x + page.width * 0.85, page.y + page.height * 0.82, { steps: 5 });
+  await win.mouse.up();
+  await win.waitForFunction(() => /\(signed\)|signed\.pdf/.test(window.__inkleaf.getDoc()?.name ?? ''), null, { timeout: 30000 });
+  check('the signed copy is saved and opened in the same tab', fs.existsSync(signed) && await win.evaluate(() => window.__inkleaf.tabCount()) === 1);
+  const original = fs.readFileSync(path.join(fixtures, 'sample.pdf'));
+  const bytes = fs.readFileSync(signed);
+  check('the signature is added after the file’s own bytes', bytes.subarray(0, original.length).equals(original));
+  check('qpdf finds nothing wrong with it', /No syntax or stream encoding errors/.test(execFileSync('qpdf', ['--check', signed]).toString()));
+  check('the box on the page draws who signed', /\/AP/.test(bytes.toString('latin1')) && /\/Subtype\s*\/Image/.test(bytes.toString('latin1')));
+
+  // another program agrees, when pyHanko is around to ask
+  let hanko = null;
+  try {
+    hanko = execFileSync('python3', ['-c', `
+import asyncio, sys
+from pyhanko.pdf_utils.reader import PdfFileReader
+from pyhanko.sign.validation import async_validate_pdf_signature
+from pyhanko_certvalidator import ValidationContext
+from pyhanko.keys import load_cert_from_pemder
+vc = ValidationContext(trust_roots=[load_cert_from_pemder(sys.argv[2])], allow_fetching=False)
+st = asyncio.run(async_validate_pdf_signature(PdfFileReader(open(sys.argv[1], 'rb')).embedded_signatures[0], vc))
+print(st.intact, st.valid, st.trusted, st.coverage.name)
+`, signed, certs.ca], { stdio: 'pipe' }).toString().trim();
+  } catch { /* pyHanko not installed */ }
+  if (hanko !== null) check('pyHanko checks the signature: intact, valid, trusted through its CA, the whole file', hanko === 'True True True ENTIRE_FILE', hanko);
+
+  // the note bar: valid, but the test CA isn't one the system trusts
+  await win.waitForFunction(() => { const b = document.querySelector('.sig-bar'); return b && !b.hidden; }, null, { timeout: 30000 }).catch(() => {});
+  let bar = await barText();
+  check('the note bar says who signed and that nothing has changed', /Signed by Asha Rao/.test(bar?.text ?? '') && /Nothing has changed since/.test(bar?.text ?? ''), bar?.text);
+  check('and that InkLeaf can’t confirm who issued the certificate', /can’t confirm/.test(bar?.text ?? '') && bar?.tone === 'warn', bar?.tone);
+  await win.click('.sig-bar button:has-text("Details")');
+  await win.waitForSelector('.modal .sig-card', { timeout: 10000 });
+  const details = await win.textContent('.modal .sig-card');
+  check('the details say who, by which certificate, and when', /Asha Rao/.test(details) && /InkLeaf Test CA/.test(details) && /InkLeaf Tests/.test(details) && /own clock/.test(details), details);
+  await win.click('.modal button:has-text("Trust This Certificate")');
+  await win.waitForFunction(() => !document.querySelector('.modal .sig-card button'), null, { timeout: 10000 });
+  await modalButton(win, 'Close');
+  await win.waitForFunction(() => document.querySelector('.sig-bar')?.dataset.tone === 'good', null, { timeout: 10000 }).catch(() => {});
+  bar = await barText();
+  check('trusting the certificate makes it a plain “valid”', bar?.tone === 'good' && !/can’t confirm/.test(bar.text), bar?.text);
+
+  // saving it unchanged keeps the signature; changed, it asks first
+  const resaved = path.join(out, 'signed-resaved.pdf');
+  await stubDialog(app, 'showSaveDialog', resaved);
+  await win.evaluate(() => window.__inkleaf.run('save-as'));
+  await win.waitForTimeout(1500);
+  check('Save As of an unchanged signed PDF keeps its bytes (and signature)', fs.existsSync(resaved) && fs.readFileSync(resaved).equals(bytes));
+  await win.evaluate(() => window.__inkleaf.run('rotate-right'));
+  await win.evaluate(() => { void window.__inkleaf.run('save'); });
+  await win.waitForSelector('.modal', { timeout: 10000 });
+  check('saving changes to a signed PDF asks first, as the signature would break', /no longer be valid/.test(await win.textContent('.modal')));
+  await modalButton(win, 'Cancel');
+  await win.evaluate(() => window.__inkleaf.run('undo'));
+
+  // a copy changed after signing: the signature doesn't hold
+  const tampered = path.join(out, 'signed-tampered.pdf');
+  const bad = Buffer.from(bytes);
+  // a byte of the comment on the file's second line: still a readable PDF, but not the one signed
+  const at = bad.indexOf('\n%', 5) + 3;
+  if (at > 3) bad[at] ^= 0x01;
+  fs.writeFileSync(tampered, bad);
+  await stubDialog(app, 'showOpenDialog', [tampered]);
+  await win.evaluate(() => { void window.__inkleaf.run('open'); });
+  await win.waitForFunction(() => /tampered/.test(window.__inkleaf.getDoc()?.name ?? ''), null, { timeout: 30000 });
+  await win.waitForFunction(() => document.querySelector('.sig-bar')?.dataset.tone === 'bad' && !document.querySelector('.sig-bar').hidden, null, { timeout: 30000 }).catch(() => {});
+  bar = await barText();
+  check('a signed PDF changed afterwards is shown as not valid', at > 3 && bar?.tone === 'bad' && /isn’t valid/.test(bar.text), bar?.text);
+
+  // an elliptic-curve certificate, from an old-style (3DES) file, into an XFA form's signature field
+  await stubDialog(app, 'showOpenDialog', [path.join(fixtures, 'xfa-scripts.pdf')]);
+  await win.evaluate(() => { void window.__inkleaf.run('open'); });
+  await win.waitForSelector('.page-forms .xfaLayer [xfaname="Sign"] .xfa-sign', { timeout: 30000 });
+  check('an XFA form’s signature field offers to sign', /Click to sign/.test(await win.textContent('.page-forms [xfaname="Sign"] .xfa-sign')));
+  const signedForm = path.join(out, 'xfa-signed.pdf');
+  await stubDialog(app, 'showSaveDialog', signedForm);
+  await win.click('.page-forms .xfaLayer [xfaname="Sign"] .xfa-sign');
+  await fillSignDialog(app, win, certs.ec, 'Correct-Horse-42', null);
+  await win.waitForFunction(() => /xfa-signed/.test(window.__inkleaf.getDoc()?.name ?? ''), null, { timeout: 30000 });
+  await win.waitForSelector('.page-forms .xfaLayer [xfaname="Sign"] .xfa-sign[data-tone="warn"]', { timeout: 30000 }).catch(() => {});
+  check('the signed form is still an XFA form', (await xfaHolds(signedForm, 'Qty')).pure);
+  check('and its field says who signed', /Signed by Ravi Kumar/.test(await win.textContent('.page-forms [xfaname="Sign"] .xfa-sign').catch(() => '')));
+
+  // nothing of the certificate's secrets is kept anywhere
+  await win.waitForTimeout(500);
+  const kept = everythingIn(profile) + fs.readFileSync(signed).toString('latin1') + fs.readFileSync(signedForm).toString('latin1');
+  const keyBody = certs.key.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '').slice(20, 80);
+  check('the password isn’t stored anywhere', !kept.includes('Correct-Horse-42'));
+  check('nor the private key', !kept.replace(/\s+/g, '').includes(keyBody));
+  check('no errors', errors.length === 0, errors.join(' | '));
+  await quit(app, win);
+}
+
 async function xfaDataTest() {
   console.log('\nXFA form data in and out (xfa-imm1344e.pdf)');
   const { app, win, errors } = await launch(path.join(fixtures, 'xfa-imm1344e.pdf'));
@@ -4154,7 +4311,7 @@ async function recoveryRaceTest() {
 // ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, scaninsert, recoveryrace) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, hybrid: hybridFormTest, pdf20: pdf20Test, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, signatures: signaturesTest, hybrid: hybridFormTest, pdf20: pdf20Test, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }

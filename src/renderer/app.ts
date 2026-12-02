@@ -25,6 +25,7 @@ import { sidebarResizer } from './side-resize';
 import { XfaBar, XfaPages, xfaOf, xfaToRegularPdf } from './xfa';
 import { core } from './core';
 import { scriptsOf } from './xfa/scripting';
+import { askToSign, newFieldName, paintSignatureField, placeBox, recheckSignatures, SignatureBar, signatureLines, signaturePicture, signatureState, signBytes, signedFileBytes, showSignatureDetails } from './signatures-ui';
 import { newId } from './geometry';
 import { Inspector } from './inspector';
 import {
@@ -93,8 +94,13 @@ const viewer: Viewer = new Viewer($('#viewport'), $('#pages'), {
 const editor = new Editor(viewer, getDoc);
 const forms = new FormLayer(viewer, getDoc);
 // XFA forms: laid out over their pages to be filled in (xfa.ts)
-const xfaPages = new XfaPages(getDoc, (d) => d.markUnsaved(), (d) => void regrowForm(d));
+const xfaPages = new XfaPages(getDoc, (d) => d.markUnsaved(), (d) => void regrowForm(d), (d, el, field) => paintSignatureField(el, field, signatureState(d, trustedRoots),
+  () => void tool(t('Couldn’t sign'), () => signWithCertificate(d, field)),
+  () => void showSignatureDetails(d, trustedRoots, () => void sigBar.update(doc))));
 const xfaBar = new XfaBar($('#workspace'), () => void run('save-regular'));
+/** The system's trusted roots, for checking who signed a PDF (read once, when a signed PDF is first checked). */
+const trustedRoots = () => api.trustedRoots();
+const sigBar = new SignatureBar($('#workspace'), trustedRoots, (d) => void showSignatureDetails(d, trustedRoots, () => void sigBar.update(doc)));
 // an XFA form can only keep what's typed into it: the other tools work on a regular copy
 editor.canUseTool = (tool) => !xfaOf(doc) || tool === 'select' || tool === 'hand';
 editor.addEventListener('locked', () => {
@@ -426,6 +432,7 @@ function activate(tab: Tab | null) {
   textToolbar.update();
   findBar.reset();
   xfaBar.update(doc);
+  void sigBar.update(doc);
   renderSide();
   updateChrome();
 }
@@ -745,7 +752,11 @@ async function save(saveAs = false): Promise<boolean> {
   const current = doc;
   const at = current.version();
   try {
-    const { bytes, warnings } = await withBusy(t('Saving…'), () => exportPdf(current, undefined, { requireCleanUp: true }));
+    const kept = await keepSignatures(current);
+    if (kept === false) return false;
+    const { bytes, warnings } = kept
+      ? { bytes: kept, warnings: [] as string[] }
+      : await withBusy(t('Saving…'), () => exportPdf(current, undefined, { requireCleanUp: true }));
     let path = current.path;
     if (!saveAs && path) {
       try {
@@ -773,6 +784,90 @@ async function save(saveAs = false): Promise<boolean> {
     showError(t('Couldn’t save'), err);
     return false;
   }
+}
+
+/**
+ * A digitally signed PDF saved as it was opened keeps its own bytes, and so
+ * its signatures. Saved with changes, it's rewritten and they no longer hold:
+ * that's asked first. Returns the bytes to save, null to save as usual, or
+ * false when the person would rather not. XFA forms are left alone: their
+ * answers are added after the original bytes, which keeps signatures.
+ */
+async function keepSignatures(target: EditorDoc): Promise<Uint8Array | null | false> {
+  if (xfaOf(target)) return null;
+  const state = await signatureState(target, trustedRoots);
+  if (!state.checks.length) return null;
+  if (target.untouched) return signedFileBytes(target);
+  const ok = await confirmDialog(t('Save without the signatures?'),
+    t('This PDF is digitally signed. Saved with your changes, it’s written out again, so its {count, plural, one {signature} other {# signatures}} will no longer be valid. The signed original stays as it is if you use Save As and give the copy a new name.', { count: state.checks.length }),
+    t('Save Anyway'));
+  return ok ? null : false;
+}
+
+/** The signatures in the document, or a note that there are none. */
+async function signatureDetails(target: EditorDoc) {
+  const state = await withBusy(t('Checking the signatures…'), () => signatureState(target, trustedRoots));
+  if (!state.checks.length) {
+    toast(t('This PDF has no digital signatures.'), 'info');
+    return;
+  }
+  await showSignatureDetails(target, trustedRoots, () => void sigBar.update(doc));
+}
+
+/**
+ * Signs the document with a certificate and saves the signed copy, which
+ * then takes the document's place in its tab. `fixedField` is an XFA form's
+ * signature field (the form draws the box; the signature itself is
+ * invisible in the PDF).
+ */
+async function signWithCertificate(target: EditorDoc, fixedField?: string) {
+  if (editor.text.active) editor.text.finish();
+  const state = await withBusy(t('Checking the signatures…'), () => signatureState(target, trustedRoots));
+  if (fixedField && state.checks.some((c) => c.info.field === fixedField)) {
+    await showSignatureDetails(target, trustedRoots, () => void sigBar.update(doc));
+    return;
+  }
+  const form = !!xfaOf(target);
+  if (state.checks.length && !target.untouched && !form && !(await confirmDialog(t('Sign a changed copy?'),
+    t('This PDF is already signed, and it’s been changed since it was opened. Signing saves those changes too, so the earlier signatures will no longer be valid.'),
+    t('Sign Anyway')))) return;
+  const choice = await askToSign(state, () => api.pickCertificate(), fixedField ?? (form ? newFieldName(state) : undefined));
+  if (!choice) return;
+
+  let place: { field: string; page: number; rect: [number, number, number, number] | null };
+  if (choice.where.kind === 'field') {
+    place = { field: choice.where.field.field, page: choice.where.field.page ?? 0, rect: choice.where.field.rect };
+  } else if (choice.where.kind === 'draw') {
+    const spot = await placeBox(viewer);
+    if (!spot) return;
+    place = { field: newFieldName(state), page: Math.max(0, target.pageIndex(spot.pageId)), rect: spot.rect };
+  } else {
+    const current = viewer.currentPageId ? target.pageIndex(viewer.currentPageId) : 0;
+    place = { field: fixedField ?? newFieldName(state), page: Math.max(0, current), rect: null };
+  }
+
+  const at = new Date();
+  const signed = await withBusy(t('Signing…'), async () => {
+    const r = place.rect;
+    const picture = r ? await signaturePicture(r[2] - r[0], r[3] - r[1], signatureLines(choice.identity.details.name, at, choice.reason, choice.location), choice.picture) : undefined;
+    // the file's own bytes when nothing's been changed, so earlier signatures stay valid
+    const base = target.untouched ? signedFileBytes(target) : (await exportPdf(target)).bytes;
+    return signBytes(base, choice, place, picture, at);
+  });
+  const name = `${target.name.replace(/\.pdf$/i, '')} (signed).pdf`;
+  const path = await api.saveAs(signed, name);
+  if (!path) {
+    toast(t('Not signed: nothing was saved.'), 'info');
+    return;
+  }
+  const next = await EditorDoc.open(signed, fileName(path), path);
+  if (!form) {
+    await next.adoptExistingNotes();
+    await next.adoptExistingMarks();
+  }
+  recheckSignatures(next);
+  replaceTabDoc(target, next);
+  toast(t('Signed and saved as “{name}”.', { name: fileName(path) }), 'success', 5000);
 }
 
 const suggestedCompressing = new WeakSet<EditorDoc>();
@@ -1095,6 +1190,8 @@ async function run(command: Command) {
     case 'save-regular': return tool(t('Couldn’t make a regular PDF'), () => saveRegular(doc!));
     case 'form-data-import': return tool(t('Couldn’t import the form data'), () => importFormData(doc!));
     case 'form-data-export': return tool(t('Couldn’t export the form data'), () => exportFormData(doc!));
+    case 'sign-certificate': return tool(t('Couldn’t sign'), () => signWithCertificate(doc!));
+    case 'signatures': return tool(t('Couldn’t check the signatures'), () => signatureDetails(doc!));
     case 'close':
     case 'close-tab':
       if (activeTab) await closeTab(activeTab);

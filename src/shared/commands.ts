@@ -44,6 +44,8 @@ export const MENU: MenuSection[] = [
       { label: msg('Save as a Regular PDF…'), command: 'save-regular' },
       { label: msg('Import Form Data…'), command: 'form-data-import' },
       { label: msg('Export Form Data…'), command: 'form-data-export' },
+      { label: msg('Sign with a Certificate…'), command: 'sign-certificate' },
+      { label: msg('Signatures…'), command: 'signatures' },
       { label: msg('Print…'), command: 'print', key: 'Mod+P' },
       { label: msg('Share…'), command: 'share' },
       'separator',

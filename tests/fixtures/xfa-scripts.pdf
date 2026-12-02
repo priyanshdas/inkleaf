@@ -31,7 +31,7 @@ endobj
 endobj
 5 0 obj
 <<
-/Length 5892
+/Length 6031
 >>
 stream
 <xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><config xmlns="http://www.xfa.org/schema/xci/3.1/"><present><pdf><version>1.7</version></pdf><xdp><packets>*</packets></xdp></present></config><template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
@@ -58,6 +58,7 @@ stream
 </subform>
 <field name="Qr" w="1.5in" h="1.5in" access="readOnly"><ui><barcode type="QRCode" moduleWidth="1mm" errorCorrectionLevel="1"/></ui>
 <bind match="none"/><calculate><script contentType="application/x-javascript">"TOTAL " + Total.rawValue</script></calculate></field>
+<field name="Sign" w="3in" h="0.6in"><ui><signature/></ui><caption reserve="0.9in"><value><text>Signature</text></value></caption></field>
 <field name="Leak" w="7in" h="0.35in"><ui><textEdit/></ui><font typeface="Helvetica" size="10pt"/><margin topInset="0.05in" bottomInset="0.05in"/><caption reserve="0.9in"><value><text>Leak</text></value></caption><event activity="initialize"><script contentType="application/x-javascript">var p = [typeof fetch, typeof XMLHttpRequest, typeof importScripts, typeof require, typeof process, typeof WebSocket, typeof postMessage, typeof self, typeof window, typeof document]; xfa.host.gotoURL("http://127.0.0.1:47391/goto"); app.launchURL("http://127.0.0.1:47391/launch"); this.rawValue = p.join(",");</script></event></field>
 <field name="LeakFc" w="7in" h="0.35in"><ui><textEdit/></ui><font typeface="Helvetica" size="10pt"/><margin topInset="0.05in" bottomInset="0.05in"/><caption reserve="0.9in"><value><text>LeakFc</text></value></caption><event activity="initialize"><script>$.rawValue = Get("http://127.0.0.1:47391/get")</script></event></field>
 </subform>
@@ -78,7 +79,7 @@ xref
 0000000113 00000 n 
 0000000199 00000 n 
 0000000293 00000 n 
-0000006237 00000 n 
+0000006376 00000 n 
 trailer
 <<
 /Size 7
@@ -86,5 +87,5 @@ trailer
 /Info 1 0 R
 >>
 startxref
-6281
+6420
 %%EOF

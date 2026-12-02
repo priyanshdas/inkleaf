@@ -173,3 +173,82 @@ fn replaces_packets_in_a_form_kept_as_one_xdp_stream() {
     assert!(xdp.contains("<config"), "the config is kept");
     assert!(!xdp.contains("Add row"), "the old template is gone");
 }
+
+fn sign_request(field: &str, rect: Option<[f64; 4]>) -> inkleaf_core::sign::SignRequest {
+    serde_json::from_value(serde_json::json!({
+        "field": field, "page": 0, "rect": rect, "date": "D:20261202120000Z",
+        "name": "Test Signer", "size": 8192,
+    }))
+    .unwrap()
+}
+
+/// Prepares a signature, then checks the file reads back with it, the
+/// original bytes untouched and the room for the signature in the clear.
+fn check_prepared(pdf: &[u8], field: &str, rect: Option<[f64; 4]>) -> Vec<u8> {
+    let (out, prepared) = inkleaf_core::sign::prepare(pdf, &sign_request(field, rect), &[]).unwrap();
+    assert!(out.starts_with(pdf));
+    let [_, b, c, d] = prepared.byte_range;
+    assert_eq!(c + d, out.len());
+    assert!(out[b + 1..c - 1].iter().all(|&x| x == b'0'), "the room for the signature isn't encrypted");
+    let back = inkleaf_core::sign::signatures(&out).unwrap();
+    let found = back.iter().find(|s| s.field == field).expect("the new signature reads back");
+    assert_eq!(found.byte_range, vec![0, b as i64, c as i64, d as i64]);
+    assert_eq!(found.contents.len(), 8192 * 2);
+    assert_eq!(found.name, "Test Signer", "strings in an encrypted file are encrypted and read back");
+    out
+}
+
+#[test]
+fn prepares_a_signature_in_an_encrypted_pdf() {
+    let Some(pdf) = fixture("owner-locked.pdf") else { return };
+    check_prepared(&pdf, "Signature1", Some([72.0, 72.0, 272.0, 142.0]));
+}
+
+#[test]
+fn prepares_an_invisible_signature_in_an_xfa_form() {
+    let Some(pdf) = fixture("xfa-imm1344e.pdf") else { return };
+    let out = check_prepared(&pdf, "form1[0].Signature[0]", None);
+    // still an XFA form: the AcroForm keeps its /XFA
+    let doc = lopdf::Document::load_mem(&out).unwrap();
+    let catalog = doc.catalog().unwrap();
+    let form = match catalog.get(b"AcroForm").unwrap() {
+        lopdf::Object::Reference(id) => doc.get_dictionary(*id).unwrap().clone(),
+        lopdf::Object::Dictionary(d) => d.clone(),
+        _ => panic!("no AcroForm"),
+    };
+    assert!(form.has(b"XFA"));
+    assert_eq!(form.get(b"SigFlags").unwrap().as_i64().unwrap(), 3);
+    // inside the form's own top field, not a field with dots in its name
+    let list = inkleaf_core::sign::signatures(&out).unwrap();
+    let names: Vec<&str> = list.iter().map(|s| s.field.as_str()).collect();
+    assert_eq!(names, vec!["form1[0].SignatureField3[0]", "form1[0].Signature[0]"]);
+    let fields = match form.get(b"Fields").unwrap() {
+        lopdf::Object::Array(a) => a.clone(),
+        lopdf::Object::Reference(r) => doc.get_object(*r).unwrap().as_array().unwrap().clone(),
+        _ => panic!(),
+    };
+    assert_eq!(fields.len(), 1, "no new top-level field");
+}
+
+#[test]
+fn prepares_a_signature_in_a_file_with_xref_streams() {
+    let Some(pdf) = fixture("sample.pdf") else { return };
+    // finalize writes object and cross-reference streams
+    let compact = finalize(&pdf).unwrap();
+    let first = check_prepared(&compact, "Signature1", Some([72.0, 72.0, 272.0, 142.0]));
+    // and a second signature after the first
+    check_prepared(&first, "Signature2", None);
+}
+
+#[test]
+fn reads_the_signature_a_government_form_came_with() {
+    let Some(pdf) = fixture("xfa-imm1344e.pdf") else { return };
+    let list = inkleaf_core::sign::signatures(&pdf).unwrap();
+    let names: Vec<&str> = list.iter().map(|s| s.field.as_str()).collect();
+    assert_eq!(names, vec!["form1[0].SignatureField3[0]"], "{names:?}");
+    assert_eq!(list[0].name, "Immigration, Refugees and Citizenship Canada");
+    assert_eq!(list[0].byte_range, vec![0, 15651, 48229, 432917]);
+    assert!(list[0].certifies.is_some(), "it's a certifying signature");
+    // this copy was rewritten after IRCC signed it, so the range misses; the signature is still read
+    assert!(list[0].contents.starts_with("3082"), "{}", &list[0].contents[..40]);
+}

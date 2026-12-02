@@ -30,6 +30,8 @@ export interface ScriptHooks {
   onStructure(): void;
   /** Something was typed or picked: there's something to save. */
   onEdit(): void;
+  /** A signature field, which pdf.js draws empty: its box goes in `el`. `field` is its full name. */
+  signatureField?(el: HTMLElement, field: string): void;
 }
 
 /** The form's packets, as the engine needs them. */
@@ -387,6 +389,8 @@ export class FormScripts {
     }
     // pdf.js draws a barcode field as an empty box: the barcode goes in it
     if (s.barcode && (all || 'value' in change)) void paintBarcode(el, s.barcode, s.value);
+    // a signature field too: signing it, or who signed it, goes in it
+    if (s.signature && all) this.hooks.signatureField?.(el, s.path.map(([n, i]) => `${n}[${i}]`).join('.'));
     const inputs = el.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea');
     if (!inputs.length) return;
     if (all || 'items' in change) {

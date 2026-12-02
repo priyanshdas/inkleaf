@@ -82,6 +82,8 @@ export const HUB: { group: string; tools: HubTool[] }[] = [
       { title: msg('My receive code'), detail: msg('Let people lock PDFs just for you.'), icon: 'key-round', command: 'receive-code', standalone: true },
       { title: msg('Receive a file'), detail: msg('Enter or scan a pickup code someone gave you.'), icon: 'download', command: 'receive-file', standalone: true },
       { title: msg('Sign PDF'), detail: msg('Draw, type or add your signature.'), icon: 'signature', command: 'sign' },
+      { title: msg('Sign with a certificate'), detail: msg('A digital signature anyone can check.'), icon: 'badge-check', command: 'sign-certificate' },
+      { title: msg('Check signatures'), detail: msg('Who signed, and whether it’s changed since.'), icon: 'shield-check', command: 'signatures' },
       { title: msg('Redact PDF'), detail: msg('Black out and remove private text.'), icon: 'eye-off', command: 'redact' },
       { title: msg('Compare PDF'), detail: msg('See what changed between two.'), icon: 'git-compare', command: 'compare' },
     ],

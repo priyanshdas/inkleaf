@@ -1644,6 +1644,54 @@ kbd {
 .xfa-bar-close .icon { width: 14px; height: 14px; }
 .xfa-bar-close:hover { background: var(--panel-2); color: var(--ink); }
 @media (max-width: 900px) { .xfa-bar { max-width: calc(100% - 28px); margin-top: 56px; } }
+/* digital signatures: the note bar, the details, signing */
+/* under the XFA note when both show */
+.sig-bar { margin-top: 58px; }
+.xfa-bar[hidden] + .sig-bar { margin-top: 10px; }
+@media (max-width: 900px) { .sig-bar { margin-top: 104px; } .xfa-bar[hidden] + .sig-bar { margin-top: 56px; } }
+.sig-bar-mark { display: inline-flex; flex: none; }
+.sig-bar-mark .icon { width: 17px; height: 17px; }
+.sig-bar[data-tone="good"] .sig-bar-mark { color: var(--accent); }
+.sig-bar[data-tone="warn"] .sig-bar-mark { color: var(--gold); }
+.sig-bar[data-tone="bad"] .sig-bar-mark { color: var(--danger); }
+.sig-details { display: grid; gap: 12px; }
+.sig-list { display: grid; gap: 10px; }
+.sig-card { padding: 12px 14px; border-radius: var(--radius); background: var(--panel-2); border-left: 3px solid var(--line-strong); }
+.sig-card[data-tone="good"] { border-left-color: var(--accent); }
+.sig-card[data-tone="warn"] { border-left-color: var(--gold); }
+.sig-card[data-tone="bad"] { border-left-color: var(--danger); }
+.sig-card-head { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.sig-card-head .icon { width: 17px; height: 17px; flex: none; }
+.sig-card[data-tone="good"] .sig-card-head .icon { color: var(--accent); }
+.sig-card[data-tone="warn"] .sig-card-head .icon { color: var(--gold); }
+.sig-card[data-tone="bad"] .sig-card-head .icon { color: var(--danger); }
+.sig-facts { margin: 8px 0; padding-left: 18px; font-size: 13px; line-height: 1.45; }
+.sig-facts li[data-tone="bad"] { color: var(--danger); }
+.sig-facts li[data-tone="warn"] { color: var(--gold-ink); }
+.sig-lines { margin: 0 0 6px; font-size: 12.5px; color: var(--ink-2); line-height: 1.5; }
+.sig-card .btn { margin-top: 4px; }
+.sig-sign { display: grid; gap: 12px; min-width: min(460px, 80vw); }
+.sig-row { display: grid; grid-template-columns: 9.5em 1fr; align-items: center; gap: 6px 10px; }
+.sig-row > .field-label { margin: 0; }
+.sig-row:has(.sig-file-name) { grid-template-columns: 9.5em auto 1fr; }
+.sig-file-name { font-size: 13px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sig-places { display: grid; gap: 6px; }
+.sig-check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.sig-check input { accent-color: var(--accent); margin: 0; }
+@media (max-width: 600px) { .sig-row, .sig-row:has(.sig-file-name) { grid-template-columns: 1fr; } }
+.placing-signature .page { cursor: crosshair; }
+.sig-place-rect { position: absolute; z-index: 5; border: 1.5px dashed var(--accent); background: rgba(43, 115, 86, 0.08); pointer-events: none; }
+.xfa-sign {
+  position: absolute; inset: 2px; display: flex; align-items: center; justify-content: center; gap: 6px;
+  border: 1.5px dashed var(--accent); border-radius: 4px; background: rgba(43, 115, 86, 0.07);
+  color: var(--accent); font: 600 11px var(--font); cursor: pointer; overflow: hidden;
+}
+.xfa-sign .icon { width: 14px; height: 14px; flex: none; }
+.xfa-sign[data-tone="good"], .xfa-sign[data-tone="warn"], .xfa-sign[data-tone="bad"] { border-style: solid; }
+.xfa-sign[data-tone="warn"] { border-color: var(--gold); color: var(--gold-ink); background: var(--gold-soft); }
+.xfa-sign[data-tone="bad"] { border-color: var(--danger); color: var(--danger); background: var(--danger-soft); }
+.xfa-sign:hover { filter: brightness(0.97); }
+.xfa-sign:focus-visible { outline: none; box-shadow: var(--focus); }
 .find-mark { position: absolute; background: rgba(255, 200, 0, 0.35); border-radius: 2px; pointer-events: none !important; mix-blend-mode: multiply; }
 .find-mark.current { background: rgba(255, 120, 0, 0.5); box-shadow: 0 0 0 2px rgba(255, 120, 0, 0.85); }
 

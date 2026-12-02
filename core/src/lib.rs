@@ -12,6 +12,7 @@ pub mod fonts;
 pub mod lexer;
 pub mod redact;
 pub mod redact_doc;
+pub mod sign;
 pub mod stray_pages;
 pub mod xfa;
 
@@ -613,4 +614,37 @@ pub unsafe extern "C" fn ik_xfa_set_packets(pdf: *const u8, pdf_len: usize, req:
         })
         .map(|out| (out, "{}".into()));
     finish(result)
+}
+
+/// `request` is a 4-byte little-endian length, that many bytes of JSON (see
+/// sign::SignRequest), then the signature picture's RGBA pixels. The info
+/// side-channel gets `{"byteRange": [0, b, c, d]}`.
+///
+/// # Safety
+/// Both pointer/length pairs must describe readable regions of wasm memory.
+#[no_mangle]
+pub unsafe extern "C" fn ik_sign_prepare(pdf: *const u8, pdf_len: usize, req: *const u8, req_len: usize) -> i32 {
+    let bytes = slice(pdf, pdf_len);
+    let wire = slice(req, req_len);
+    let result = (|| {
+        if wire.len() < 4 {
+            return Err("Bad signing request".to_string());
+        }
+        let json_len = u32::from_le_bytes([wire[0], wire[1], wire[2], wire[3]]) as usize;
+        let json = wire.get(4..4 + json_len).ok_or("Bad signing request")?;
+        let request: sign::SignRequest = serde_json::from_slice(json).map_err(|e| format!("Bad signing request: {e}"))?;
+        let (out, prepared) = sign::prepare(bytes, &request, &wire[4 + json_len..])?;
+        Ok((out, serde_json::to_string(&prepared).unwrap()))
+    })();
+    finish(result)
+}
+
+/// The file's signatures as JSON (see sign::SignatureInfo).
+///
+/// # Safety
+/// The pointer/length pair must describe a readable region of wasm memory.
+#[no_mangle]
+pub unsafe extern "C" fn ik_signatures(pdf: *const u8, pdf_len: usize) -> i32 {
+    let bytes = slice(pdf, pdf_len);
+    finish(sign::signatures(bytes).map(|list| (Vec::new(), serde_json::to_string(&list).unwrap())))
 }

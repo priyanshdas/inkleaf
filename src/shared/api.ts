@@ -91,7 +91,7 @@ export type MenuCommand =
   | 'toggle-autosave' | 'open-backups' | 'open-github' | 'open-discord' | 'open-reddit' | 'report-problem' | 'donate' | 'get-started'
   | 'convert-to-pdf' | 'convert-from-pdf' | 'web-to-pdf' | 'scan-to-pdf' | 'repair' | 'pdf-to-pdfa'
   | 'ai-summarize' | 'ai-translate' | 'ai-ask' | 'ai-settings' | 'all-tools' | 'unlock' | 'language' | 'terms' | 'privacy'
-  | 'link-pair' | 'link-send' | 'share' | 'app-settings';
+  | 'link-pair' | 'link-send' | 'share' | 'app-settings' | 'sign-certificate' | 'signatures';
 
 export type ThemeSetting = 'system' | 'light' | 'dark';
 
@@ -200,6 +200,10 @@ export interface InkleafApi {
   pickConvertible(): Promise<PickedFile[]>;
   /** Picks an XML or XDP file with a form's data (XFA forms). */
   pickFormData(): Promise<PickedFile[]>;
+  /** Picks a certificate file (.pfx / .p12) to sign with. */
+  pickCertificate(): Promise<PickedFile[]>;
+  /** The trusted root certificates (PEM) of the system, for checking who signed a PDF. */
+  trustedRoots(): Promise<string[]>;
   /** Whether LibreOffice is installed (for exact Word, Excel and PowerPoint conversion). */
   officeAvailable(): Promise<boolean>;
   /** Converts an office file to PDF with LibreOffice. */

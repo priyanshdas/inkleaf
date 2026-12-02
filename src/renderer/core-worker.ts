@@ -22,14 +22,18 @@ interface CoreExports {
   ik_xfa_packets(ptr: number, len: number): number;
   ik_xfa_set_data(ptr: number, len: number, dataPtr: number, dataLen: number): number;
   ik_xfa_set_packets(ptr: number, len: number, reqPtr: number, reqLen: number): number;
+  ik_sign_prepare(ptr: number, len: number, reqPtr: number, reqLen: number): number;
+  ik_signatures(ptr: number, len: number): number;
 }
 
 export interface CoreRequest {
   id: number;
-  op: 'inspect' | 'decrypt' | 'redact' | 'finalize' | 'font' | 'compress' | 'protect' | 'repair' | 'xfa-packets' | 'xfa-set-data' | 'xfa-set-packets';
+  op: 'inspect' | 'decrypt' | 'redact' | 'finalize' | 'font' | 'compress' | 'protect' | 'repair' | 'xfa-packets' | 'xfa-set-data' | 'xfa-set-packets' | 'sign-prepare' | 'signatures';
   pdf: Uint8Array;
   /** Password for decrypt, JSON jobs for redact, JSON request for font, XML for xfa-set-data. */
   arg?: string;
+  /** Binary argument, in place of `arg` (sign-prepare's request and picture). */
+  argBytes?: Uint8Array;
 }
 
 export interface CoreResponse {
@@ -58,7 +62,7 @@ function copyIn(c: CoreExports, bytes: Uint8Array): [number, number] {
 
 function run(c: CoreExports, request: CoreRequest): CoreResponse {
   const [pdfPtr, pdfLen] = copyIn(c, request.pdf);
-  const extra = new TextEncoder().encode(request.arg ?? '');
+  const extra = request.argBytes ?? new TextEncoder().encode(request.arg ?? '');
   const [argPtr, argLen] = copyIn(c, extra);
 
   let status: number;
@@ -75,6 +79,8 @@ function run(c: CoreExports, request: CoreRequest): CoreResponse {
       case 'xfa-packets': status = c.ik_xfa_packets(pdfPtr, pdfLen); break;
       case 'xfa-set-data': status = c.ik_xfa_set_data(pdfPtr, pdfLen, argPtr, argLen); break;
       case 'xfa-set-packets': status = c.ik_xfa_set_packets(pdfPtr, pdfLen, argPtr, argLen); break;
+      case 'sign-prepare': status = c.ik_sign_prepare(pdfPtr, pdfLen, argPtr, argLen); break;
+      case 'signatures': status = c.ik_signatures(pdfPtr, pdfLen); break;
     }
   } finally {
     c.ik_free(pdfPtr, pdfLen);

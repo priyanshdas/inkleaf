@@ -80,6 +80,7 @@ export class EditorDoc extends EventTarget {
   /** Other apps' marks as they were in the file, by page id (other-marks.ts). */
   private othersFound = new Map<string, OtherAnnot[]>();
   private savedAt!: Snapshot;
+  private openedAt!: Snapshot;
 
   static async open(bytes: Uint8Array, name: string, path: string | null): Promise<EditorDoc> {
     const doc = new EditorDoc();
@@ -493,6 +494,16 @@ export class EditorDoc extends EventTarget {
     this.history = [now];
     this.cursor = 0;
     this.savedAt = now;
+    this.openedAt = now;
+  }
+
+  /**
+   * Nothing has been changed since the file was opened, saved or not: its
+   * bytes are still the file's own. A signed file has to be kept like that,
+   * as rewriting it would break its signatures.
+   */
+  get untouched(): boolean {
+    return EditorDoc.same(this.history[this.cursor], this.openedAt) && this.sourceEdits === 0;
   }
 
   /** Records the current state as an undo step if anything changed. */

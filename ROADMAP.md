@@ -43,7 +43,11 @@ While 4.0 is built, 3.4.0 brings the last big features to the current app.
   - [x] The barcodes government forms print from your answers (PDF417, QR,
         Data Matrix and every other kind XFA has), sharp on screen and on paper
   - [x] The form's own "before printing" and "after printing" scripts
-  - [ ] XFA signatures
+  - [x] Digital signatures, for XFA forms and every other PDF: sign with a
+        certificate file (.pfx, .p12; RSA or elliptic-curve), in a form's own
+        signature field, an empty field, a box you draw or invisibly; and
+        check signatures made anywhere (who, when, timestamps, whether
+        anything changed since, whether the certificate is trusted)
 - [x] **Change repeated parts of every page at once.** InkLeaf finds what sits
       in the same place on most pages (a coloured header or footer band, a
       logo, a page border) and lets you hide, lighten or recolour it

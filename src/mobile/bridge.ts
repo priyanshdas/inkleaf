@@ -482,6 +482,11 @@ const api: InkleafApi & {
   pickImages: () => pick(['image/*'], true),
   pickConvertible: () => pick(CONVERTIBLE_TYPES, true),
   pickFormData: () => pick(['application/xml', 'text/xml', 'application/vnd.adobe.xdp+xml', 'application/octet-stream'], false),
+  pickCertificate: () => pick(['application/x-pkcs12', 'application/pkcs12', 'application/octet-stream'], false),
+  // the phone's own trust store isn't reachable from here: certificates are trusted one by one
+  async trustedRoots() {
+    return [];
+  },
 
   async officeAvailable() {
     return false;
