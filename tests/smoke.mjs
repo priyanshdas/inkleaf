@@ -3729,13 +3729,21 @@ async function xfaScriptsTest() {
     check('the form keeps its own template (the code field hidden until the box is ticked)', /name="Code"[^>]*presence="hidden"/.test(template));
     check('the saved data has every answer, the new row\'s and the code too', /<Qty>5<\/Qty>/.test(template) && /<Price>20<\/Price>/.test(template) && /<Code>ABCDEF<\/Code>/.test(template) && /<Discount>1<\/Discount>/.test(template), template.slice(template.indexOf('<xfa:data')).slice(0, 400));
 
+    // parts only for the screen or only for paper
+    const shown = (name) => win.evaluate((n) => [...document.querySelectorAll(`.page-forms .xfaLayer [xfaname="${n}"]`)].some((el) => el.offsetParent !== null && getComputedStyle(el).visibility !== 'hidden'), name);
+    check('a note only for the screen shows on screen', await shown('ScreenNote'));
+    check('a note only for paper doesn’t', !(await shown('PaperNote')));
+    check('a note the form’s script made screen-only still shows on screen', await shown('DraftNote'));
+
     // a regular copy (and so a printout) has the barcodes too
     await win.evaluate(() => window.__inkleaf.run('save-regular'));
     await win.waitForFunction(() => /\(regular\)\.pdf$/.test(window.__inkleaf.getDoc()?.name ?? ''), null, { timeout: 60000 });
     await waitForPages(win);
     const regular = path.join(out, 'xfa-scripts-regular.pdf');
     await save(win, regular);
-    check('the regular copy has the barcode\'s caption', execFileSync('pdftotext', [regular, '-']).toString().includes('ORDER-1'));
+    const onPaper = execFileSync('pdftotext', [regular, '-']).toString();
+    check('the regular copy has the barcode\'s caption', onPaper.includes('ORDER-1'));
+    check('and is the paper view: the paper-only note, not the screen-only ones', onPaper.includes('PRINTED COPY ONLY') && !onPaper.includes('SCREEN ONLY NOTE') && !onPaper.includes('DRAFT UNTIL ENCODED'), onPaper.slice(0, 600));
     if (shots) execFileSync('pdftoppm', ['-r', '300', '-png', '-f', '1', '-l', '1', regular, path.join(shots, 'xfa-scripts-regular')]);
     check('no errors', errors.length === 0, errors.join('; '));
   } finally {
@@ -4063,6 +4071,7 @@ async function xfaTest() {
   check('the regular copy is not an XFA form', !regularInfo.pure);
   check('the regular copy has the answers and the form text', text.includes('1961') && /sponsor/i.test(text), text.slice(0, 120));
   check('the regular copy has no "JavaScript disabled" line', !/javascript has been disabled/i.test(text));
+  check('nor the form’s screen-only buttons (Validate, Clear Form), as on paper from Acrobat', !/^Clear Form$/m.test(text) && !/^Validate$/m.test(text), text.match(/^(Validate|Clear Form)$/gm)?.join(', '));
   check('no errors', errors.length === 0, errors.join(' | '));
   await quit(app, win);
 }

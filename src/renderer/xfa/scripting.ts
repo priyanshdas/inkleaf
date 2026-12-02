@@ -389,6 +389,13 @@ export class FormScripts {
     }
     // pdf.js draws a barcode field as an empty box: the barcode goes in it
     if (s.barcode && (all || 'value' in change)) void paintBarcode(el, s.barcode, s.value);
+    // only on paper, or only on screen: pdf.js hides the first on screen
+    // itself (by its class); a script can change either
+    if ('print' in change || (all && s.print)) {
+      el.classList.toggle('xfaPrintOnly', s.print === 'only');
+      if (s.print === 'never') el.dataset.xfaPrint = 'never';
+      else delete el.dataset.xfaPrint;
+    }
     // a signature field too: signing it, or who signed it, goes in it
     if (s.signature && all) this.hooks.signatureField?.(el, s.path.map(([n, i]) => `${n}[${i}]`).join('.'));
     const inputs = el.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea');
@@ -422,6 +429,24 @@ export class FormScripts {
   }
 
   // --- what the app asks -----------------------------------------------------------------
+
+  /**
+   * Marks, in a copy of the form laid out for paper (printing, the regular
+   * PDF), what's only for the screen, as the form says now (its scripts may
+   * have changed it, before printing say).
+   */
+  async markPrintParts(root: HTMLElement) {
+    await this.ready;
+    if (this.failed) return;
+    await this.enqueue(async () => undefined);
+    for (const el of root.querySelectorAll<HTMLElement>('[data-element-id]')) {
+      const uid = this.byElement.get(el.dataset.elementId!);
+      const s = uid !== undefined ? this.states.get(uid) : undefined;
+      if (!s) continue;
+      if (s.print === 'never') el.dataset.xfaPrint = 'never';
+      else delete el.dataset.xfaPrint;
+    }
+  }
 
   /** Draws the barcodes into a copy of the form laid out elsewhere (a thumbnail, the regular PDF). */
   async paintBarcodes(root: HTMLElement) {

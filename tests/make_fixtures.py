@@ -342,7 +342,8 @@ def xfa_scripts(path):
     total calculate themselves (FormCalc), an "Add row" button, a box that
     shows a field, a check with its own message, a message box, barcodes (a
     PDF417 the form fills in and shows, a QR code that follows the total), a
-    signature field, and a field whose script tries every way out of the
+    signature field, notes only for the screen or only for paper (one made
+    screen-only by a script), and a field whose script tries every way out of the
     sandbox it can think of."""
     from pypdf import PdfWriter
     from pypdf.generic import ArrayObject, BooleanObject, DecodedStreamObject, DictionaryObject, NameObject
@@ -378,13 +379,16 @@ def xfa_scripts(path):
 {field("Code", "3in", "<textEdit/>", "", f'<validate scriptTest="error"><message><text name="scriptTest">The code must be 6 capital letters.</text></message><script {js}>this.rawValue == null || /^[A-Z]{{6}}$/.test(this.rawValue)</script></validate>', ' presence="hidden"')}
 {field("Check", "2in", "<button/>", "", f'<event activity="click"><script {js}>xfa.host.messageBox(Total.rawValue > 100 ? "Big order" : "Small order", "Order check", 2, 3);</script></event>')}
 {field("Name", "4in")}
-{field("Encode", "2in", "<button/>", "", f'<event activity="click"><script {js}>Barcodes.Paper.rawValue = "INKLEAF|" + Name.rawValue + "|" + Total.rawValue + "|"; Barcodes.presence = "visible";</script></event>')}
+{field("Encode", "2in", "<button/>", "", f'<event activity="click"><script {js}>Barcodes.Paper.rawValue = "INKLEAF|" + Name.rawValue + "|" + Total.rawValue + "|"; Barcodes.presence = "visible"; DraftNote.relevant = "-print";</script></event>')}
 <subform name="Barcodes" w="7.5in" layout="tb" presence="hidden">
 <field name="Paper" w="3.75in" h="2in" access="readOnly"><ui><barcode type="pdf417" moduleWidth="0.338mm" moduleHeight="0.676mm" errorCorrectionLevel="5"/></ui>
 <bind match="none"/><caption placement="bottom" reserve="0.25in"><font typeface="Helvetica" size="6pt"/><para hAlign="center"/><value><text>ORDER-1</text></value></caption></field>
 </subform>
 <field name="Qr" w="1.5in" h="1.5in" access="readOnly"><ui><barcode type="QRCode" moduleWidth="1mm" errorCorrectionLevel="1"/></ui>
 <bind match="none"/><calculate><script {js}>"TOTAL " + Total.rawValue</script></calculate></field>
+<draw name="ScreenNote" w="4in" h="0.3in" relevant="-print"><value><text>SCREEN ONLY NOTE</text></value></draw>
+<draw name="PaperNote" w="4in" h="0.3in" relevant="+print"><value><text>PRINTED COPY ONLY</text></value></draw>
+<draw name="DraftNote" w="4in" h="0.3in"><value><text>DRAFT UNTIL ENCODED</text></value></draw>
 <field name="Sign" w="3in" h="0.6in"><ui><signature/></ui><caption reserve="0.9in"><value><text>Signature</text></value></caption></field>
 {field("Leak", "7in", "<textEdit/>", "", f'<event activity="initialize"><script {js}>{leak}</script></event>')}
 {field("LeakFc", "7in", "<textEdit/>", "", f'<event activity="initialize"><script>$.rawValue = Get("http://127.0.0.1:{LEAK_PORT}/get")</script></event>')}

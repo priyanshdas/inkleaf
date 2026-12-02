@@ -43,6 +43,8 @@ While 4.0 is built, 3.4.0 brings the last big features to the current app.
   - [x] The barcodes government forms print from your answers (PDF417, QR,
         Data Matrix and every other kind XFA has), sharp on screen and on paper
   - [x] The form's own "before printing" and "after printing" scripts
+  - [x] Parts only for the screen (Validate buttons, notes) stay off paper,
+        and parts only for paper print, as the form and its scripts say
   - [x] Digital signatures, for XFA forms and every other PDF: sign with a
         certificate file (.pfx, .p12; RSA or elliptic-curve), in a form's own
         signature field, an empty field, a box you draw or invisibly; and

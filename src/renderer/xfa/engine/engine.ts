@@ -34,6 +34,8 @@ export interface NodeState {
   barcode?: BarcodeSpec;
   /** A signature field: signed with a certificate, not typed in. */
   signature?: boolean;
+  /** Only on paper ("+print"), or only on screen ("-print"), from its relevant attribute. */
+  print?: 'only' | 'never';
 }
 
 /** A barcode field's settings from the template, sizes in points. */
@@ -345,6 +347,8 @@ export class Engine {
     if (field && uiType(n) === 'choiceList') s.items = choiceItems(n);
     if (field && uiType(n) === 'barcode') s.barcode = barcodeSpec(n);
     if (field && uiType(n) === 'signature') s.signature = true;
+    const print = printView(n.attr('relevant'));
+    if (print) s.print = print;
     const fill = n.prop('border')?.children.find((c) => c.name === 'fill')?.children.find((c) => c.name === 'color')?.attrs.value;
     if (fill) s.fill = fill;
     return s;
@@ -361,7 +365,7 @@ export class Engine {
       if (!before) { nodes.push(now); continue; }
       const diff: Partial<NodeState> = {};
       let changed = false;
-      for (const key of ['value', 'formatted', 'presence', 'access', 'mandatory', 'fill'] as const) {
+      for (const key of ['value', 'formatted', 'presence', 'access', 'mandatory', 'fill', 'print'] as const) {
         if (before[key] !== now[key]) { (diff as Record<string, unknown>)[key] = now[key] ?? null; changed = true; }
       }
       if (JSON.stringify(before.items) !== JSON.stringify(now.items)) { diff.items = now.items; changed = true; }
@@ -456,7 +460,7 @@ export class Engine {
    * its own template when saved.
    */
   displayTemplate(): string {
-    const changed: [XNode, string | undefined][] = [];
+    const changed: [XNode, string | undefined, string?][] = [];
     const swapped: [XNode, XNode[]][] = [];
     const instances = new Map<XNode, number>();
     for (const n of this.form.root.walk()) instances.set(n.tpl, (instances.get(n.tpl) ?? 0) + 1);
@@ -465,6 +469,18 @@ export class Engine {
       if (n.presence() === 'visible' && (was === 'hidden' || was === 'invisible' || was === 'inactive')) {
         changed.push([n.tpl, was]);
         n.tpl.attrs.presence = 'visible';
+      }
+      // what scripts set that the template says otherwise: paper or screen
+      // only, and locked or open (rows of a repeat share one template)
+      if (instances.get(n.tpl) === 1) {
+        for (const key of ['relevant', 'access'] as const) {
+          const now = n.attr(key);
+          const was = n.tpl.attrs[key];
+          if (now !== undefined && now !== was) {
+            changed.push([n.tpl, was, key]);
+            n.tpl.attrs[key] = now;
+          }
+        }
       }
       // a value a script gave a field that isn't kept in the data (a barcode,
       // a "validated" flag): the new layout starts from the template, so the
@@ -484,9 +500,9 @@ export class Engine {
     try {
       return serialize(this.templateRoot).join('');
     } finally {
-      for (const [tpl, was] of changed) {
-        if (was === undefined) delete tpl.attrs.presence;
-        else tpl.attrs.presence = was;
+      for (const [tpl, was, key = 'presence'] of changed) {
+        if (was === undefined) delete tpl.attrs[key];
+        else tpl.attrs[key] = was;
       }
       for (const [tpl, children] of swapped) tpl.children = children;
     }
@@ -972,6 +988,20 @@ function sizeOf(n: unknown, key: 'h' | 'w' | 'x' | 'y'): number {
   if (!m) return 0;
   const num = Number(m[1]);
   return m[2] === 'mm' ? num / 25.4 : m[2] === 'cm' ? num / 2.54 : m[2] === 'pt' ? num / 72 : num;
+}
+
+/**
+ * Whether something is for paper only or the screen only. `relevant` lists
+ * views with + or - ("-print": everywhere but on paper; "+print": only on
+ * paper); views other than print (simplex, duplex, a form's own) don't
+ * change what's on screen or printed here.
+ */
+function printView(relevant: string | undefined): 'only' | 'never' | undefined {
+  for (const token of (relevant ?? '').trim().split(/\s+/)) {
+    if (token === '+print') return 'only';
+    if (token === '-print') return 'never';
+  }
+  return undefined;
 }
 
 /** A measurement ("0.338mm", "2in", "10pt") in points; `fallback` when it's missing or unreadable. */

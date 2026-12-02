@@ -259,6 +259,9 @@ export async function xfaToRegularPdf(pdf: PDFDocumentProxy, htmlToPdf: (html: s
       hideScriptWarnings(div);
       freezeValues(div);
       await scriptsOf(pdf)?.paintBarcodes(div);
+      // this copy is for paper: what's only for paper shows, what's only for the screen doesn't
+      for (const el of div.querySelectorAll('.xfaPrintOnly')) el.classList.remove('xfaPrintOnly');
+      await scriptsOf(pdf)?.markPrintParts(div);
       for (const img of div.querySelectorAll('img')) {
         if (img.src.startsWith('blob:')) img.setAttribute('src', await inline(img.src));
       }
@@ -277,6 +280,8 @@ html, body { margin: 0; padding: 0; background: #fff; }
 .sheet { position: relative; overflow: hidden; break-after: page; }
 .sheet:last-child { break-after: auto; }
 .xfaLayer { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+/* parts of the form only for the screen keep their place, but aren't printed */
+[data-xfa-print="never"], [data-xfa-print="never"] * { visibility: hidden !important; }
 /* on paper, fields look like the form: no blue fill, no red "required" box */
 .xfaLayer *:required { outline: none; }
 .xfaTextfield, .xfaSelect { background-image: none; }
