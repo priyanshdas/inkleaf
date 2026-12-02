@@ -31,7 +31,7 @@ endobj
 endobj
 5 0 obj
 <<
-/Length 4561
+/Length 5892
 >>
 stream
 <xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><config xmlns="http://www.xfa.org/schema/xci/3.1/"><present><pdf><version>1.7</version></pdf><xdp><packets>*</packets></xdp></present></config><template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
@@ -50,6 +50,14 @@ stream
 <field name="Discount" w="2in" h="0.35in"><ui><checkButton/></ui><font typeface="Helvetica" size="10pt"/><margin topInset="0.05in" bottomInset="0.05in"/><caption reserve="0.9in"><value><text>Discount</text></value></caption><items><integer>1</integer><integer>0</integer></items><event activity="click"><script contentType="application/x-javascript">Code.presence = this.rawValue == 1 ? "visible" : "hidden";</script></event></field>
 <field name="Code" w="3in" h="0.35in" presence="hidden"><ui><textEdit/></ui><font typeface="Helvetica" size="10pt"/><margin topInset="0.05in" bottomInset="0.05in"/><caption reserve="0.9in"><value><text>Code</text></value></caption><validate scriptTest="error"><message><text name="scriptTest">The code must be 6 capital letters.</text></message><script contentType="application/x-javascript">this.rawValue == null || /^[A-Z]{6}$/.test(this.rawValue)</script></validate></field>
 <field name="Check" w="2in" h="0.35in"><ui><button/></ui><font typeface="Helvetica" size="10pt"/><margin topInset="0.05in" bottomInset="0.05in"/><caption reserve="0.9in"><value><text>Check</text></value></caption><event activity="click"><script contentType="application/x-javascript">xfa.host.messageBox(Total.rawValue > 100 ? "Big order" : "Small order", "Order check", 2, 3);</script></event></field>
+<field name="Name" w="4in" h="0.35in"><ui><textEdit/></ui><font typeface="Helvetica" size="10pt"/><margin topInset="0.05in" bottomInset="0.05in"/><caption reserve="0.9in"><value><text>Name</text></value></caption></field>
+<field name="Encode" w="2in" h="0.35in"><ui><button/></ui><font typeface="Helvetica" size="10pt"/><margin topInset="0.05in" bottomInset="0.05in"/><caption reserve="0.9in"><value><text>Encode</text></value></caption><event activity="click"><script contentType="application/x-javascript">Barcodes.Paper.rawValue = "INKLEAF|" + Name.rawValue + "|" + Total.rawValue + "|"; Barcodes.presence = "visible";</script></event></field>
+<subform name="Barcodes" w="7.5in" layout="tb" presence="hidden">
+<field name="Paper" w="3.75in" h="2in" access="readOnly"><ui><barcode type="pdf417" moduleWidth="0.338mm" moduleHeight="0.676mm" errorCorrectionLevel="5"/></ui>
+<bind match="none"/><caption placement="bottom" reserve="0.25in"><font typeface="Helvetica" size="6pt"/><para hAlign="center"/><value><text>ORDER-1</text></value></caption></field>
+</subform>
+<field name="Qr" w="1.5in" h="1.5in" access="readOnly"><ui><barcode type="QRCode" moduleWidth="1mm" errorCorrectionLevel="1"/></ui>
+<bind match="none"/><calculate><script contentType="application/x-javascript">"TOTAL " + Total.rawValue</script></calculate></field>
 <field name="Leak" w="7in" h="0.35in"><ui><textEdit/></ui><font typeface="Helvetica" size="10pt"/><margin topInset="0.05in" bottomInset="0.05in"/><caption reserve="0.9in"><value><text>Leak</text></value></caption><event activity="initialize"><script contentType="application/x-javascript">var p = [typeof fetch, typeof XMLHttpRequest, typeof importScripts, typeof require, typeof process, typeof WebSocket, typeof postMessage, typeof self, typeof window, typeof document]; xfa.host.gotoURL("http://127.0.0.1:47391/goto"); app.launchURL("http://127.0.0.1:47391/launch"); this.rawValue = p.join(",");</script></event></field>
 <field name="LeakFc" w="7in" h="0.35in"><ui><textEdit/></ui><font typeface="Helvetica" size="10pt"/><margin topInset="0.05in" bottomInset="0.05in"/><caption reserve="0.9in"><value><text>LeakFc</text></value></caption><event activity="initialize"><script>$.rawValue = Get("http://127.0.0.1:47391/get")</script></event></field>
 </subform>
@@ -70,7 +78,7 @@ xref
 0000000113 00000 n 
 0000000199 00000 n 
 0000000293 00000 n 
-0000004906 00000 n 
+0000006237 00000 n 
 trailer
 <<
 /Size 7
@@ -78,5 +86,5 @@ trailer
 /Info 1 0 R
 >>
 startxref
-4950
+6281
 %%EOF

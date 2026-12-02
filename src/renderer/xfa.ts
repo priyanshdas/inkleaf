@@ -144,6 +144,7 @@ export async function xfaThumbnail(pdf: PDFDocumentProxy, page: PDFPageProxy, sc
   XfaLayer.render({ viewport, div, xfaHtml: (await pageXfa(page)) as never, annotationStorage: pdf.annotationStorage, linkService: linkService as never, intent: 'print' });
   hideScriptWarnings(div);
   for (const el of div.querySelectorAll<HTMLElement>('input, select, textarea, button, a')) el.tabIndex = -1;
+  void scriptsOf(pdf)?.paintBarcodes(div);
   return wrap;
 }
 
@@ -254,6 +255,7 @@ export async function xfaToRegularPdf(pdf: PDFDocumentProxy, htmlToPdf: (html: s
       XfaLayer.render({ viewport, div, xfaHtml: xfaHtml as never, annotationStorage: pdf.annotationStorage, linkService: linkService as never, intent: 'print' });
       hideScriptWarnings(div);
       freezeValues(div);
+      await scriptsOf(pdf)?.paintBarcodes(div);
       for (const img of div.querySelectorAll('img')) {
         if (img.src.startsWith('blob:')) img.setAttribute('src', await inline(img.src));
       }

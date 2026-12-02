@@ -279,6 +279,7 @@
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-asyncify": "0.32.0",
     "@vercel/blob": "2.8.2",
+    "bwip-js": "4.11.4",
     "electron-updater": "6.8.10",
     "quickjs-emscripten-core": "0.32.0"
   }

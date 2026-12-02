@@ -15,6 +15,7 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { t } from '../../shared/i18n';
 import { modal, promptDialog, toast } from '../ui';
+import { paintBarcode } from './barcodes';
 import type { NodeState, Update } from './engine/engine';
 import type { ScriptMessage, ScriptRequest } from './script-worker';
 
@@ -384,6 +385,8 @@ export class FormScripts {
       el.style.visibility = hidden ? 'hidden' : '';
       el.toggleAttribute('data-xfa-hidden', hidden);
     }
+    // pdf.js draws a barcode field as an empty box: the barcode goes in it
+    if (s.barcode && (all || 'value' in change)) void paintBarcode(el, s.barcode, s.value);
     const inputs = el.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea');
     if (!inputs.length) return;
     if (all || 'items' in change) {
@@ -415,6 +418,20 @@ export class FormScripts {
   }
 
   // --- what the app asks -----------------------------------------------------------------
+
+  /** Draws the barcodes into a copy of the form laid out elsewhere (a thumbnail, the regular PDF). */
+  async paintBarcodes(root: HTMLElement) {
+    await this.ready;
+    if (this.failed) return;
+    await this.enqueue(async () => undefined);
+    const jobs: Promise<void>[] = [];
+    for (const el of root.querySelectorAll<HTMLElement>('[data-element-id]')) {
+      const uid = this.byElement.get(el.dataset.elementId!);
+      const s = uid !== undefined ? this.states.get(uid) : undefined;
+      if (s?.barcode) jobs.push(paintBarcode(el, s.barcode, s.value));
+    }
+    await Promise.all(jobs);
+  }
 
   /** The field being typed in counts before saving or printing. */
   async flush() {

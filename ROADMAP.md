@@ -40,7 +40,9 @@ While 4.0 is built, 3.4.0 brings the last big features to the current app.
   - [x] Validate buttons and the form's own messages
   - [x] "Add row" buttons
   - [ ] Sections that grow with their text, and hidden parts that close up
-  - [ ] The 2D barcodes government forms print from your answers
+  - [x] The barcodes government forms print from your answers (PDF417, QR,
+        Data Matrix and every other kind XFA has), sharp on screen and on paper
+  - [x] The form's own "before printing" and "after printing" scripts
   - [ ] XFA signatures
 - [x] **Change repeated parts of every page at once.** InkLeaf finds what sits
       in the same place on most pages (a coloured header or footer band, a

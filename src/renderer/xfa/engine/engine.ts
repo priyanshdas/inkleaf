@@ -15,7 +15,7 @@ import { formatDate, formatTime, dateToNum } from '../pictures';
 import { FormNode, merge, type Form } from './model';
 import { choiceItems, dataObject, formObject, formattedValue, listObject, managerObject, mandatory, propObject, rawValue, scriptObjects, setChoiceItems, setRawValue, uiType, unwrap, validateMessage, valueText, wrap, type Runtime } from './objects';
 import { resolve, type SomContext } from './som';
-import { child, element, parseXml, rootElement, serialize, type XNode } from './xml';
+import { child, clone, element, parseXml, rootElement, serialize, type XNode } from './xml';
 
 /** One container as InkLeaf's screen sees it: where it is in the form, and its state. */
 export interface NodeState {
@@ -30,6 +30,25 @@ export interface NodeState {
   mandatory: string;
   items?: { display: string[]; save: string[] };
   fill?: string;
+  /** For a barcode field: how its barcode is drawn (it doesn't change). */
+  barcode?: BarcodeSpec;
+}
+
+/** A barcode field's settings from the template, sizes in points. */
+export interface BarcodeSpec {
+  /** XFA's name for the kind of barcode: pdf417, QRCode, code128… */
+  type: string;
+  moduleWidth: number;
+  moduleHeight: number;
+  /** -1 when the template leaves it to the encoder. */
+  errorCorrectionLevel: number;
+  dataColumnCount: number;
+  dataRowCount: number;
+  /** Where a 1D barcode's text goes: below, above, none… */
+  textLocation: string;
+  /** The field's inner margins: top, right, bottom, left. */
+  margin: [number, number, number, number];
+  caption?: { text: string; placement: string; reserve: number; size: number };
 }
 
 export interface Update {
@@ -322,6 +341,7 @@ export class Engine {
       mandatory: field ? mandatory(n) : 'disabled',
     };
     if (field && uiType(n) === 'choiceList') s.items = choiceItems(n);
+    if (field && uiType(n) === 'barcode') s.barcode = barcodeSpec(n);
     const fill = n.prop('border')?.children.find((c) => c.name === 'fill')?.children.find((c) => c.name === 'color')?.attrs.value;
     if (fill) s.fill = fill;
     return s;
@@ -434,11 +454,28 @@ export class Engine {
    */
   displayTemplate(): string {
     const changed: [XNode, string | undefined][] = [];
+    const swapped: [XNode, XNode[]][] = [];
+    const instances = new Map<XNode, number>();
+    for (const n of this.form.root.walk()) instances.set(n.tpl, (instances.get(n.tpl) ?? 0) + 1);
     for (const n of this.form.root.walk()) {
       const was = n.tpl.attrs.presence;
       if (n.presence() === 'visible' && (was === 'hidden' || was === 'invisible' || was === 'inactive')) {
         changed.push([n.tpl, was]);
         n.tpl.attrs.presence = 'visible';
+      }
+      // a value a script gave a field that isn't kept in the data (a barcode,
+      // a "validated" flag): the new layout starts from the template, so the
+      // value goes in there for it, or it would be lost. Only for fields that
+      // appear once: rows of a repeat share one template.
+      const value = n.prop('value');
+      if (n.className === 'field' && !n.data && value && n.parent?.className !== 'exclGroup' && instances.get(n.tpl) === 1) {
+        const at = n.tpl.children.findIndex((c) => c.name === 'value');
+        const before = at >= 0 ? serialize(n.tpl.children[at]).join('') : '';
+        if (serialize(value).join('') !== before) {
+          swapped.push([n.tpl, n.tpl.children]);
+          const copy = clone(value, n.tpl);
+          n.tpl.children = at >= 0 ? n.tpl.children.map((c, i) => (i === at ? copy : c)) : [...n.tpl.children, copy];
+        }
       }
     }
     try {
@@ -448,6 +485,7 @@ export class Engine {
         if (was === undefined) delete tpl.attrs.presence;
         else tpl.attrs.presence = was;
       }
+      for (const [tpl, children] of swapped) tpl.children = children;
     }
   }
 
@@ -931,6 +969,45 @@ function sizeOf(n: unknown, key: 'h' | 'w' | 'x' | 'y'): number {
   if (!m) return 0;
   const num = Number(m[1]);
   return m[2] === 'mm' ? num / 25.4 : m[2] === 'cm' ? num / 2.54 : m[2] === 'pt' ? num / 72 : num;
+}
+
+/** A measurement ("0.338mm", "2in", "10pt") in points; `fallback` when it's missing or unreadable. */
+function points(v: string | undefined, fallback: number): number {
+  const m = /^\s*(-?[\d.]+)\s*(in|mm|cm|pt|mp)?\s*$/.exec(v ?? '');
+  if (!m) return fallback;
+  const num = Number(m[1]);
+  if (!Number.isFinite(num)) return fallback;
+  const unit = m[2] ?? 'in';
+  return unit === 'mm' ? num * 72 / 25.4 : unit === 'cm' ? num * 72 / 2.54 : unit === 'pt' ? num : unit === 'mp' ? num / 1000 : num * 72;
+}
+
+function barcodeSpec(n: FormNode): BarcodeSpec {
+  const bc = n.prop('ui')!.children[0];
+  const a = bc.attrs;
+  const whole = (v: string | undefined) => (v !== undefined && /^\d+$/.test(v.trim()) ? Number(v) : -1);
+  const inset = n.prop('margin')?.attrs ?? {};
+  const spec: BarcodeSpec = {
+    type: a.type ?? '',
+    moduleWidth: points(a.moduleWidth, points('0.25mm', 0)),
+    moduleHeight: points(a.moduleHeight, points('5mm', 0)),
+    errorCorrectionLevel: whole(a.errorCorrectionLevel),
+    dataColumnCount: whole(a.dataColumnCount),
+    dataRowCount: whole(a.dataRowCount),
+    textLocation: a.textLocation ?? 'below',
+    margin: [points(inset.topInset, 0), points(inset.rightInset, 0), points(inset.bottomInset, 0), points(inset.leftInset, 0)],
+  };
+  const caption = n.prop('caption');
+  const text = caption?.children.find((c) => c.name === 'value')?.children.find((c) => c.name === 'text')?.text.trim();
+  if (caption && text && caption.attrs.presence !== 'hidden' && caption.attrs.presence !== 'invisible') {
+    const font = caption.children.find((c) => c.name === 'font') ?? n.prop('font');
+    spec.caption = {
+      text,
+      placement: caption.attrs.placement ?? 'left',
+      reserve: points(caption.attrs.reserve, -1),
+      size: points(font?.attrs.size, 10),
+    };
+  }
+  return spec;
 }
 
 function messageOf(err: unknown): string {

@@ -2458,8 +2458,12 @@ async function tonerTest() {
   check('and still keeps the text', text.dark >= plain.dark * 0.85, `${text.dark} of ${plain.dark}`);
 
   await win.click('.modal button:has-text("Print…")');
-  await win.waitForTimeout(1000);
-  const printed = await app.evaluate(() => globalThis.__printed);
+  // the print can take a moment on a busy machine: wait for it rather than a fixed time
+  let printed;
+  for (let waited = 0; waited < 10000 && !printed; waited += 250) {
+    printed = await app.evaluate(() => globalThis.__printed);
+    if (!printed) await new Promise((r) => setTimeout(r, 250));
+  }
   check('what prints is what the preview showed', printed?.[0] === text.src, JSON.stringify(printed?.slice(0, 1)));
   check('the choice is remembered', (await win.evaluate(() => localStorage.getItem('inkleaf.print-toner'))) === 'text');
   check('the PDF itself isn’t changed', (await win.evaluate(() => window.__inkleaf.getDoc().dirty)) === false);
@@ -3672,6 +3676,35 @@ async function xfaScriptsTest() {
     await xfaSettled(win);
     if (shots) await win.screenshot({ path: path.join(shots, 'xfa-scripts.png') });
 
+    // barcodes: drawn in the empty box pdf.js leaves, and kept up to date
+    const barcode = (name) => win.evaluate((n) => {
+      const box = document.querySelector(`.page-forms .xfaLayer [xfaname="${n}"]`);
+      const svg = box?.querySelector('svg.xfa-barcode');
+      return svg ? { value: box.dataset.inkleafBarcode, squares: svg.querySelector('path')?.getAttribute('d')?.split('M').length ?? 0, text: svg.textContent } : null;
+    }, name);
+    await win.waitForFunction(() => !!document.querySelector('.page-forms [xfaname="Qr"] svg.xfa-barcode path'), null, { timeout: 15000 }).catch(() => {});
+    const qr = await barcode('Qr');
+    check('a QR code the form works out is drawn', qr && qr.squares > 50, JSON.stringify(qr));
+    check('it holds the total now', qr?.value === JSON.stringify(['TOTAL 130']), qr?.value);
+    check('the paper barcode starts hidden, as the form has it', (await win.locator('.page-forms .xfaLayer [xfaname="Paper"]').count()) === 0);
+    await xfaFill(win, 'Name', 'Zoë Lovelace');
+    await xfaSettled(win);
+    await win.locator('.page-forms .xfaLayer [xfaname="Encode"] button').click();
+    await win.waitForFunction(() => !!document.querySelector('.page-forms [xfaname="Paper"] svg.xfa-barcode path'), null, { timeout: 30000 }).catch(() => {});
+    await xfaSettled(win);
+    const paper = await barcode('Paper');
+    check('the form\'s button fills in and shows its PDF417 barcode', paper && paper.squares > 100, JSON.stringify(paper));
+    check('with what the form put in it, kept when the form was laid out again', paper?.value === JSON.stringify(['INKLEAF|Zoë Lovelace|130|']), paper?.value);
+    check('and its caption under it', paper?.text === 'ORDER-1', paper?.text);
+    check('the other answers are still there', await xfaValue(win, 'Name') === 'Zoë Lovelace' && await xfaValue(win, 'Total') === '130');
+    if (shots) {
+      // big enough for a barcode reader to check: its bars are a third of a millimetre
+      for (let i = 0; i < 4; i++) await win.evaluate(() => window.__inkleaf.run('zoom-in'));
+      await win.waitForTimeout(800);
+      await win.locator('.page-forms .xfaLayer [xfaname="Paper"]').screenshot({ path: path.join(shots, 'xfa-pdf417.png') });
+      await win.locator('.page-forms .xfaLayer [xfaname="Qr"]').screenshot({ path: path.join(shots, 'xfa-qr.png') });
+    }
+
     // the sandbox: nothing reaches the network or the app
     const leak = await xfaValue(win, 'Leak');
     check('a form\'s script has no fetch, XMLHttpRequest, require, process, WebSocket, window or document', leak === Array(10).fill('undefined').join(','), leak);
@@ -3695,6 +3728,15 @@ async function xfaScriptsTest() {
     }, [...saved]);
     check('the form keeps its own template (the code field hidden until the box is ticked)', /name="Code"[^>]*presence="hidden"/.test(template));
     check('the saved data has every answer, the new row\'s and the code too', /<Qty>5<\/Qty>/.test(template) && /<Price>20<\/Price>/.test(template) && /<Code>ABCDEF<\/Code>/.test(template) && /<Discount>1<\/Discount>/.test(template), template.slice(template.indexOf('<xfa:data')).slice(0, 400));
+
+    // a regular copy (and so a printout) has the barcodes too
+    await win.evaluate(() => window.__inkleaf.run('save-regular'));
+    await win.waitForFunction(() => /\(regular\)\.pdf$/.test(window.__inkleaf.getDoc()?.name ?? ''), null, { timeout: 60000 });
+    await waitForPages(win);
+    const regular = path.join(out, 'xfa-scripts-regular.pdf');
+    await save(win, regular);
+    check('the regular copy has the barcode\'s caption', execFileSync('pdftotext', [regular, '-']).toString().includes('ORDER-1'));
+    if (shots) execFileSync('pdftoppm', ['-r', '300', '-png', '-f', '1', '-l', '1', regular, path.join(shots, 'xfa-scripts-regular')]);
     check('no errors', errors.length === 0, errors.join('; '));
   } finally {
     server.close();

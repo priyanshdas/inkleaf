@@ -21,6 +21,23 @@ const MAX_SIDE = 4200;
  * "Current page" in the preview.
  */
 export async function printDocument(doc: EditorDoc, progress: (done: number, total: number) => void, current = 0, beforePreview?: () => void): Promise<void> {
+  // an XFA form's own scripts get to run before and after it's printed (a
+  // last check, a warning that it isn't finished yet)
+  const { xfaOf } = await import('./xfa');
+  const { scriptsOf } = await import('./xfa/scripting');
+  const scripts = scriptsOf(xfaOf(doc));
+  if (scripts && !scripts.failed) {
+    await scripts.flush();
+    await scripts.before('prePrint');
+  }
+  try {
+    await printPages(doc, progress, current, beforePreview);
+  } finally {
+    if (scripts && !scripts.failed) await scripts.before('postPrint');
+  }
+}
+
+async function printPages(doc: EditorDoc, progress: (done: number, total: number) => void, current: number, beforePreview?: () => void): Promise<void> {
   const { exportPdf } = await import('./exporter');
   // an XFA form is printed from a regular PDF copy, as its pages are HTML (xfa.ts)
   const { xfaOf, xfaToRegularPdf } = await import('./xfa');
