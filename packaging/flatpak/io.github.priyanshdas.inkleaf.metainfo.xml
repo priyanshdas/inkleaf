@@ -60,6 +60,22 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+  <release version="3.4.0" date="2026-12-03">
+      <description>
+        <p>Government and business forms, print settings, and PDF 2.0.</p>
+        <ul>
+          <li>XFA forms, the kind many governments, tax offices and banks use, now run their own scripts: totals add up, lists fill in from other choices, rows can be added, boxes grow with long answers and hidden parts close up</li>
+          <li>Numbers in forms show the way the form says, like $1,234.50, and number boxes only take numbers</li>
+          <li>Pictures in forms show, including TIFF logos, and a form's barcodes are drawn from the answers</li>
+          <li>A form's "email this form" button saves the form and opens a new email to attach it to</li>
+          <li>Sign PDFs and forms with a certificate file (.pfx or .p12), and check who signed a PDF and whether it changed since</li>
+          <li>Print settings: paper, orientation, scale, several pages to a sheet, booklets ready to fold, and margins, with a preview and remembered for each PDF</li>
+          <li>Save toner when printing, and hide or lighten headers, footers and logos repeated on every page</li>
+          <li>PDF 2.0 files open, edit and save correctly, including text in any language</li>
+        </ul>
+        </ul>
+      </description>
+    </release>
       <release version="3.3.6" date="2026-12-01">
       <description>
         <p>Marks stay editable, text highlighting, and pasting pictures.</p>
