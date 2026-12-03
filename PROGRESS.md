@@ -1,18 +1,19 @@
 # InkLeaf PDF 4.0: progress
 
 Where the native rewrite stands. A box is ticked only once Priyansh has
-checked it works on his PC. Items marked *(built, waiting for a check)* are
-finished and pass their tests here, but haven't been confirmed yet; empty
-ones are still to do. 4.0 ships when it does everything 3.x does, so the
-lists below follow 3.x's own features.
+checked it works on his PC. Items marked *(waiting for a check)* are built
+and pass their tests here, but aren't confirmed yet; empty boxes are still
+to do. 4.0 ships when it does everything 3.x does, so the lists follow
+3.x's own features.
 
-Last updated: 24 Nov 2026, 01:25.
+Last updated: 3 Dec 2026.
 
 ## The plan
 
 - [x] **Step 1: the shared engine** (Rust, with PDFium for drawing): done 24 Nov 2026
-- [ ] **Step 2: the desktop app** (Qt Widgets, C++, Windows and Linux): started; the window, page viewer, find, copy and print are done
+- [ ] **Step 2: the desktop app** (Qt Widgets, C++, Windows and Linux): the window, page viewer, find, copy and print are done; editing is next
 - [ ] **Step 3: the Android app** (Kotlin, Jetpack Compose): not started
+- [ ] **Catch up with 3.x**: what 3.x gained after the engine was finished (XFA forms, and 3.4.0's work)
 - [ ] Later: Mac and iPhone
 - [ ] Later: InkLeaf Docs, spreadsheets, slides and notes on the same engine
 
@@ -20,110 +21,13 @@ Electron 3.x stays the released version until 4.0 matches it.
 
 ## Waiting for your check
 
-Nothing right now.
+- [ ] PDF 2.0 files open and are saved as PDF 2.0 (tested here 27 Nov)
 
 ## Working on now
 
-Step 2, the desktop app. Done and checked: the window, the page viewer, find, copying text and printing. Next: adding text, drawing, highlights and shapes, the properties panel, undo, and saving.
-
----
-
-## Step 1: the engine
-
-### Set-up
-
-- [x] New repo, InkLeaf Native (`engine/` and `android/` now; `desktop/` to come)
-- [x] PDFium pinned to the build 3.x ships (chromium/8057), fetched and hash-checked by `tools/fetch-pdfium.mjs`
-- [x] One C header for both apps (`engine/include/inkleaf_engine.h`, 121 functions)
-- [x] Builds and passes its tests on Windows and Linux
-- [x] Decided where the repo lives on GitHub: a separate private repo for now (`priyanshdas/inkleaf-native`), moved into `priyanshdas/inkleaf`'s main when 4.0 is ready (a branch there would be public)
-- [x] Pushed to the private repo
-- [x] Builds run automatically on GitHub (Windows, Linux, Android): `.github/workflows/engine.yml`, on Rust 1.100 as `rust-toolchain.toml` pins it
-- [x] ARM builds: Linux arm64 and Windows on ARM, built on every GitHub run
-- [x] Android build (NDK r29, as 3.x; Android 7.0 and newer; 64-bit and 32-bit phones and the emulators; ready for 16 KB pages), with `node tools/build-android.mjs`
-- [x] The JNI layer for the Kotlin app (`Native.kt`, 111 calls, all tested in a Java VM)
-
-### Drawing pages
-
-- [x] Any page at any zoom, drawn on PDFium's own thread (safe from any app thread)
-- [x] InkLeaf's crop and page turns, and the file's own
-- [x] Tiles, for deep zoom without huge pictures
-- [x] Pixel order for Qt (BGRA) and Android (RGBA)
-- [x] Cancelling drawing for pages scrolled past
-- [x] Form fields drawn (PDFium leaves them out unless asked)
-- [x] Opening password-protected files, with clear errors for wrong passwords and damaged files
-
-### Editing (the edit model)
-
-- [x] Everything a 3.x document holds, in the same JSON shape
-- [x] Undo and redo, cheap however big the document
-- [x] Pages: reorder, turn, delete, crop, insert from other files
-- [x] Marks: pen, line, arrow, box, ellipse, highlight, whiteout, redact, text, edited text, pictures, sticky notes, stamps, form fields
-- [x] Watermark, page numbers, header and footer
-- [x] Bookmarks
-- [x] Unsaved changes tracked, including edits made while saving
-- [x] Insert blank pages
-
-### Text
-
-- [x] The 14 standard PDF fonts
-- [x] Installed fonts and the document's own fonts (TrueType, CFF, .ttc collections)
-- [x] Every script with a language-pack font: shaped properly (Hindi, Bengali, Arabic…), right to left where it should be
-- [x] Measuring text, so the screen and the saved file agree
-- [x] Knowing which language packs some text needs
-- [x] The text on a page as lines, with font, size, angle and colour
-- [x] Clicking a line gives a ready edit (cover colour, size, colour, and the file's own font when it's safe)
-- [x] Search across pages, matching case or not
-- [x] Selecting text: the word under the pointer, and the text and outline of a dragged selection
-- [x] Copying selected text out
-
-### Saving
-
-- [x] Page order, turns, crops, pages from other files
-- [x] True redaction: redacted and replaced words removed from the file
-- [x] Deleted pages really leave the file (even when a bookmark or field pointed at them)
-- [x] Pen, lines, arrows, boxes, ellipses, highlights, whiteout
-- [x] Text and edited text, fonts subset into the file, copyable back out
-- [x] Stamps
-- [x] Pictures and signatures (PNG transparency kept)
-- [x] Watermark, page numbers, header and footer
-- [x] Sticky notes as standard PDF comments
-- [x] Bookmarks
-- [x] Filling in forms (text, tick boxes, radio buttons, dropdowns, lists), any script
-- [x] New form fields as real, fillable fields
-- [x] Extract and split (a new file keeps a working form)
-
-### Reading what a file already holds
-
-- [x] Its bookmarks (named destinations too)
-- [x] Its sticky notes, read in as editable notes (also when inserting pages)
-- [x] Its form fields, for the form layer
-
-### Whole-file tools
-
-- [x] Unlock PDF
-- [x] Protect PDF (AES-256)
-- [x] Compress PDF
-- [x] Repair PDF
-- [x] Redact PDF
-- [x] PDF to JPG (pages as PNG or JPEG, edits included)
-- [x] JPG to PDF (pictures as pages)
-- [x] PDF to PDF/A (PDF/A-2b; check once with veraPDF on a real file)
-- [x] Compare PDF
-- [x] OCR: scanned pages get invisible words over them (Tesseract loaded at run time, any of its languages, sideways scans too)
-- [x] Enhance pages: on screen and as an enhanced copy, the same as 3.x to the pixel; the copy now keeps the pages' words searchable
-- [x] Share securely: share codes, receive codes, PDFs locked to a device, pickup codes, all opening both ways with 3.x
-- [x] Share securely: sending a pickup straight over the same Wi-Fi and through the relay, both ways with 3.x
-- [x] Translate PDF: lines read and joined, sent to the AI in batches with 3.x's instructions, missed lines asked for again, and put back on each page in place (the apps make the AI call)
-
-### Conversion
-
-Decided 23 Nov 2026: 4.0 uses the system's own web engine to print HTML and
-web pages (WebView2 on Windows, WebView on Android, Qt WebEngine from the
-Linux packages), so the installer stays small. The engine makes the HTML.
-
-- [x] Word, Excel, PowerPoint, OpenDocument, CSV, text and Markdown to PDF: LibreOffice when installed, otherwise the built-in converters' print-ready HTML, matching 3.x's (checked against mammoth, ExcelJS and 3.x's own PowerPoint reader)
-- [x] PDF to Word, Excel, PowerPoint, Markdown, HTML and text: the same structure as 3.x (checked against its own code), Office files written by the engine itself (they open in Word, Excel and PowerPoint)
+Step 2, part 3: adding text, drawing, highlights and shapes, the properties
+panel, undo, saving, and InkLeaf's own print preview. Before you get it, the
+leak checks on saved files run too.
 
 ---
 
@@ -131,43 +35,56 @@ Linux packages), so the installer stays small. The engine makes the HTML.
 
 ### The window
 
-- [x] Start screen: open, recent files *(new blank PDF comes later)*
+- [x] Start screen: open, recent files
 - [x] Tabs, one per open document
 - [x] Ribbon or classic toolbar, as in 3.x
-- [ ] All tools page (Ctrl+K), searchable, grouped as in 3.x
 - [x] Page view: continuous scroll, zoom, fit width, fit page
-- [ ] Page view: single page and two side by side
 - [x] Thumbnails sidebar
+- [x] Light and dark themes that follow the system
+- [ ] New blank PDF
+- [ ] Page view: one page at a time, and two side by side
 - [ ] Thumbnails: dragging to reorder
+- [ ] All tools page (Ctrl+K), searchable, grouped as in 3.x
 - [ ] Bookmarks panel (edit, drag, nest)
 - [ ] Comments panel
 - [ ] Settings (Ctrl+,): theme, language, defaults
-- [x] Light and dark themes that follow the system
 - [ ] The interface in 30 languages (3.x's translations)
+- [ ] The tabs in Windows' own title bar, keeping Snap working (as 3.x looks)
 
-### Tools
+### Reading
 
-- [ ] Edit existing text (click a line, retype)
+- [x] Select and copy text
+- [x] Find (Ctrl+F)
+- [x] Print (Ctrl+P)
+- [ ] Print preview, InkLeaf's own (Windows 11's print dialog shows none for desktop apps)
+
+### Editing (next)
+
 - [ ] Add text, with fonts, size, colour, alignment, background
 - [ ] Pen, highlighter, shapes, lines, arrows
+- [ ] Select, move, resize and erase what's been added
+- [ ] Properties panel for the tool or the selected item
+- [ ] Undo and redo
+- [ ] Save and Save as
+- [ ] Edit existing text (click a line, retype)
 - [ ] Whiteout and redact
 - [ ] Sticky notes
 - [ ] Stamps (Approved, Paid… and custom)
 - [ ] Sign: draw, type or upload, saved signatures
 - [ ] Pictures
 - [ ] Fill forms, and design new form fields
-- [x] Select and copy text
-- [x] Find (Ctrl+F)
-- [x] Print (Ctrl+P)
-- [ ] Print preview, InkLeaf's own (Windows 11's print dialog shows none for desktop apps)
+
+### Pages and whole-file tools
+
 - [ ] Pages: reorder, rotate, delete, insert blank, insert from PDF, crop, extract, split
-- [ ] Watermark, page numbers, header and footer dialogs
+- [ ] Watermark, page numbers, header and footer
 - [ ] Compress, repair, unlock, protect, PDF/A, compare
-- [ ] OCR, with language packs downloaded on demand (ship the Tesseract DLLs in the installer; unpack 3.x's gzipped packs when they're downloaded)
 - [ ] Enhance pages
+- [ ] OCR, with language packs downloaded on demand (ship the Tesseract DLLs; unpack 3.x's gzipped packs when they're downloaded)
 - [ ] Convert to and from PDF, web page to PDF (printing HTML with WebView2 on Windows, Qt WebEngine on Linux)
+- [ ] PDF to pictures
 - [ ] Scan to PDF (WIA and TWAIN on Windows, SANE on Linux)
-- [ ] Ask this PDF, AI Summarizer, Translate PDF (optional, with keys kept in the system keychain)
+- [ ] Ask this PDF, AI Summarizer, Translate PDF (keys kept in the system keychain)
 - [ ] Share securely, receive codes
 - [ ] Phone ↔ computer (pair by QR code, send files over Wi-Fi)
 
@@ -196,15 +113,31 @@ Linux packages), so the installer stays small. The engine makes the HTML.
 
 ---
 
+## Catching up with 3.x
+
+3.x kept moving after the engine was finished. 4.0 needs these too (the
+details are in the project's XFA and PDF 2.0 plan).
+
+- [ ] XFA forms, as 3.3.5 does: show the real form, fill it, save it as an
+      XFA form with the answers in its own data, Save as a Regular PDF,
+      print, find, required fields marked, tools an XFA form can't hold
+      locked with an explanation, hybrid forms cleaned up
+- [ ] Whatever 3.4.0 ships: complete XFA (form scripts, barcodes, growing
+      forms, XML data, XFA signatures) and bulk editing of what repeats on
+      every page (header and footer bands, to save toner)
+
 ## Carrying over from 3.x
 
 - [ ] Use the same settings folder (`%APPDATA%\Inkleaf`, `~/.config/Inkleaf`)
 - [ ] One-time import of saved signatures, styles and preferences (from Electron's storage)
-- [ ] One-time import of AI keys (Electron safeStorage; the tauri branch's `keys.rs` already reads them)
+- [ ] One-time import of AI keys (Electron safeStorage; the tauri branch's `keys.rs` already reads them; that branch is kept in `tauri.bundle` on the PC)
+- [ ] 3.x's device key, so files locked to this computer still open
 - [ ] Language packs already downloaded keep working
 
 ## Release
 
+- [ ] Leak checks on saved files: deleted pages, redacted words and removed
+      items truly gone (before every release, not after)
 - [ ] Windows installer that replaces a 3.x install cleanly on update
 - [ ] Microsoft Store package
 - [ ] Linux packages
@@ -212,3 +145,119 @@ Linux packages), so the installer stays small. The engine makes the HTML.
 - [ ] Code signing for 4.0's files
 - [ ] Android release (Play Store and the direct download)
 - [ ] Website and roadmap updated for the 4.0 release
+- [ ] The source made public with the first public build (4.0.0-alpha.1 at the earliest, once editing and saving work)
+
+---
+
+## After 4.0: the full PDF standard, and Acrobat's paid features for free
+
+The goal: the engine handles the newest PDF standard, and InkLeaf gives
+everything Acrobat keeps behind its paid plans for free. Checked against
+Adobe's plan pages and the ISO list on 27 Nov 2026.
+
+### The PDF standard
+
+The newest version is still PDF 2.0 (ISO 32000-2:2020, confirmed in 2026);
+its first amendment is nearly out.
+
+- [x] Password protection with AES-256, the strongest kind in PDF 2.0
+- [ ] Newer encryption and hashes: AES-GCM (ISO/TS 32003), SHA-3 (ISO/TS 32001); reading them at least
+- [ ] Passwords with any characters (accents, other scripts)
+- [ ] Text written as UTF-8 wherever InkLeaf writes it (titles, bookmarks, field values)
+- [ ] Document details in XMP metadata when saving as PDF 2.0
+- [ ] 2.0-only parts kept on save: associated files, page-level output intents, tag namespaces
+- [ ] Files attached to the document or a page
+- [ ] Layers: show and hide them, and print what's shown
+- [ ] Tagged PDF: keep tags when editing, and the PDF 2.0 tag set
+- [ ] PDF/A: also 1b, 2u, 3b and PDF/A-4 (the PDF 2.0 one)
+- [ ] PDF/UA-1 and PDF/UA-2: check files are accessible and say what to fix
+- [ ] PDF/X-4 and PDF/X-6 for printers
+- [ ] Later, when published: Amendment 1, multilingual strings (ISO/TS 32009), integrity protection (ISO/TS 32004)
+
+### Acrobat's paid features
+
+InkLeaf already gives these for free: editing text and pictures, organising
+pages, Office files to and from PDF, forms, passwords, OCR, true redaction,
+compare, compress, PDF/A, watermarks and page numbers, PDF to pictures,
+signing, Share securely, and AI. Still to build:
+
+- [ ] Bates numbering (a prefix and a running number across several files)
+- [ ] Remove hidden information: metadata, hidden text, layers, attachments, scripts, old comments
+- [ ] Accessibility: add and edit tags, reading order, alt text, an accessibility check
+- [ ] Preflight: check files for professional printing, and fix common problems
+- [ ] Certificate signatures: a digital ID, a timestamp and the document's fingerprint, so any later change shows; checking signatures (PAdES)
+- [ ] TIFF pictures from PDF pages (PNG and JPEG already work)
+- [ ] Form calculations and checks (form JavaScript, run with no file or network access)
+- [ ] Audio, video and other interactive objects
+- [ ] Measuring: distances, areas and perimeters
+- [ ] Batch jobs: the same steps on many files at once
+
+### Adobe's cloud services, without a cloud
+
+The PDF itself carries the work, passed on by Wi-Fi, a pickup code, email or
+a folder the user already syncs. The only server is InkLeaf's relay, which
+holds locked files it can't read and deletes them once they're picked up.
+
+- [ ] Send for filling: send a form; a Responses view lines the returned
+      answers up in a table, exportable as a spreadsheet
+- [ ] Send for signing: mark where each person signs, and send each signer
+      their copy, one by one or in bulk from a list; signers confirm their
+      email with a code; a signing record page at the end
+- [ ] Agreements list on your own computer: sent, opened, signed
+- [ ] Shared review: live over the same Wi-Fi; otherwise comments travel as
+      small XFDF files by pickup code, email or a synced folder, and InkLeaf
+      merges them
+- [ ] Email: open the user's own mail app with the code ready, or send
+      through the user's own email account (for bulk sending)
+
+### Nobody can use the documents for training AI
+
+The rule: no document, answer, signature or comment ever reaches anyone in a
+form they can read, unless the user sends it to a person on purpose.
+
+- [ ] Everything that leaves the device is locked end to end: the relay,
+      email and synced folders only ever carry locked files or codes
+- [ ] Emails carry a pickup code, not the document
+- [ ] Files written into a synced folder are locked with a key only the
+      people in that review share
+- [ ] The relay keeps no logs of contents and deletes each file once it's
+      picked up, and anything never picked up after a short, fixed time
+- [ ] No analytics, tracking or usage reports in the app, ever
+- [ ] AI runs on the device by default; online AI only with the user's own
+      key, saying which company the text goes to before the first send
+- [ ] `.inkpdf`, InkLeaf's own locked file: a PDF in a locked wrapper,
+      opened only by InkLeaf with the key (password, chosen devices or both:
+      still to decide), with a way to recover a lost key. Ordinary PDF stays
+      the default; this is "Save as locked"
+- [ ] Every `.inkpdf` carries all three "do not train" marks, hidden from
+      readers: W3C TDMRep, IPTC's data-mining field and Content Credentials
+      (C2PA). Check each one's exact wording before building. They're signs
+      rule-following AI companies honour; the lock is the real protection
+- [ ] Ordinary PDFs InkLeaf saves carry the TDMRep mark too (on by default)
+- [ ] No hidden "AI, skip this" text in pages: unreliable, and screen
+      readers would read it aloud
+- [ ] The privacy policy and website say all this plainly; the website asks
+      AI crawlers to stay away
+- [ ] A network leak test before every release: fails if anything readable
+      goes out
+
+No app can promise more than this: once someone you send a document to
+opens it, they can copy it. InkLeaf says so plainly.
+
+---
+
+## Step 1: the engine (done 24 Nov 2026)
+
+Everything here is checked on Priyansh's PC and in the GitHub builds
+(Windows, Linux, Android, ARM Linux, Windows on ARM; Rust pinned to 1.100).
+
+- [x] Set-up: the repo (`engine/`, `android/`, `desktop/`), PDFium pinned to 3.x's build (chromium/8057) and hash-checked, one C header (121 functions), the private GitHub repo, automatic builds
+- [x] Android: NDK r29, Android 7.0 and newer, 64- and 32-bit, 16 KB pages, the JNI layer (`Native.kt`, 111 calls, tested in a Java VM)
+- [x] Drawing: any zoom, tiles, crops and turns, form fields, cancelling, BGRA for Qt and RGBA for Android, password-protected files
+- [x] The edit model: everything a 3.x document holds in the same JSON, undo and redo, pages, every kind of mark, watermark and header and footer, bookmarks, unsaved changes tracked
+- [x] Text: the 14 standard fonts, installed and embedded fonts, every script shaped (right to left too), measuring, language packs, lines with font and colour, ready edits for existing lines, search, selection, copying
+- [x] Saving: pages, true redaction, deleted pages really gone, every kind of mark, fonts subset, stamps, pictures, notes, bookmarks, filled and new form fields, extract and split
+- [x] Reading what a file holds: bookmarks, sticky notes, form fields
+- [x] Whole-file tools: unlock, protect (AES-256), compress, repair, redact, PDF to PNG or JPEG, pictures to PDF, PDF/A-2b, compare, OCR, Enhance (pixel-identical to 3.x), Share securely (codes, device locks, pickups over Wi-Fi and the relay, both ways with 3.x), Translate
+- [x] Conversion: Office, OpenDocument, CSV, text and Markdown to PDF (LibreOffice, or print-ready HTML matching 3.x); PDF to Word, Excel, PowerPoint, Markdown, HTML and text (checked against 3.x; open in Office)
+- [ ] One-time check: a PDF/A file through veraPDF on the PC
