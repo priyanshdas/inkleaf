@@ -1723,6 +1723,15 @@
   "1y83zff": "Grazie!",
   "02nypcs": "Sopra",
   "05y6twq": "Margine superiore",
-  "0qxatgy": "Solito ({paper})"
+  "0qxatgy": "Solito ({paper})",
+  "1s73d39": "Allega {name} all’email.",
+  "1m0z2he": "Invia il modulo per email",
+  "006e0o1": "Salva e invia",
+  "0jc2ypm": "Invia il modulo",
+  "0ui57jd": "In allegato il modulo compilato: {name}",
+  "01xfjgw": "Questo pulsante invia per email il modulo compilato a {address}. InkLeaf lo salva prima, poi apre la tua app di posta con una nuova email; allega il modulo salvato.",
+  "1nvhvid": "Questo pulsante invia per email il modulo compilato. InkLeaf lo salva prima, poi apre la tua app di posta con una nuova email; allega il modulo salvato.",
+  "0q26i7l": "Questo pulsante invia il modulo da qualche parte. InkLeaf non invia nulla online: salva il modulo e invialo come dicono le sue istruzioni.",
+  "079gx6n": "Questo pulsante invia il modulo a {address}. InkLeaf non invia nulla online: salva il modulo e invialo come dicono le sue istruzioni."
  }
 }

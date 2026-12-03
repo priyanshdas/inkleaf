@@ -1723,6 +1723,15 @@
   "1y83zff": "Asante!",
   "02nypcs": "Juu",
   "05y6twq": "Pambizo la juu",
-  "0qxatgy": "Kawaida ({paper})"
+  "0qxatgy": "Kawaida ({paper})",
+  "1s73d39": "Ambatisha {name} kwenye barua pepe.",
+  "1m0z2he": "Tuma fomu kwa barua pepe",
+  "006e0o1": "Hifadhi na utume",
+  "0jc2ypm": "Tuma fomu",
+  "0ui57jd": "Fomu iliyojazwa imeambatishwa: {name}",
+  "01xfjgw": "Kitufe hiki kinatuma fomu iliyojazwa kwa barua pepe kwenda {address}. InkLeaf huihifadhi kwanza, kisha hufungua barua pepe mpya kwenye programu yako ya barua pepe; ambatisha fomu iliyohifadhiwa.",
+  "1nvhvid": "Kitufe hiki kinatuma fomu iliyojazwa kwa barua pepe. InkLeaf huihifadhi kwanza, kisha hufungua barua pepe mpya kwenye programu yako ya barua pepe; ambatisha fomu iliyohifadhiwa.",
+  "0q26i7l": "Kitufe hiki kinatuma fomu mahali fulani. InkLeaf haitumi chochote mtandaoni: hifadhi fomu na uitume kama maelekezo yake yanavyosema.",
+  "079gx6n": "Kitufe hiki kinatuma fomu kwenda {address}. InkLeaf haitumi chochote mtandaoni: hifadhi fomu na uitume kama maelekezo yake yanavyosema."
  }
 }

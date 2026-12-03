@@ -147,6 +147,11 @@ check('small numbers keep their leading 0 when the picture asks', run('Format("z
 check('dollars and negatives', run('Format("$z,zz9.99", -12.3)') === '-$12.30' && run('Format("z,zz9.99CR", -12.3)') === '12.30CR');
 check('too big for the picture shows stars', /^\*+$/.test(run('Format("99", 123)')));
 check('Format with a date picture', run('Format("date{DD.MM.YYYY}", 35138)') === '15.03.1996');
+// a picture with alternatives and quoted text, as Adobe's sample purchase order has
+const taxPicture = "null{'State Tax @ 0.00%'}|'State Tax @ 'z9.99'%'";
+check('quoted text in a picture is shown as written', run(`Format("${taxPicture}", 7.5)`) === 'State Tax @ 7.50%', JSON.stringify(run(`Format("${taxPicture}", 7.5)`)));
+check('and read back as a number', Number(run(`Parse("${taxPicture}", "State Tax @ 7.50%")`)) === 7.5, JSON.stringify(run(`Parse("${taxPicture}", "State Tax @ 7.50%")`)));
+check('a zero{} alternative is used for 0', run(`Format("zero{'nothing'}|num{z9.99}", 0)`) === 'nothing' && run(`Format("zero{'nothing'}|num{z9.99}", 3)`) === '3.00');
 check('Format with a text picture', run('Format("text{999-99-9999}", "123456789")') === '123-45-6789');
 check('Parse reads a formatted number back', run('Parse("num{$z,zz9.99}", "$1,234.50")') === '1234.5');
 check('Parse reads a date back as YYYY-MM-DD', run('Parse("date{DD/MM/YYYY}", "15/03/1996")') === '1996-03-15');

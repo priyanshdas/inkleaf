@@ -1723,6 +1723,15 @@
   "1y83zff": "Terima kasih!",
   "02nypcs": "Atas",
   "05y6twq": "Jidar atas",
-  "0qxatgy": "Biasa ({paper})"
+  "0qxatgy": "Biasa ({paper})",
+  "1s73d39": "Lampirkan {name} pada e-mel.",
+  "1m0z2he": "E-melkan borang",
+  "006e0o1": "Simpan dan e-mel",
+  "0jc2ypm": "Hantar borang",
+  "0ui57jd": "Borang yang diisi dilampirkan: {name}",
+  "01xfjgw": "Butang ini menghantar borang yang diisi melalui e-mel kepada {address}. InkLeaf menyimpannya dahulu, kemudian membuka e-mel baharu dalam aplikasi e-mel anda; lampirkan borang yang disimpan.",
+  "1nvhvid": "Butang ini menghantar borang yang diisi melalui e-mel. InkLeaf menyimpannya dahulu, kemudian membuka e-mel baharu dalam aplikasi e-mel anda; lampirkan borang yang disimpan.",
+  "0q26i7l": "Butang ini menghantar borang ke suatu tempat. InkLeaf tidak menghantar apa-apa dalam talian: simpan borang dan hantar mengikut arahannya.",
+  "079gx6n": "Butang ini menghantar borang kepada {address}. InkLeaf tidak menghantar apa-apa dalam talian: simpan borang dan hantar mengikut arahannya."
  }
 }

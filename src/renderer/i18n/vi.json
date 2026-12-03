@@ -1723,6 +1723,15 @@
   "1y83zff": "Cảm ơn bạn!",
   "02nypcs": "Trên",
   "05y6twq": "Lề trên",
-  "0qxatgy": "Thông thường ({paper})"
+  "0qxatgy": "Thông thường ({paper})",
+  "1s73d39": "Hãy đính kèm {name} vào email.",
+  "1m0z2he": "Gửi biểu mẫu qua email",
+  "006e0o1": "Lưu và gửi email",
+  "0jc2ypm": "Gửi biểu mẫu",
+  "0ui57jd": "Biểu mẫu đã điền được đính kèm: {name}",
+  "01xfjgw": "Nút này gửi biểu mẫu đã điền qua email tới {address}. InkLeaf lưu nó trước, rồi mở một email mới trong ứng dụng email của bạn; hãy đính kèm biểu mẫu đã lưu.",
+  "1nvhvid": "Nút này gửi biểu mẫu đã điền qua email. InkLeaf lưu nó trước, rồi mở một email mới trong ứng dụng email của bạn; hãy đính kèm biểu mẫu đã lưu.",
+  "0q26i7l": "Nút này gửi biểu mẫu tới một nơi nào đó. InkLeaf không gửi gì lên mạng: hãy lưu biểu mẫu và gửi theo hướng dẫn của nó.",
+  "079gx6n": "Nút này gửi biểu mẫu tới {address}. InkLeaf không gửi gì lên mạng: hãy lưu biểu mẫu và gửi theo hướng dẫn của nó."
  }
 }

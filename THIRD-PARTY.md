@@ -14,6 +14,7 @@ must travel with any copy of InkLeaf PDF you share.
 | [lopdf](https://github.com/J-F-Liu/lopdf) | The Rust PDF core | MIT |
 | [QuickJS](https://bellard.org/quickjs/) and [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten) | The sandbox XFA forms' own scripts run in | MIT |
 | [bwip-js](https://github.com/metafloor/bwip-js) and [Barcode Writer in Pure PostScript](https://bwipp.terryburton.co.uk) | Encoding the barcodes on XFA forms | MIT |
+| [UTIF.js](https://github.com/photopea/UTIF.js) and [pako](https://github.com/nodeca/pako) | Showing TIFF pictures in XFA forms (browsers can't) | MIT |
 | [PKI.js](https://github.com/PeculiarVentures/PKI.js) and [ASN1.js](https://github.com/PeculiarVentures/ASN1.js) | Making and checking digital signatures | BSD-3-Clause |
 | [Forge](https://github.com/digitalbazaar/forge) | Opening certificate files (.pfx, .p12) to sign with | BSD-3-Clause |
 | [jpeg-decoder](https://github.com/image-rs/jpeg-decoder), [jpeg-encoder](https://github.com/vstroebel/jpeg-encoder) | Compressing photos | MIT / Apache-2.0 |

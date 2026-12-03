@@ -4466,6 +4466,27 @@ async function xfaFlowTest() {
     return sel && sel.options.length && [...sel.options].map((o) => o.text).join(',') + '|' + sel.selectedOptions[0]?.text;
   }, null, { timeout: 8000 }).then((h) => h.jsonValue(), () => '');
   check('picking from a list runs its change event (the states fill in)', states === 'Jharkhand,Odisha|Jharkhand', String(states));
+  // a money field shows its display picture, lined up as the form says, and
+  // typing starts from the number itself
+  const price = win.locator('.page-forms .xfaLayer [xfaname="Price"] input');
+  check('a money field shows its display picture', (await price.inputValue()) === '$1,234.50', await price.inputValue());
+  check('lined up as the form says', (await price.evaluate((el) => getComputedStyle(el).textAlign)) === 'right');
+  await price.click();
+  check('typing in it starts from the number itself', (await price.inputValue()) === '1234.5', await price.inputValue());
+  await win.keyboard.press('Tab');
+  check('and it shows the picture again after', (await price.inputValue()) === '$1,234.50', await price.inputValue());
+  check('quoted text in a picture shows as written', (await win.inputValue('.page-forms .xfaLayer [xfaname="Rate"] input')) === 'Tax @ 7.50%', await win.inputValue('.page-forms .xfaLayer [xfaname="Rate"] input'));
+  // a TIFF picture (browsers can't show TIFF; InkLeaf turns it into a PNG)
+  const logo = await win.waitForFunction(() => {
+    const img = document.querySelector('.page-forms .xfaLayer img');
+    return img && img.complete && img.naturalWidth > 0 ? img.naturalWidth : false;
+  }, null, { timeout: 8000 }).then((h) => h.jsonValue(), () => 0);
+  check('a TIFF picture in the form shows', logo === 60, String(logo));
+  // an "email this form" button asks first, and sends nothing by itself
+  await win.locator('.page-forms .xfaLayer button:has-text("Email this form")').click();
+  const asked = await win.waitForSelector('.modal:has-text("Email the Form")', { timeout: 8000 }).then(() => true, () => false);
+  check('an email-this-form button asks first', asked && (await win.textContent('.modal')).includes('orders@example.com'));
+  if (asked) await modalButton(win, 'Cancel');
   check('a box that grew shrinks back when its text gets shorter', await top('AfterStory') === at.story, `${storyNow} → ${await top('AfterStory')} (was ${at.story})`);
   check('no errors', errors.length === 0, errors.join('\n'));
   await quit(app, win);
@@ -4555,6 +4576,9 @@ async function realFormsTest() {
           await answerBoxes();
         }
       }
+      await answerBoxes();
+      // out of the last field, so every field shows as it does when left
+      await win.evaluate(() => document.activeElement?.blur?.());
       await answerBoxes();
       await xfaSettled(win);
       const read = () => win.evaluate((filled) => filled.map((f) => {

@@ -1723,6 +1723,15 @@
   "1y83zff": "¡Gracias!",
   "02nypcs": "Superior",
   "05y6twq": "Margen superior",
-  "0qxatgy": "Habitual ({paper})"
+  "0qxatgy": "Habitual ({paper})",
+  "1s73d39": "Adjunta {name} al correo.",
+  "1m0z2he": "Enviar el formulario por correo",
+  "006e0o1": "Guardar y enviar",
+  "0jc2ypm": "Enviar el formulario",
+  "0ui57jd": "Adjunto va el formulario relleno: {name}",
+  "01xfjgw": "Este botón envía por correo el formulario relleno a {address}. InkLeaf lo guarda primero y luego abre tu aplicación de correo con un mensaje nuevo; adjúntale el formulario guardado.",
+  "1nvhvid": "Este botón envía por correo el formulario relleno. InkLeaf lo guarda primero y luego abre tu aplicación de correo con un mensaje nuevo; adjúntale el formulario guardado.",
+  "0q26i7l": "Este botón envía el formulario a algún sitio. InkLeaf no envía nada por internet: guarda el formulario y envíalo como indiquen sus instrucciones.",
+  "079gx6n": "Este botón envía el formulario a {address}. InkLeaf no envía nada por internet: guarda el formulario y envíalo como indiquen sus instrucciones."
  }
 }

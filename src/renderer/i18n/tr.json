@@ -1723,6 +1723,15 @@
   "1y83zff": "Teşekkürler!",
   "02nypcs": "Üst",
   "05y6twq": "Üst kenar boşluğu",
-  "0qxatgy": "Olağan ({paper})"
+  "0qxatgy": "Olağan ({paper})",
+  "1s73d39": "{name} dosyasını e-postaya ekleyin.",
+  "1m0z2he": "Formu e-postayla gönder",
+  "006e0o1": "Kaydet ve gönder",
+  "0jc2ypm": "Formu gönder",
+  "0ui57jd": "Doldurulan form ektedir: {name}",
+  "01xfjgw": "Bu düğme doldurulan formu {address} adresine e-postayla gönderir. InkLeaf önce formu kaydeder, sonra e-posta uygulamanızda yeni bir e-posta açar; kaydedilen formu ona ekleyin.",
+  "1nvhvid": "Bu düğme doldurulan formu e-postayla gönderir. InkLeaf önce formu kaydeder, sonra e-posta uygulamanızda yeni bir e-posta açar; kaydedilen formu ona ekleyin.",
+  "0q26i7l": "Bu düğme formu bir yere gönderir. InkLeaf çevrimiçi hiçbir şey göndermez: formu kaydedin ve talimatlarında yazdığı gibi gönderin.",
+  "079gx6n": "Bu düğme formu {address} adresine gönderir. InkLeaf çevrimiçi hiçbir şey göndermez: formu kaydedin ve talimatlarında yazdığı gibi gönderin."
  }
 }

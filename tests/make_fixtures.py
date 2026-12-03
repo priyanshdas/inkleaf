@@ -412,12 +412,26 @@ def xfa_scripts(path):
 
 
 
+def tiff_logo():
+    """A small TIFF picture, base64: a green bar on white."""
+    import base64, io
+    from PIL import Image, ImageDraw
+    img = Image.new("RGB", (60, 24), "white")
+    ImageDraw.Draw(img).rectangle([4, 8, 56, 16], fill=(43, 115, 86))
+    buf = io.BytesIO()
+    img.save(buf, format="TIFF")
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
 def xfa_flow(path):
     """A small flowed XFA form for parts that move: a box that grows with its
     text, with a field under it; a tick box that hides a whole section, with a
     field after it that should move up into the space; and one that only makes
     a section invisible, which keeps its space, as XFA says. Also a list that
-    fills another from its change event (a country's states)."""
+    fills another from its change event (a country's states); a money field
+    with a display picture, and one with quoted text and a null{} choice; a
+    TIFF picture (as Adobe Designer forms often carry); and an "email this
+    form" button (<submit target="mailto:…">)."""
     from pypdf import PdfWriter
     from pypdf.generic import ArrayObject, BooleanObject, DecodedStreamObject, DictionaryObject, NameObject
 
@@ -457,6 +471,16 @@ for (var i = 0; i &lt; list.length; i++) State.addItem(list[i]);
 State.rawValue = list[0];</script></event></field>
 <field name="State" w="4in" h="0.35in"><ui><choiceList/></ui><font typeface="Helvetica" size="10pt"/>
 <caption reserve="1.2in"><value><text>State</text></value></caption></field>
+<field name="Price" w="4in" h="0.35in"><ui><numericEdit/></ui><font typeface="Helvetica" size="10pt"/>
+<para hAlign="right"/><caption reserve="1.2in"><value><text>Price</text></value></caption>
+<format><picture>$z,zz9.99</picture></format><value><decimal>1234.5</decimal></value></field>
+<field name="Rate" w="4in" h="0.35in" access="readOnly"><ui><numericEdit/></ui><font typeface="Helvetica" size="10pt"/>
+<caption reserve="1.2in"><value><text>Rate</text></value></caption>
+<format><picture>null{{'Tax @ 0.00%'}}|'Tax @ 'z9.99'%'</picture></format><value><decimal>7.5</decimal></value></field>
+<draw name="Logo" w="1in" h="0.5in"><value><image contentType="image/tif" transferEncoding="base64" aspect="actual">{tiff_logo()}</image></value></draw>
+<field name="EmailIt" w="2in" h="0.35in"><ui><button/></ui><font typeface="Helvetica" size="10pt"/>
+<caption><value><text>Email this form</text></value></caption>
+<event activity="click"><submit format="pdf" target="mailto:orders@example.com"/></event></field>
 </subform>
 </template>"""
     datasets = ('<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><flow/>'

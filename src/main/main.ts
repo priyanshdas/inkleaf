@@ -1061,9 +1061,11 @@ function registerIpc() {
   ipcMain.on('app:open-external', (_event, url: string) => {
     const link = String(url);
     // web pages; besides those, only InkLeaf's own review page in the Store
-    // app (Store version), and a new email with nobody filled in to send to
+    // app (Store version), and a new email in the person's email app (a
+    // share, or a form's "email this form" button they agreed to): only
+    // ever a draft, which they send themselves
     const review = storeVersion() && /^ms-windows-store:\/\/review\/\?ProductId=[A-Z0-9]{12}$/.test(link);
-    const email = /^mailto:\?subject=[^&@]*&body=[^&@]*$/i.test(link);
+    const email = link.length < 2000 && /^mailto:[A-Za-z0-9._%+@,-]*\?subject=[^&\s"<>]*&body=[^&\s"<>]*$/i.test(link);
     if (/^https:\/\//i.test(link) || review || email) shell.openExternal(link);
   });
 

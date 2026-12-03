@@ -22,6 +22,7 @@ import type { EditorDoc } from './document';
 import { h, icon } from './ui';
 import type { PageView } from './viewer';
 import { FormScripts, scriptsOf, type FormPackets } from './xfa/scripting';
+import { showablePictures } from './xfa/tiff';
 
 /** The document's XFA form, or null if it's an ordinary PDF. */
 export function xfaOf(doc: EditorDoc | null | undefined): PDFDocumentProxy | null {
@@ -42,7 +43,8 @@ const xfaOfPage = new WeakMap<PDFPageProxy, Promise<unknown>>();
 function pageXfa(page: PDFPageProxy) {
   let found = xfaOfPage.get(page);
   if (!found) {
-    found = page.getXfa();
+    // TIFF pictures (a logo, often) made showable first
+    found = page.getXfa().then((html) => showablePictures(html));
     xfaOfPage.set(page, found);
   }
   return found;
@@ -75,6 +77,8 @@ export class XfaPages {
     private onStructure: (doc: EditorDoc) => void = () => undefined,
     /** A signature field of the form, drawn empty by pdf.js: its box goes in `el`. */
     private onSignatureField: (doc: EditorDoc, el: HTMLElement, field: string) => void = () => undefined,
+    /** A button of the form asked to send it. */
+    private onSubmit: (doc: EditorDoc, submit: { target: string; format: string }) => void = () => undefined,
   ) {}
 
   /** The form's scripts, started the first time one of its pages is shown. */
@@ -86,6 +90,7 @@ export class XfaPages {
       onEdit: () => this.onEdit(doc),
       onStructure: () => this.onStructure(doc),
       signatureField: (el, field) => this.onSignatureField(doc, el, field),
+      onSubmit: (submit) => this.onSubmit(doc, submit),
     });
   }
 
@@ -252,7 +257,7 @@ export async function xfaToRegularPdf(pdf: PDFDocumentProxy, htmlToPdf: (html: s
     for (let n = 1; n <= pdf.numPages; n++) {
       const page = await pdf.getPage(n);
       const viewport = page.getViewport({ scale: PX }).clone({ dontFlip: true });
-      const xfaHtml = await page.getXfa();
+      const xfaHtml = await showablePictures(await page.getXfa());
       const div = document.createElement('div');
       holder.replaceChildren(div);
       XfaLayer.render({ viewport, div, xfaHtml: xfaHtml as never, annotationStorage: pdf.annotationStorage, linkService: linkService as never, intent: 'print' });

@@ -1723,6 +1723,15 @@
   "1y83zff": "Dziękuję!",
   "02nypcs": "Góra",
   "05y6twq": "Margines górny",
-  "0qxatgy": "Zwykły ({paper})"
+  "0qxatgy": "Zwykły ({paper})",
+  "1s73d39": "Dołącz {name} do e-maila.",
+  "1m0z2he": "Wyślij formularz e-mailem",
+  "006e0o1": "Zapisz i wyślij",
+  "0jc2ypm": "Wyślij formularz",
+  "0ui57jd": "W załączniku wypełniony formularz: {name}",
+  "01xfjgw": "Ten przycisk wysyła wypełniony formularz e-mailem na adres {address}. InkLeaf najpierw go zapisuje, a potem otwiera nowy e-mail w Twojej aplikacji pocztowej; dołącz do niego zapisany formularz.",
+  "1nvhvid": "Ten przycisk wysyła wypełniony formularz e-mailem. InkLeaf najpierw go zapisuje, a potem otwiera nowy e-mail w Twojej aplikacji pocztowej; dołącz do niego zapisany formularz.",
+  "0q26i7l": "Ten przycisk wysyła formularz gdzieś dalej. InkLeaf niczego nie wysyła przez internet: zapisz formularz i wyślij go tak, jak mówią jego instrukcje.",
+  "079gx6n": "Ten przycisk wysyła formularz na adres {address}. InkLeaf niczego nie wysyła przez internet: zapisz formularz i wyślij go tak, jak mówią jego instrukcje."
  }
 }

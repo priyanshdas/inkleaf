@@ -1723,6 +1723,15 @@
   "1y83zff": "Obrigado!",
   "02nypcs": "Superior",
   "05y6twq": "Margem superior",
-  "0qxatgy": "Habitual ({paper})"
+  "0qxatgy": "Habitual ({paper})",
+  "1s73d39": "Anexe {name} ao e-mail.",
+  "1m0z2he": "Enviar o formulário por e-mail",
+  "006e0o1": "Salvar e enviar",
+  "0jc2ypm": "Enviar o formulário",
+  "0ui57jd": "Segue anexo o formulário preenchido: {name}",
+  "01xfjgw": "Este botão envia o formulário preenchido por e-mail para {address}. O InkLeaf o salva primeiro e depois abre seu aplicativo de e-mail com uma mensagem nova; anexe o formulário salvo.",
+  "1nvhvid": "Este botão envia o formulário preenchido por e-mail. O InkLeaf o salva primeiro e depois abre seu aplicativo de e-mail com uma mensagem nova; anexe o formulário salvo.",
+  "0q26i7l": "Este botão envia o formulário para algum lugar. O InkLeaf não envia nada pela internet: salve o formulário e envie-o como as instruções dele dizem.",
+  "079gx6n": "Este botão envia o formulário para {address}. O InkLeaf não envia nada pela internet: salve o formulário e envie-o como as instruções dele dizem."
  }
 }

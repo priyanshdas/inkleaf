@@ -11,7 +11,7 @@
 // the value of the last expression it ran; a calculate script's value goes
 // into its field.
 
-import { dateToNum, formatDate, formatNumber, formatText, formatTime, guessKind, numToDate, parseDate, parseNumber, parseText, parseTime, roundHalfAway, splitPicture } from './pictures';
+import { dateToNum, formatDate, formatNumber, formatText, formatTime, guessKind, numToDate, parseDate, parseNumber, parseText, parseTime, literalText, pictureFor, roundHalfAway } from './pictures';
 
 export type FcValue = number | string | null;
 
@@ -685,7 +685,8 @@ const TIME_STYLES = ['h:MM A', 'h:MM:SS A', 'h:MM:SS A Z', 'h:MM:SS A Z', 'h:MM:
 
 /** A picture clause from FormCalc's Format/Parse: "date{…}", "num{…}", or a bare one. */
 function formatWithPicture(picture: string, value: FcValue): string {
-  const [{ kind, body }] = splitPicture(picture);
+  const { kind, body } = pictureFor(picture, value === null ? null : typeof value === 'number' ? value : toText(value));
+  if (kind === 'null' || kind === 'zero') return literalText(body);
   const k = kind ?? guessKind(body);
   if (k === 'date') {
     const n = typeof value === 'number' ? value : parseDate(toText(value), 'YYYY-MM-DD') || parseDate(toText(value), 'YYYYMMDD');
@@ -700,7 +701,7 @@ function formatWithPicture(picture: string, value: FcValue): string {
 }
 
 function parseWithPicture(picture: string, text: string): FcValue {
-  const [{ kind, body }] = splitPicture(picture);
+  const { kind, body } = pictureFor(picture, text);
   const k = kind ?? guessKind(body);
   if (k === 'date') {
     const n = parseDate(text, body);

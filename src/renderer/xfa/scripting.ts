@@ -32,6 +32,8 @@ export interface ScriptHooks {
   onEdit(): void;
   /** A signature field, which pdf.js draws empty: its box goes in `el`. `field` is its full name. */
   signatureField?(el: HTMLElement, field: string): void;
+  /** A button of the form asked to send it (by email, or to a web address). */
+  onSubmit?(submit: { target: string; format: string }): void;
 }
 
 /** The form's packets, as the engine needs them. */
@@ -46,6 +48,11 @@ const scriptsByPdf = new WeakMap<PDFDocumentProxy, FormScripts>();
 /** The running scripts of a form, if it has them. */
 export function scriptsOf(pdf: PDFDocumentProxy | null | undefined): FormScripts | null {
   return (pdf && scriptsByPdf.get(pdf)) || null;
+}
+
+/** What a text field shows when it isn't being typed in: its display picture's version of the value, if it has one. */
+function shownText(s: NodeState): string {
+  return s.value === null ? (s.formatted || '') : (s.formatted || s.value);
 }
 
 /**
@@ -315,6 +322,13 @@ export class FormScripts {
   }
 
   private onFocus(e: Event) {
+    const input = e.target;
+    // typing starts from the value itself, not its display ($1,234.50 → 1234.5)
+    if ((input instanceof HTMLInputElement && input.type === 'text') || input instanceof HTMLTextAreaElement) {
+      const hit = this.uidOf(input);
+      const s = hit ? this.states.get(hit.uid) : undefined;
+      if (s && !input.readOnly && input.value === shownText(s) && input.value !== (s.value ?? '')) input.value = s.value ?? '';
+    }
     if (isEditable(e.target)) this.whenReady(e.target, (uid) => ['enter', uid]);
   }
 
@@ -324,10 +338,21 @@ export class FormScripts {
     // a read-only field (a sum, say) hasn't been typed in: what it shows may
     // be a moment old, and sending it back would stop it adding up
     if (input.readOnly) {
+      const hit = this.uidOf(input);
+      const s = hit ? this.states.get(hit.uid) : undefined;
+      if (s) input.value = shownText(s);
       this.whenReady(input, (uid) => ['exit', uid]);
       return;
     }
     const value = input.value === '' ? null : input.value;
+    // left without a change: show its display again, and send no new value
+    const hit = this.uidOf(input);
+    const before = hit ? this.states.get(hit.uid) : undefined;
+    if (before && (value ?? '') === (before.value ?? '')) {
+      input.value = shownText(before);
+      this.whenReady(input, (uid) => ['exit', uid]);
+      return;
+    }
     this.whenReady(input, (uid, el) => {
       this.problems.delete(uid);
       el.classList.remove('xfa-problem');
@@ -357,6 +382,7 @@ export class FormScripts {
 
   /** What the scripts changed, on screen and in what pdf.js will save and print. */
   private apply(update: Update, first: boolean) {
+    if (update.submit) this.hooks.onSubmit?.(update.submit);
     for (const change of update.nodes) {
       const uid = change.uid!;
       const s = { ...(this.states.get(uid) ?? {}), ...change } as NodeState;
@@ -462,12 +488,21 @@ export class FormScripts {
     if (all || 'items' in change) {
       for (const sel of el.querySelectorAll('select')) if (s.items) fillSelect(sel, s.items, s.value);
     }
-    if (all || 'value' in change) {
+    if (all && s.align) for (const input of inputs) if (!(input instanceof HTMLSelectElement)) input.style.textAlign = s.align;
+    if (all || 'value' in change || 'formatted' in change) {
       for (const input of inputs) {
         if (input instanceof HTMLInputElement && (input.type === 'checkbox' || input.type === 'radio')) {
           input.checked = (input.getAttribute('xfaOn') ?? '1') === (s.value ?? '');
-        } else if (input !== document.activeElement || !all) {
+        } else if (input instanceof HTMLSelectElement) {
           if (input.value !== (s.value ?? '')) input.value = s.value ?? '';
+        } else if (input !== document.activeElement || input.readOnly) {
+          // as the form's display picture has it ($1,234.50, a date written
+          // out) when not being typed in (a read-only field never is); the
+          // value itself while it is
+          const shown = shownText(s);
+          if (input.value !== shown) input.value = shown;
+        } else if (!all && input.value !== (s.value ?? '')) {
+          input.value = s.value ?? '';
         }
       }
     }

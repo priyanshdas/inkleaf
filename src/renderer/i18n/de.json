@@ -1723,6 +1723,15 @@
   "1y83zff": "Danke!",
   "02nypcs": "Oben",
   "05y6twq": "Oberer Rand",
-  "0qxatgy": "Üblich ({paper})"
+  "0qxatgy": "Üblich ({paper})",
+  "1s73d39": "Hängen Sie {name} an die E-Mail an.",
+  "1m0z2he": "Formular per E-Mail senden",
+  "006e0o1": "Speichern und senden",
+  "0jc2ypm": "Formular senden",
+  "0ui57jd": "Das ausgefüllte Formular ist angehängt: {name}",
+  "01xfjgw": "Diese Schaltfläche sendet das ausgefüllte Formular per E-Mail an {address}. InkLeaf speichert es zuerst und öffnet dann Ihr E-Mail-Programm mit einer neuen E-Mail; hängen Sie das gespeicherte Formular an.",
+  "1nvhvid": "Diese Schaltfläche sendet das ausgefüllte Formular per E-Mail. InkLeaf speichert es zuerst und öffnet dann Ihr E-Mail-Programm mit einer neuen E-Mail; hängen Sie das gespeicherte Formular an.",
+  "0q26i7l": "Diese Schaltfläche sendet das Formular irgendwohin. InkLeaf sendet nichts online: Speichern Sie das Formular und senden Sie es so, wie seine Anleitung es sagt.",
+  "079gx6n": "Diese Schaltfläche sendet das Formular an {address}. InkLeaf sendet nichts online: Speichern Sie das Formular und senden Sie es so, wie seine Anleitung es sagt."
  }
 }

@@ -217,6 +217,10 @@ export function parseTime(text: string, picture: string): number {
  * s or - for the sign, CR/DB for negative amounts, E for an exponent.
  */
 export function formatNumber(value: number, picture: string): string {
+  return withLiterals(picture, (p) => formatNumberPlain(value, p));
+}
+
+function formatNumberPlain(value: number, picture: string): string {
   if (!Number.isFinite(value)) return '';
   const dot = picture.search(/[.vV]/);
   const intPart = dot < 0 ? picture : picture.slice(0, dot);
@@ -286,6 +290,12 @@ export function roundHalfAway(value: number, digits: number): number {
 /** Reads a number written with a numeric picture; NaN when it doesn't fit. */
 export function parseNumber(text: string, picture: string): number {
   let s = text.trim();
+  // quoted text in the picture ('Tax @ ') is taken out of the text as written
+  for (const m of picture.matchAll(/'((?:[^']|'')*)'/g)) {
+    const literal = m[1].replace(/''/g, "'");
+    if (literal) s = s.split(literal).join('');
+  }
+  picture = picture.replace(/'((?:[^']|'')*)'/g, '');
   const negative = /^-|-$|^\(.*\)$|CR$|DB$/i.test(s);
   const literals = picture.replace(/[9zZ8.,vVsS\-]|CR|DB|E/g, '');
   for (const ch of new Set(literals)) s = s.split(ch).join('');
@@ -299,6 +309,10 @@ export function parseNumber(text: string, picture: string): number {
 
 /** Text with a text picture: 9 a digit, A a letter, X any character, O a letter or digit, the rest as written. */
 export function formatText(value: string, picture: string): string {
+  return withLiterals(picture, (p) => formatTextPlain(value, p));
+}
+
+function formatTextPlain(value: string, picture: string): string {
   let vi = 0;
   let out = '';
   for (const c of picture) {
@@ -331,16 +345,67 @@ export type PictureKind = 'date' | 'time' | 'datetime' | 'num' | 'text' | 'zero'
 
 /** One picture clause, or the first of several separated by "|". */
 export function splitPicture(picture: string): { kind: PictureKind | null; body: string }[] {
+  // alternatives are separated by "|", outside quotes and braces:
+  // null{'none'}|num{z9.99}|'Tax 'z9.99'%'
+  const parts: string[] = [];
+  let quoted = false;
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < picture.length; i++) {
+    const c = picture[i];
+    if (c === "'") quoted = !quoted;
+    else if (!quoted && c === '{') depth++;
+    else if (!quoted && c === '}') depth = Math.max(0, depth - 1);
+    else if (!quoted && depth === 0 && c === '|') {
+      parts.push(picture.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(picture.slice(start));
   const out: { kind: PictureKind | null; body: string }[] = [];
-  const re = /(date|time|datetime|num|text|zero|null)(?:\([^)]*\))?\{([^}]*)\}/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(picture))) out.push({ kind: m[1] as PictureKind, body: m[2] });
+  for (const part of parts) {
+    const m = /^\s*(date|time|datetime|num|text|zero|null)(?:\([^)]*\))?\{([\s\S]*)\}\s*$/.exec(part);
+    if (m) out.push({ kind: m[1] as PictureKind, body: m[2] });
+    else if (part.trim()) out.push({ kind: null, body: part });
+  }
   if (!out.length) out.push({ kind: null, body: picture });
   return out;
 }
 
+/**
+ * The picture to use for a value: the "null" alternative for no value, the
+ * "zero" one for 0 (when the picture has them), otherwise the first of the rest.
+ */
+export function pictureFor(picture: string, value: string | number | null): { kind: PictureKind | null; body: string } {
+  const all = splitPicture(picture);
+  if (value === null || value === '') return all.find((p) => p.kind === 'null') ?? { kind: 'null', body: '' };
+  if (Number(value) === 0 && String(value).trim() !== '') {
+    const zero = all.find((p) => p.kind === 'zero');
+    if (zero) return zero;
+  }
+  return all.find((p) => p.kind !== 'null' && p.kind !== 'zero') ?? all[0];
+}
+
+/** Quoted text in a picture ('Tax @ ') is shown as written: it's swapped out while the rest is worked through. */
+function withLiterals(picture: string, work: (picture: string) => string): string {
+  const literals: string[] = [];
+  const plain = picture.replace(/'((?:[^']|'')*)'/g, (_, text: string) => {
+    literals.push(text.replace(/''/g, "'"));
+    return String.fromCharCode(0xe000 + literals.length - 1);
+  });
+  if (!literals.length) return work(picture);
+  return work(plain).replace(/[\ue000-\ue0ff]/g, (c) => literals[c.charCodeAt(0) - 0xe000] ?? '');
+}
+
+/** The text a picture shows on its own: a "null" alternative's 'No value', say. */
+export function literalText(picture: string): string {
+  return withLiterals(picture, (p) => p);
+}
+
 /** What kind of picture a bare one (no category) most likely is. */
-export function guessKind(body: string): 'date' | 'time' | 'num' | 'text' {
+export function guessKind(picture: string): 'date' | 'time' | 'num' | 'text' {
+  // quoted text ('State Tax @ ') says nothing about the kind
+  const body = picture.replace(/'((?:[^']|'')*)'/g, '');
   if (/[YMDJE]/.test(body) && !/[9z]/.test(body)) return 'date';
   if (/[hHkKS]/.test(body) && !/[9z]/.test(body)) return 'time';
   if (/[9zZ]/.test(body) && /^[9zZ8.,vV$sS\-\s€£¥%()CRDBE]+$/.test(body)) return 'num';

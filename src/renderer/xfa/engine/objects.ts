@@ -6,7 +6,7 @@
 // `Part1.Total.presence = "hidden"` and `this.border.fill.color.value` read
 // and change the model directly. The same objects serve FormCalc scripts.
 
-import { formatDate, formatNumber, formatText, formatTime, guessKind, parseDate, parseNumber, parseText, parseTime, splitPicture } from '../pictures';
+import { formatDate, formatNumber, formatText, formatTime, guessKind, parseDate, parseNumber, parseText, literalText, parseTime, pictureFor } from '../pictures';
 import { dataValue, defaultValue, FormNode, isGroup, setDataValue, type Value } from './model';
 import { isFormNode, resolve, type SomContext } from './som';
 import { element, parseXml, type XNode } from './xml';
@@ -153,15 +153,17 @@ function formatPicture(n: FormNode): string | null {
 
 export function formattedValue(n: FormNode): string {
   const raw = rawValue(n);
-  if (raw === null) return '';
   const picture = formatPicture(n);
+  // no value: what the picture's "null" alternative says, if it has one
+  if (raw === null) return picture ? literalText(pictureFor(picture, null).body) : '';
   if (uiType(n) === 'choiceList') {
     const { display, save } = choiceItems(n);
     const i = save.indexOf(String(raw));
     if (i >= 0 && display[i] !== undefined) return display[i];
   }
   if (!picture) return String(raw);
-  const [{ kind, body }] = splitPicture(picture);
+  const { kind, body } = pictureFor(picture, raw as string | number);
+  if (kind === 'null' || kind === 'zero') return literalText(body);
   const k = kind ?? guessKind(body);
   try {
     if (k === 'date') {
@@ -183,7 +185,7 @@ export function formattedValue(n: FormNode): string {
 export function setFormattedValue(rt: Runtime, n: FormNode, text: string) {
   const picture = formatPicture(n);
   if (!picture || text === '') return setRawValue(rt, n, text);
-  const [{ kind, body }] = splitPicture(picture);
+  const { kind, body } = pictureFor(picture, text);
   const k = kind ?? guessKind(body);
   if (k === 'date') {
     const d = parseDate(text, body);

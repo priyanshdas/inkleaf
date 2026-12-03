@@ -1723,6 +1723,15 @@
   "1y83zff": "Bedankt!",
   "02nypcs": "Boven",
   "05y6twq": "Bovenmarge",
-  "0qxatgy": "Gebruikelijk ({paper})"
+  "0qxatgy": "Gebruikelijk ({paper})",
+  "1s73d39": "Voeg {name} toe aan de e-mail.",
+  "1m0z2he": "Formulier e-mailen",
+  "006e0o1": "Opslaan en e-mailen",
+  "0jc2ypm": "Formulier versturen",
+  "0ui57jd": "Het ingevulde formulier zit erbij: {name}",
+  "01xfjgw": "Deze knop e-mailt het ingevulde formulier naar {address}. InkLeaf slaat het eerst op en opent dan je e-mailapp met een nieuwe e-mail; voeg het opgeslagen formulier toe.",
+  "1nvhvid": "Deze knop e-mailt het ingevulde formulier. InkLeaf slaat het eerst op en opent dan je e-mailapp met een nieuwe e-mail; voeg het opgeslagen formulier toe.",
+  "0q26i7l": "Deze knop stuurt het formulier ergens heen. InkLeaf verstuurt niets online: sla het formulier op en verstuur het zoals de instructies zeggen.",
+  "079gx6n": "Deze knop stuurt het formulier naar {address}. InkLeaf verstuurt niets online: sla het formulier op en verstuur het zoals de instructies zeggen."
  }
 }

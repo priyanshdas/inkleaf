@@ -40,6 +40,8 @@ export interface NodeState {
   grows?: boolean;
   /** A number box (numericEdit): only a number can be typed in it. */
   numeric?: boolean;
+  /** How the field's text lines up (<para hAlign>), when not on the left. */
+  align?: 'center' | 'right' | 'justify';
 }
 
 /** A barcode field's settings from the template, sizes in points. */
@@ -68,6 +70,11 @@ export interface Update {
   problems: { uid: number; message: string; severity: 'error' | 'warning' }[];
   /** Script errors, for the log (not shown to the person). */
   errors: string[];
+  /**
+   * A button asked to send the form (<submit>): where to, and as what. The
+   * form never sends anything itself: InkLeaf asks the person what to do.
+   */
+  submit?: { target: string; format: string };
 }
 
 interface Script { code: string; lang: 'js' | 'formcalc'; runAt: string }
@@ -353,6 +360,8 @@ export class Engine {
     if (field && uiType(n) === 'signature') s.signature = true;
     if (field && uiType(n) === 'textEdit' && !n.attr('h')) s.grows = true;
     if (field && uiType(n) === 'numericEdit') s.numeric = true;
+    const hAlign = field ? n.prop('para')?.attrs.hAlign : undefined;
+    if (hAlign === 'center' || hAlign === 'right' || hAlign === 'justify') s.align = hAlign;
     const print = printView(n.attr('relevant'));
     if (print) s.print = print;
     const fill = n.prop('border')?.children.find((c) => c.name === 'fill')?.children.find((c) => c.name === 'color')?.attrs.value;
@@ -379,6 +388,8 @@ export class Engine {
     }
     const update: Update = { nodes, structure: this.structure, problems: this.problems, errors: this.errors };
     if (this.focus !== undefined) update.focus = this.focus;
+    if (this.submitting) update.submit = this.submitting;
+    this.submitting = undefined;
     this.structure = false;
     this.focus = undefined;
     this.problems = [];
@@ -541,9 +552,14 @@ export class Engine {
 
   // --- events ----------------------------------------------------------------------
 
+  /** A send the form's button asked for, passed on with the next update. */
+  private submitting?: { target: string; format: string };
+
   private runEvents(n: FormNode, activity: string, event: Record<string, unknown> = {}) {
     for (const e of n.props.children) {
       if (e.name !== 'event' || e.attrs.activity !== activity) continue;
+      const submit = e.children.find((c) => c.name === 'submit');
+      if (submit) this.submitting = { target: (submit.attrs.target ?? '').trim(), format: submit.attrs.format ?? 'xdp' };
       const script = scriptOf(e, this.defaultLang);
       if (!script || script.runAt === 'server') continue;
       const before = this.event;

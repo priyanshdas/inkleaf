@@ -1723,6 +1723,15 @@
   "1y83zff": "Merci !",
   "02nypcs": "Haut",
   "05y6twq": "Marge du haut",
-  "0qxatgy": "Habituel ({paper})"
+  "0qxatgy": "Habituel ({paper})",
+  "1s73d39": "Joignez {name} à l’e-mail.",
+  "1m0z2he": "Envoyer le formulaire par e-mail",
+  "006e0o1": "Enregistrer et envoyer",
+  "0jc2ypm": "Envoyer le formulaire",
+  "0ui57jd": "Le formulaire rempli est joint : {name}",
+  "01xfjgw": "Ce bouton envoie le formulaire rempli par e-mail à {address}. InkLeaf l’enregistre d’abord, puis ouvre votre application de messagerie avec un nouvel e-mail ; joignez-y le formulaire enregistré.",
+  "1nvhvid": "Ce bouton envoie le formulaire rempli par e-mail. InkLeaf l’enregistre d’abord, puis ouvre votre application de messagerie avec un nouvel e-mail ; joignez-y le formulaire enregistré.",
+  "0q26i7l": "Ce bouton envoie le formulaire quelque part. InkLeaf n’envoie rien en ligne : enregistrez le formulaire et envoyez-le comme ses instructions l’indiquent.",
+  "079gx6n": "Ce bouton envoie le formulaire à {address}. InkLeaf n’envoie rien en ligne : enregistrez le formulaire et envoyez-le comme ses instructions l’indiquent."
  }
 }

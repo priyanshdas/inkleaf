@@ -97,7 +97,8 @@ const forms = new FormLayer(viewer, getDoc);
 // XFA forms: laid out over their pages to be filled in (xfa.ts)
 const xfaPages = new XfaPages(getDoc, (d) => d.markUnsaved(), (d) => void regrowForm(d), (d, el, field) => paintSignatureField(el, field, signatureState(d, trustedRoots),
   () => void tool(t('Couldn’t sign'), () => signWithCertificate(d, field)),
-  () => void showSignatureDetails(d, trustedRoots, () => void sigBar.update(doc))));
+  () => void showSignatureDetails(d, trustedRoots, () => void sigBar.update(doc))),
+  (d, submit) => void sendForm(d, submit));
 const xfaBar = new XfaBar($('#workspace'), () => void run('save-regular'));
 /** The system's trusted roots, for checking who signed a PDF (read once, when a signed PDF is first checked). */
 const trustedRoots = () => api.trustedRoots();
@@ -790,6 +791,43 @@ const READ_ONLY_MESSAGE = () => t('InkLeaf PDF isn’t allowed to save in that f
 const isReadOnlyFolder = (err: unknown) => String((err as Error)?.message ?? err).includes('inkleaf:read-only-folder');
 
 /** Saves the active document. Resolves true if it ended up on disk. */
+/**
+ * A form's "send this form" button. By email: once the person agrees, the
+ * form is saved and their email app opens with a new email to the form's
+ * address, and the saved file is shown to attach (a link can't carry a file).
+ * To a web address: InkLeaf never sends forms online, so it says how instead.
+ */
+async function sendForm(form: EditorDoc, submit: { target: string; format: string }) {
+  if (form !== doc) return;
+  const mail = /^mailto:/i.test(submit.target);
+  if (!mail) {
+    await modal({
+      title: t('Send the Form'),
+      body: h('p', {}, submit.target
+        ? t('This button sends the form to {address}. InkLeaf doesn’t send anything online: save the form and send it the way its instructions say.', { address: submit.target })
+        : t('This button sends the form somewhere. InkLeaf doesn’t send anything online: save the form and send it the way its instructions say.')),
+      buttons: [{ label: t('OK'), value: 'ok', primary: true }],
+    });
+    return;
+  }
+  const [address = '', query = ''] = submit.target.slice('mailto:'.length).split('?');
+  const to = decodeURIComponent(address).replace(/[^A-Za-z0-9._%+@,-]/g, '');
+  const answer = await modal({
+    title: t('Email the Form'),
+    body: h('p', {}, to
+      ? t('This button emails the filled form to {address}. InkLeaf saves it first, then opens your email app with a new email; attach the saved form to it.', { address: to })
+      : t('This button emails the filled form. InkLeaf saves it first, then opens your email app with a new email; attach the saved form to it.')),
+    buttons: [{ label: t('Cancel'), value: 'cancel' }, { label: t('Save and Email'), value: 'email', primary: true }],
+  });
+  if (answer !== 'email' || !(await save())) return;
+  const subject = new URLSearchParams(query).get('subject') || form.name.replace(/\.pdf$/i, '');
+  const name = form.path ? form.path.split(/[\\/]/).pop() ?? form.name : form.name;
+  const e = encodeURIComponent;
+  api.openExternal(`mailto:${e(to).replace(/%40/g, '@').replace(/%2C/g, ',')}?subject=${e(subject)}&body=${e(t('The filled form is attached: {name}', { name }))}`);
+  if (form.path) api.showInFolder(form.path);
+  toast(t('Attach {name} to the email.', { name }), 'info', 8000);
+}
+
 async function save(saveAs = false): Promise<boolean> {
   if (!doc) return false;
   if (editor.text.active) editor.text.finish();

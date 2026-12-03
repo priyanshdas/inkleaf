@@ -1723,6 +1723,15 @@
   "1y83zff": "Terima kasih!",
   "02nypcs": "Atas",
   "05y6twq": "Margin atas",
-  "0qxatgy": "Biasa ({paper})"
+  "0qxatgy": "Biasa ({paper})",
+  "1s73d39": "Lampirkan {name} ke email.",
+  "1m0z2he": "Kirim formulir lewat email",
+  "006e0o1": "Simpan dan kirim",
+  "0jc2ypm": "Kirim formulir",
+  "0ui57jd": "Formulir yang sudah diisi terlampir: {name}",
+  "01xfjgw": "Tombol ini mengirim formulir yang sudah diisi lewat email ke {address}. InkLeaf menyimpannya dulu, lalu membuka email baru di aplikasi email Anda; lampirkan formulir yang disimpan.",
+  "1nvhvid": "Tombol ini mengirim formulir yang sudah diisi lewat email. InkLeaf menyimpannya dulu, lalu membuka email baru di aplikasi email Anda; lampirkan formulir yang disimpan.",
+  "0q26i7l": "Tombol ini mengirim formulir ke suatu tempat. InkLeaf tidak mengirim apa pun secara online: simpan formulir dan kirim sesuai petunjuknya.",
+  "079gx6n": "Tombol ini mengirim formulir ke {address}. InkLeaf tidak mengirim apa pun secara online: simpan formulir dan kirim sesuai petunjuknya."
  }
 }

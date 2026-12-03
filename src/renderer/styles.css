@@ -1670,10 +1670,14 @@ kbd {
 .sig-facts li[data-tone="warn"] { color: var(--gold-ink); }
 .sig-lines { margin: 0 0 6px; font-size: 12.5px; color: var(--ink-2); line-height: 1.5; }
 .sig-card .btn { margin-top: 4px; }
-.sig-sign { display: grid; gap: 12px; min-width: min(460px, 80vw); }
-.sig-row { display: grid; grid-template-columns: 9.5em 1fr; align-items: center; gap: 6px 10px; }
+.sig-sign { display: grid; gap: 12px; min-width: 0; }
+.modal:has(.sig-sign) { width: min(560px, 100%); }
+/* minmax(0, 1fr): the boxes shrink to the dialog, rather than pushing past
+   its edge and making it scroll sideways */
+.sig-row { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); align-items: center; gap: 6px 10px; }
 .sig-row > .field-label { margin: 0; }
-.sig-row:has(.sig-file-name) { grid-template-columns: 9.5em auto 1fr; }
+.sig-row:has(.sig-file-name) { grid-template-columns: 9.5em auto minmax(0, 1fr); }
+.sig-row .field-input { width: 100%; min-width: 0; box-sizing: border-box; }
 .sig-file-name { font-size: 13px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sig-places { display: grid; gap: 6px; }
 .sig-check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
