@@ -13,3 +13,12 @@ export const REDDIT_URL = 'https://www.reddit.com/r/inkleafapp/';
  * the project's GitHub page instead (where people can star it).
  */
 export const DONATE_URL = 'https://ko-fi.com/inkleaf';
+
+/** InkLeaf's website: what "Share" shares. */
+export const WEBSITE_URL = 'https://priyanshdas.github.io/inkleaf/';
+
+/** InkLeaf on the Microsoft Store, for the rating page. Empty turns the rating prompt off. */
+export const STORE_PRODUCT_ID = '9NKC5ZQ6P2JR';
+
+/** The Android app, straight from the latest release (the QR code in the Store version's thank-you). */
+export const ANDROID_APK_URL = 'https://github.com/priyanshdas/inkleaf-releases/releases/latest/download/Inkleaf-Android.apk';

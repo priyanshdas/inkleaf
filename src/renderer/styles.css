@@ -1692,6 +1692,23 @@ kbd {
 .xfa-sign[data-tone="bad"] { border-color: var(--danger); color: var(--danger); background: var(--danger-soft); }
 .xfa-sign:hover { filter: brightness(0.97); }
 .xfa-sign:focus-visible { outline: none; box-shadow: var(--focus); }
+/* the Store version's thank-you */
+.store-prompt { display: grid; gap: 14px; max-width: 520px; }
+.store-prompt > p { margin: 0; line-height: 1.5; }
+.store-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.store-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
+.store-actions .icon { width: 15px; height: 15px; }
+.store-share { display: grid; gap: 8px; }
+.store-share .field-hint { margin: 0; user-select: all; }
+.store-share-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.store-share-row .btn { display: inline-flex; align-items: center; gap: 6px; }
+.store-share-row .icon { width: 14px; height: 14px; }
+.store-android { display: flex; gap: 14px; align-items: center; }
+.store-android p { margin: 0 0 6px; line-height: 1.45; }
+.store-qr { flex: none; padding: 8px; background: #fff; border-radius: var(--radius); }
+.store-qr img { display: block; width: 132px; height: 132px; image-rendering: pixelated; }
+.store-link { word-break: break-all; color: var(--accent); }
+@media (max-width: 600px) { .store-android { flex-direction: column; align-items: flex-start; } }
 .find-mark { position: absolute; background: rgba(255, 200, 0, 0.35); border-radius: 2px; pointer-events: none !important; mix-blend-mode: multiply; }
 .find-mark.current { background: rgba(255, 120, 0, 0.5); box-shadow: 0 0 0 2px rgba(255, 120, 0, 0.85); }
 
@@ -2637,7 +2654,38 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
   .print-dialog { grid-template-columns: 1fr; }
   .print-preview { max-height: 46vh; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
 }
-.modal:has(.print-dialog) { width: min(920px, 100%); }
+.modal:has(.print-dialog) { width: min(980px, 100%); }
+/* Print layout (print-layout.ts): pages per sheet, booklets, scale, margins, paper */
+.print-dialog { grid-template-columns: minmax(0, 1fr) 270px; }
+.print-previews { min-width: 0; }
+.print-preview[hidden] { display: none; }
+.print-laid-out { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.print-sheet.laid-out { cursor: default; }
+.print-sheet canvas {
+  display: block; max-width: 100%; height: auto; background: #fff;
+  box-shadow: var(--page-shadow, 0 1px 4px rgba(0, 0, 0, .2));
+}
+.print-options { max-height: min(66vh, 600px); overflow: hidden auto; padding-inline-end: 6px; min-width: 0; }
+.print-options .field-input { width: 100%; min-width: 0; box-sizing: border-box; }
+.print-range { width: auto; }
+.print-layout { margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.print-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; font-size: 13.5px; font-weight: 600; }
+.print-heading .btn[hidden] { display: none; }
+.print-row { display: grid; gap: 4px; font-size: 13px; }
+.print-row > span:first-child { color: var(--ink-2); }
+.print-row-controls { display: flex; align-items: center; gap: 6px; }
+.print-row-controls select { flex: 1 1 auto; min-width: 0; }
+.print-options .print-percent { width: 5.5em; flex: 0 0 auto; }
+.print-percent:disabled + .print-unit { opacity: .5; }
+.print-unit { font-size: 12px; color: var(--ink-3); }
+.print-check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.print-check input { margin: 0; accent-color: var(--accent); }
+.print-booklet-hint, .print-paper-note { margin: 0; }
+.print-scale-range[hidden], .print-margins-custom[hidden], .print-booklet-hint[hidden] { display: none; }
+.print-margins-custom { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; align-items: end; }
+.print-margins-custom label { display: grid; gap: 3px; font-size: 12px; color: var(--ink-2); }
+.print-margins-custom .print-unit { grid-column: 1 / -1; }
+@media (max-width: 640px) { .print-dialog { grid-template-columns: 1fr; } .print-options { max-height: none; } }
 
 /* Scan to PDF: the scanner's own row, under the sources */
 .scanner-bar {

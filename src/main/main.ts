@@ -30,6 +30,9 @@ import { fetchPickup, forgetPickup, startSending, stopSending } from './pickup';
 // Lets tests run with a clean profile. Ignored in packaged builds.
 if (!app.isPackaged && process.env.INKLEAF_USER_DATA) app.setPath('userData', process.env.INKLEAF_USER_DATA);
 
+/** The Microsoft Store version. Tests of a development build can pretend to be it; a packaged app can't. */
+const storeVersion = () => !!process.windowsStore || (!app.isPackaged && process.env.INKLEAF_TEST_STORE === '1');
+
 // The renderer is served from app://inkleaf/ rather than file://, which gives
 // it a proper origin (so CSP 'self' means something) and keeps it from
 // reading arbitrary files off disk.
@@ -642,7 +645,7 @@ function registerIpc() {
     platform: process.platform,
     electron: process.versions.electron,
     packaged: app.isPackaged,
-    store: !!process.windowsStore,
+    store: storeVersion(),
     userName: (() => {
       try {
         return os.userInfo().username;
@@ -887,8 +890,18 @@ function registerIpc() {
     );
   });
 
-  ipcMain.handle('window:print', (event) => new Promise((resolve) => {
-    event.sender.print({ printBackground: true, margins: { marginType: 'none' } }, (ok, reason) => resolve({ ok, reason }));
+  // `paper` is the sheet size InkLeaf laid the pages out on (several pages
+  // per sheet, booklets, a chosen paper), so the dialog starts on that paper
+  ipcMain.handle('window:print', (event, paper?: { widthMm: number; heightMm: number }) => new Promise((resolve) => {
+    const mm = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 50 && v <= 1500 ? Math.round(v * 1000) : 0);
+    const width = mm(paper?.widthMm);
+    const height = mm(paper?.heightMm);
+    event.sender.print({
+      printBackground: true,
+      margins: { marginType: 'none' },
+      // a wide sheet is given as upright paper turned sideways, as printers expect
+      ...(width && height ? { pageSize: { width: Math.min(width, height), height: Math.max(width, height) }, landscape: width > height } : {}),
+    }, (ok, reason) => resolve({ ok, reason }));
   }));
 
   // --- auto-save safety nets ---------------------------------------------------
@@ -1046,7 +1059,12 @@ function registerIpc() {
   });
 
   ipcMain.on('app:open-external', (_event, url: string) => {
-    if (/^https:\/\//i.test(String(url))) shell.openExternal(String(url));
+    const link = String(url);
+    // web pages; besides those, only InkLeaf's own review page in the Store
+    // app (Store version), and a new email with nobody filled in to send to
+    const review = storeVersion() && /^ms-windows-store:\/\/review\/\?ProductId=[A-Z0-9]{12}$/.test(link);
+    const email = /^mailto:\?subject=[^&@]*&body=[^&@]*$/i.test(link);
+    if (/^https:\/\//i.test(link) || review || email) shell.openExternal(link);
   });
 
   // A picture on the system clipboard, for pasting onto a page: a copied

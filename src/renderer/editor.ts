@@ -54,6 +54,13 @@ export interface Selection {
   id: string;
 }
 
+/**
+ * What a click on the page leaves alone, so it can take the cursor: InkLeaf's
+ * own text boxes, ordinary form fields, and an XFA form's own fields, tick
+ * boxes, lists and buttons (pdf.js draws those itself, in .xfaLayer).
+ */
+const TYPED_INTO = '.text-editor, .form-field, .xfaLayer :is(input, textarea, select, button)';
+
 export class Editor extends EventTarget {
   tool: Tool = 'select';
   selection: Selection | null = null;
@@ -373,7 +380,7 @@ export class Editor extends EventTarget {
     // A Select press on the PDF's own words is followed in text-select.ts,
     // which sets the selection itself, so all this does is keep it.
     root.addEventListener('mousedown', (e) => {
-      if ((e.target as HTMLElement).closest('.text-editor, .form-field')) return;
+      if ((e.target as HTMLElement).closest(TYPED_INTO)) return;
       e.preventDefault();
       if (!this.selectingText) clearPageText();
       this.selectingText = false;
@@ -504,7 +511,7 @@ export class Editor extends EventTarget {
       return;
     }
     if (e.button !== 0) return;
-    if ((e.target as HTMLElement).closest('.text-editor, .form-field')) return;
+    if ((e.target as HTMLElement).closest(TYPED_INTO)) return;
 
     const view = this.viewer.viewAt(e.target);
     const wasEditing = this.text.active;

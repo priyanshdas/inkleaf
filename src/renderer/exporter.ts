@@ -33,6 +33,7 @@ import {
   rgb,
   RGB,
 } from 'pdf-lib';
+import { needsRewrite, pdfText } from './pdf-text';
 import { core, RedactJob } from './core';
 import { clearOwnMarks, contentsNow, describeMarks, flagMarks, keptAsMark, newDrawing } from './own-marks';
 import { removeFromPage } from './other-marks';
@@ -49,6 +50,9 @@ import { arrowHead, STAMP_BASELINE, stampLayout, TEXT_PAD, UNDERLINE_OFFSET, UND
 import type { Annot, Box, FieldAnnot, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
 import { PDF_LIB_STEP } from './pdf';
 import { saveXfa, xfaOf, xfaUnsaveable } from './xfa';
+
+/** pdf-lib's string classes, for reading text it would get wrong (pdf-text.ts). */
+const strings = { PDFString, PDFHexString };
 
 export interface ExportResult {
   bytes: Uint8Array;
@@ -575,6 +579,7 @@ async function fillForms(out: PDFDocument, doc: EditorDoc, writer: Writer) {
       } else if (field instanceof PDFRadioGroup) {
         if (typeof value === 'string' && field.getOptions().includes(value)) field.select(value);
       } else if (field instanceof PDFDropdown || field instanceof PDFOptionList) {
+        readableOptions(field);
         if (typeof value === 'string' && value) field.select(value);
         else field.clear();
       }
@@ -589,6 +594,27 @@ async function fillForms(out: PDFDocument, doc: EditorDoc, writer: Writer) {
     // Helvetica can't draw some characters; fall back to a Unicode font
     form.updateFieldAppearances(await writer.unicodeFont());
   }
+}
+
+/**
+ * List choices pdf-lib would misread (UTF-8 ones from PDF 2.0, or hex with
+ * spaces) are written again as UTF-16, just as valid and readable by older
+ * apps, so pdf-lib sees the same words the person picked from, and the pick
+ * is saved.
+ */
+function readableOptions(field: PDFDropdown | PDFOptionList) {
+  const opt = field.acroField.dict.lookupMaybe(PDFName.of('Opt'), PDFArray);
+  if (!opt) return;
+  const fix = (list: PDFArray) => {
+    for (let i = 0; i < list.size(); i++) {
+      const item = list.lookup(i);
+      if (item instanceof PDFArray) fix(item);
+      else {
+        if (needsRewrite(strings, item)) list.set(i, PDFHexString.fromText(pdfText(strings, item) ?? ''));
+      }
+    }
+  };
+  fix(opt);
 }
 
 /** Draws rotation, crop and marks onto one output page. */

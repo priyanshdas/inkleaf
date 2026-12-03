@@ -31,7 +31,7 @@ getting fixes.
 
 While 4.0 is built, 3.4.0 brings the last big features to the current app.
 
-- [ ] **XFA forms, complete.** Everything a form expects, for every kind of
+- [x] **XFA forms, complete.** Everything a form expects, for every kind of
       XFA form:
   - [x] Fill a form from a data file, and save just the data (File › Import
         Form Data and Export Form Data), encrypted forms included
@@ -39,7 +39,7 @@ While 4.0 is built, 3.4.0 brings the last big features to the current app.
         calculations, checks, and fields that show, hide and lock
   - [x] Validate buttons and the form's own messages
   - [x] "Add row" buttons
-  - [ ] Sections that grow with their text, and hidden parts that close up
+  - [x] Sections that grow with their text, and hidden parts that close up
   - [x] The barcodes government forms print from your answers (PDF417, QR,
         Data Matrix and every other kind XFA has), sharp on screen and on paper
   - [x] The form's own "before printing" and "after printing" scripts
@@ -58,9 +58,25 @@ While 4.0 is built, 3.4.0 brings the last big features to the current app.
       other mark once and put it on every other page, or on the pages you pick.
 - [x] **Toner-saving printing.** Print solid coloured areas lighter, or text
       only, while text stays sharp and dark.
-- [ ] **PDF 2.0, complete.** Every sample file from the PDF Association opens
-      and saves correctly, text is written the 2.0 way, and nothing new in
-      2.0 is lost on save.
+- [x] **Print settings, like a browser's** ([#45](https://github.com/priyanshdas/inkleaf/issues/45)).
+      In the Print dialog, with the preview following every change:
+  - [x] Scale: fit to page, shrink oversized pages, actual size, or a
+        percentage, for every page or just the ones you pick
+  - [x] Pages per sheet: 1, 2, 4, 6, 9 or 16, across or down, with an
+        optional border; and booklets, ready to fold
+  - [x] Margins: default, none, minimum, or your own for each side
+  - [x] Paper (A4, Letter, Legal, A3, A5, Tabloid) and orientation:
+        automatic, portrait or landscape
+  - [x] Remembered for each document
+- [x] **A thank-you in the Microsoft Store version.** After a few saved PDFs
+      it asks once for a rating, with a coffee link, ways to share InkLeaf
+      and a QR code for the Android app. "Later" asks again much later;
+      "Don't ask again" means never.
+- [x] **PDF 2.0, complete.** Every sample file from the PDF Association opens
+      and saves correctly; UTF-8 text (titles, bookmarks, layer names,
+      comments, list choices, dates) reads and saves correctly everywhere; and
+      nothing new in 2.0 is lost on save (page-level output intents, black
+      point compensation, the structure tree).
 
 ## Next
 

@@ -48,6 +48,27 @@ export function scriptsOf(pdf: PDFDocumentProxy | null | undefined): FormScripts
   return (pdf && scriptsByPdf.get(pdf)) || null;
 }
 
+/**
+ * A number box takes only what can be part of a number, as in Acrobat:
+ * digits, a sign, and a decimal point or comma (numbers are written both
+ * ways around the world). Letters or spaces typed or pasted into it would be
+ * dropped from the form's data anyway, and vanish the next time it's opened.
+ */
+function onlyNumbers(input: HTMLInputElement) {
+  if (input.dataset.onlyNumbers) return;
+  input.dataset.onlyNumbers = '1';
+  input.inputMode = 'decimal';
+  input.addEventListener('beforeinput', (e) => {
+    if (e.data && /[^\d.,+\-\u2212]/.test(e.data)) e.preventDefault();
+  });
+}
+
+/**
+ * Growing boxes laid out taller than their smallest, by their place in the
+ * form. Kept here, not in a form's scripts, as a new layout starts those again.
+ */
+const grown = new Set<string>();
+
 export class FormScripts {
   private worker: Worker;
   private nextId = 1;
@@ -365,7 +386,44 @@ export class FormScripts {
     }
     // pdf.js leaves hidden parts out altogether: one shown now needs a new layout
     const shownButMissing = update.nodes.some((c) => c.presence === 'visible' && !(this.elementsOf.get(c.uid!)?.length));
-    if (update.structure || (!first && shownButMissing)) this.hooks.onStructure();
+    // and a part hidden now ("hidden", not just "invisible") gives its space
+    // back to what comes after it, which also takes a new layout
+    const closesUp = update.nodes.some((c) => (c.presence === 'hidden' || c.presence === 'inactive') && this.elementsOf.get(c.uid!)?.length);
+    // a box that grows with its text, whose text no longer fits (or fits in less)
+    const regrows = !first && update.nodes.some((c) => 'value' in c && this.states.get(c.uid!)?.grows && this.needsNewHeight(c.uid!));
+    if (update.structure || (!first && (shownButMissing || closesUp)) || regrows) this.hooks.onStructure();
+  }
+
+
+  /**
+   * Whether a growing box needs laying out again for its text: it doesn't
+   * all fit, or it was made taller before and now needs much less.
+   */
+  private needsNewHeight(uid: number): boolean {
+    const path = this.states.get(uid)?.path;
+    const key = path ? path.map(([n, i]) => `${n}[${i}]`).join('.') : String(uid);
+    for (const el of this.elements(uid)) {
+      const box = el.querySelector<HTMLTextAreaElement | HTMLInputElement>('textarea, input');
+      if (!box) continue;
+      const shown = box.clientHeight;
+      if (box.scrollHeight > shown + 2) {
+        grown.add(key);
+        return true;
+      }
+      if (grown.has(key)) {
+        // how tall the text is now, measured with the box squeezed flat
+        const was = box.style.height;
+        box.style.height = '0px';
+        const needed = box.scrollHeight;
+        box.style.height = was;
+        const line = parseFloat(getComputedStyle(box).lineHeight) || 14;
+        if (needed < shown - line) {
+          if (needed <= line * 1.5) grown.delete(key);
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   private elements(uid: number): HTMLElement[] {
@@ -400,6 +458,7 @@ export class FormScripts {
     if (s.signature && all) this.hooks.signatureField?.(el, s.path.map(([n, i]) => `${n}[${i}]`).join('.'));
     const inputs = el.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea');
     if (!inputs.length) return;
+    if (all && s.numeric) for (const input of inputs) if (input instanceof HTMLInputElement && input.type === 'text') onlyNumbers(input);
     if (all || 'items' in change) {
       for (const sel of el.querySelectorAll('select')) if (s.items) fillSelect(sel, s.items, s.value);
     }

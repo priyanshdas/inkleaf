@@ -2471,6 +2471,93 @@ async function tonerTest() {
   await quit(app, win);
 }
 
+/** Print settings (#45): pages per sheet, booklets, scale, margins, paper and orientation. */
+async function printLayoutTest() {
+  console.log('Print layout');
+  const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'));
+  await waitForPages(win);
+  await win.evaluate(() => { try { localStorage.removeItem('inkleaf.printSettings'); localStorage.removeItem('inkleaf.print-toner'); } catch {} });
+  await app.evaluate(({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents;
+    wc.print = (opts, done) => {
+      wc.executeJavaScript(`(async () => {
+        const imgs = [...document.querySelectorAll('#print-root img')];
+        await Promise.all(imgs.map((i) => i.decode().catch(() => {})));
+        return { sizes: imgs.map((i) => [i.naturalWidth, i.naturalHeight]),
+          page: [...document.querySelectorAll('style')].map((s) => s.textContent).find((t) => t.includes('@page') && t.includes('mm')) ?? '' };
+      })()`).then((r) => {
+        globalThis.__printed = { ...r, opts };
+        done(false, 'cancelled');
+      });
+    };
+  });
+  const printed = async () => {
+    let p;
+    for (let waited = 0; waited < 20000 && !p; waited += 250) {
+      p = await app.evaluate(() => globalThis.__printed);
+      if (!p) await new Promise((r) => setTimeout(r, 250));
+    }
+    await app.evaluate(() => { globalThis.__printed = undefined; });
+    return p;
+  };
+  const sheets = () => win.locator('.print-laid-out .print-sheet').count();
+  const waitSheets = (n) => win.waitForFunction((n) => document.querySelectorAll('.print-laid-out:not([hidden]) .print-sheet canvas').length === n, n, { timeout: 15000 }).then(() => true, () => false);
+
+  await win.evaluate(() => { void window.__inkleaf.run('print'); });
+  await win.waitForSelector('.print-dialog .print-sheet img', { timeout: 30000 });
+  check('the layout starts as usual: each page on its own sheet', (await win.inputValue('.print-per-sheet')) === '1' && await win.locator('.print-laid-out').isHidden());
+
+  await win.selectOption('.print-per-sheet', '2');
+  check('two pages per sheet puts 3 pages on 2 sheets', await waitSheets(2), String(await sheets()));
+  check('and says so', /2 sheets/.test(await win.textContent('.print-paper-note')), await win.textContent('.print-paper-note'));
+  check('two pages a sheet turn the paper sideways', /landscape/.test(await win.textContent('.print-paper-note')));
+  if (shots) await win.screenshot({ path: path.join(shots, 'print-2up.png') });
+
+  await win.selectOption('.print-per-sheet', '4');
+  check('four pages per sheet fit 3 pages on 1 sheet', await waitSheets(1));
+
+  await win.check('.print-booklet');
+  check('a booklet of 3 pages takes 2 sides (one left blank)', await waitSheets(2));
+  check('the booklet tip says how to print it', await win.locator('.print-booklet-hint').isVisible());
+  check('pages per sheet is off for a booklet', await win.locator('.print-per-sheet').isDisabled());
+  if (shots) await win.screenshot({ path: path.join(shots, 'print-booklet.png') });
+  await win.uncheck('.print-booklet');
+  await win.selectOption('.print-per-sheet', '1');
+
+  await win.selectOption('.print-paper', 'A4');
+  await win.selectOption('.print-orientation', 'landscape');
+  await win.selectOption('.print-scale', 'custom');
+  await win.fill('.print-percent', '50');
+  await win.selectOption('.print-margins', 'custom');
+  check('custom margins show their boxes', await win.locator('.print-margins-custom').isVisible());
+  check('A4 margins are in millimetres', (await win.textContent('.print-margins-custom .print-unit')) === 'mm');
+  check('landscape A4 shows 3 sheets', await waitSheets(3));
+  const shape = await win.evaluate(() => { const c = document.querySelector('.print-laid-out .print-sheet canvas'); return c.width / c.height; });
+  check('each sheet is A4 turned sideways', Math.abs(shape - 297 / 210) < 0.02, shape.toFixed(3));
+
+  await win.click('.modal button:has-text("Print…")');
+  const a4 = await printed();
+  check('three sheets go to the printer', a4?.sizes.length === 3, JSON.stringify(a4?.sizes));
+  check('at print resolution, A4 sideways', a4 && Math.abs(a4.sizes[0][0] / a4.sizes[0][1] - 297 / 210) < 0.01 && a4.sizes[0][0] > 2000, JSON.stringify(a4?.sizes[0]));
+  check('the print dialog is told the paper', a4?.opts.landscape === true && a4?.opts.pageSize?.width === 210000 && a4?.opts.pageSize?.height === 297000, JSON.stringify(a4?.opts));
+  check('and the page size is set for printing', /size:\s*297mm 210mm/.test(a4?.page ?? ''), a4?.page);
+  check('the size rule is gone afterwards', !(await win.evaluate(() => [...document.querySelectorAll('style')].some((s) => /size:\s*297mm/.test(s.textContent)))));
+
+  // the settings come back for this document
+  await win.evaluate(() => { void window.__inkleaf.run('print'); });
+  // the remembered layout shows sheets, not single pages
+  await win.waitForSelector('.print-dialog .print-preview:not([hidden]) .print-sheet', { timeout: 30000 });
+  check('settings are remembered for this PDF', (await win.inputValue('.print-paper')) === 'A4' && (await win.inputValue('.print-orientation')) === 'landscape' && (await win.inputValue('.print-percent')) === '50');
+  await win.click('.print-reset');
+  check('Reset returns to one page per sheet', (await win.inputValue('.print-paper')) === 'auto' && await win.locator('.print-laid-out').isHidden() && await win.locator('.print-reset').isHidden());
+  await win.click('.modal button:has-text("Print…")');
+  const plain = await printed();
+  check('and prints the pages as before', plain?.sizes.length === 3 && plain?.opts.pageSize === undefined && plain?.page === '', JSON.stringify(plain?.opts));
+  check('the PDF itself isn’t changed', (await win.evaluate(() => window.__inkleaf.getDoc().dirty)) === false);
+  check('no errors', errors.length === 0, errors.join('\n'));
+  await quit(app, win);
+}
+
 /** Finding what repeats on every page, and hiding or lightening it (3.4.0; asked for on r/pdf). */
 async function repeatedPartsTest() {
   console.log('Repeated parts');
@@ -3909,6 +3996,63 @@ print(st.intact, st.valid, st.trusted, st.coverage.name)
   await quit(app, win);
 }
 
+/** The Microsoft Store version's one-time thank-you: after the fifth save, with rating, coffee, share and Android. */
+async function storePromptTest() {
+  console.log('\nStore version: the thank-you after a few saves');
+  const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'), { env: { INKLEAF_TEST_STORE: '1' } });
+  await waitForPages(win);
+  // links are caught instead of opened
+  await app.evaluate(({ shell }) => {
+    globalThis.__opened = [];
+    shell.openExternal = async (url) => { globalThis.__opened.push(url); };
+  });
+  const opened = () => app.evaluate(() => globalThis.__opened);
+  const saveOnce = async (n) => {
+    await stubDialog(app, 'showSaveDialog', path.join(out, `store-save-${n}.pdf`));
+    await win.evaluate(() => window.__inkleaf.run('save-as'));
+    await win.waitForFunction((name) => window.__inkleaf.getDoc()?.name === name, `store-save-${n}.pdf`, { timeout: 20000 });
+    await win.waitForTimeout(1600);
+  };
+  for (let n = 1; n <= 4; n++) await saveOnce(n);
+  check('nothing is asked in the first four saves', (await win.locator('.modal .store-prompt').count()) === 0);
+  await saveOnce(5);
+  await win.waitForSelector('.modal .store-prompt', { timeout: 10000 });
+  check('the fifth save brings the thank-you', /Enjoying InkLeaf/.test(await win.textContent('.modal')));
+
+  await win.click('.modal .store-actions button:has-text("Get it on Android")');
+  await win.waitForSelector('.modal .store-android', { timeout: 10000 });
+  if (shots) await win.locator('.modal').screenshot({ path: path.join(shots, 'store-prompt.png') });
+  check('“Get it on Android” shows a QR code and the download link', (await win.locator('.modal .store-qr img').count()) === 1 && /Inkleaf-Android\.apk/.test(await win.textContent('.modal .store-android')));
+  await win.click('.modal .store-actions button:has-text("Share")');
+  await win.waitForSelector('.modal .store-share', { timeout: 10000 }).catch(() => {});
+  if (await win.locator('.modal .store-share').count()) {
+    await win.click('.modal .store-share button:has-text("WhatsApp")');
+    await win.click('.modal .store-share button:has-text("Email")');
+  }
+  await win.click('.modal .store-actions button:has-text("Buy me a coffee")');
+  await win.click('.modal .store-actions button:has-text("Rate on Microsoft Store")');
+  await win.waitForTimeout(400);
+  const links = await opened();
+  check('Rate opens InkLeaf’s review page in the Store app', links.includes('ms-windows-store://review/?ProductId=9NKC5ZQ6P2JR'), links.join(' | '));
+  check('the coffee link goes to Ko-fi', links.some((l) => l.startsWith('https://ko-fi.com/')));
+  check('Share offers the website (WhatsApp, a new email)', links.some((l) => l.startsWith('https://wa.me/') && l.includes(encodeURIComponent('https://priyanshdas.github.io/inkleaf/'))) && links.some((l) => l.startsWith('mailto:?subject=')), links.join(' | '));
+  await modalButton(win, 'Later');
+  await saveOnce(6);
+  check('after a rating it doesn’t ask again', (await win.locator('.modal .store-prompt').count()) === 0);
+  check('no errors', errors.length === 0, errors.join(' | '));
+  await quit(app, win);
+
+  // not the Store version: never asked
+  const plain = await launch(path.join(fixtures, 'sample.pdf'));
+  await waitForPages(plain.win);
+  await plain.win.evaluate(() => localStorage.setItem('inkleaf.storePrompt', JSON.stringify({ saves: 20, askAt: 5 })));
+  await stubDialog(plain.app, 'showSaveDialog', path.join(out, 'store-plain.pdf'));
+  await plain.win.evaluate(() => window.__inkleaf.run('save-as'));
+  await plain.win.waitForTimeout(2500);
+  check('other versions never show it', (await plain.win.locator('.modal .store-prompt').count()) === 0);
+  await quit(plain.app, plain.win);
+}
+
 async function xfaDataTest() {
   console.log('\nXFA form data in and out (xfa-imm1344e.pdf)');
   const { app, win, errors } = await launch(path.join(fixtures, 'xfa-imm1344e.pdf'));
@@ -4123,6 +4267,370 @@ pikepdf.open(sys.argv[1]).save(sys.argv[2], force_version='2.0')`, path.join(fix
   await quit(app, win);
 }
 
+/** What a PDF 2.0 file holds, read by pikepdf: the version, and every text string decoded. */
+function pdf20Facts(file) {
+  return JSON.parse(execFileSync('python3', ['-c', `
+import pikepdf, sys, json
+p = pikepdf.open(sys.argv[1])
+r = p.Root
+def text(v): return str(v) if v is not None else None
+def outlines():
+    out, o = [], r.get('/Outlines') and r.Outlines.get('/First')
+    while o is not None:
+        out.append(text(o.get('/Title'))); o = o.get('/Next')
+    return out
+info = p.trailer.get('/Info')
+page = p.pages[0].obj
+gs = page.Resources.get('/ExtGState') or {}
+print(json.dumps({
+    'version': p.pdf_version, 'rootVersion': text(r.get('/Version')), 'pages': len(p.pages),
+    'title': text(info.get('/Title')) if info is not None else None,
+    'author': text(info.get('/Author')) if info is not None else None,
+    'outlines': outlines(),
+    'layers': [text(g.Name) for g in r.OCProperties.OCGs] if '/OCProperties' in r else [],
+    'comments': [text(a.get('/Contents')) for p2 in p.pages for a in (p2.obj.get('/Annots') or []) if a.get('/Contents') is not None],
+    'pageIntents': [len(p2.obj.get('/OutputIntents') or []) for p2 in p.pages],
+    'docIntents': len(r.get('/OutputIntents') or []),
+    'blackPoint': [str(g.get('/UseBlackPtComp')) for g in gs.values() if '/UseBlackPtComp' in g],
+    'structure': '/StructTreeRoot' in r, 'lang': text(r.get('/Lang')), 'labels': '/PageLabels' in r,
+}, ensure_ascii=False))`, file]).toString('utf8'));
+}
+
+/** Every PDF 2.0 sample from the PDF Association opens, edits and saves without losing anything 2.0 adds. */
+async function pdf20SamplesTest() {
+  console.log('\nThe PDF Association’s PDF 2.0 samples');
+  const dir = path.join(fixtures, 'pdf20');
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.pdf'));
+  for (const name of files) {
+    const file = path.join(dir, name);
+    const before = pdf20Facts(file);
+    const { app, win, errors } = await launch(file);
+    await waitForPages(win);
+    const pages = await win.evaluate(() => window.__inkleaf.getDoc().pages.length);
+    check(`${name}: opens, all ${before.pages} page(s)`, pages === before.pages, String(pages));
+    if (before.outlines.length) {
+      await win.evaluate(() => { void window.__inkleaf.run('show-bookmarks'); });
+      const shown = await win.waitForFunction(() => document.querySelectorAll('#bookmarks .bm-title').length > 0, null, { timeout: 8000 })
+        .then(() => win.evaluate(() => [...document.querySelectorAll('#bookmarks .bm-title')].map((b) => b.textContent))).catch(() => []);
+      check(`${name}: UTF-8 bookmark names read correctly`, shown[0] === before.outlines[0] && shown.length === before.outlines.length, JSON.stringify(shown));
+    }
+    if (before.comments.length) {
+      // a note on another app's highlight is read with the mark itself
+      const note = await win.waitForFunction(() => {
+        const d = window.__inkleaf.getDoc();
+        return d.annots(d.pages[0].id).find((a) => a.type === 'other' && a.contents)?.contents;
+      }, null, { timeout: 8000 }).then((h) => h.jsonValue(), () => null);
+      check(`${name}: its UTF-8 note reads as written`, note === before.comments[0], String(note));
+    }
+    // a change, so the whole file is written out again
+    await win.evaluate(() => {
+      const doc = window.__inkleaf.getDoc();
+      doc.addAnnot(doc.pages[0].id, { id: 'v20mark', type: 'text', x: 40, y: 40, angle: 0, text: 'Checked', size: 12, font: 'sans', bold: false, italic: false, color: '#111111' });
+    });
+    const saved = path.join(out, `saved-${name}`);
+    await save(win, saved);
+    const after = pdf20Facts(saved);
+    check(`${name}: saved as PDF 2.0`, after.version === '2.0' || after.rootVersion === '/2.0', `${after.version} ${after.rootVersion}`);
+    check(`${name}: same pages`, after.pages === before.pages);
+    if (before.title) check(`${name}: title and author kept, in any script`, after.title === before.title && after.author === before.author, `${after.title} / ${after.author}`);
+    if (before.outlines.length) check(`${name}: bookmarks kept exactly`, JSON.stringify(after.outlines) === JSON.stringify(before.outlines), JSON.stringify(after.outlines));
+    if (before.layers.length) check(`${name}: layer names kept`, JSON.stringify(after.layers) === JSON.stringify(before.layers), JSON.stringify(after.layers));
+    if (before.comments.length) check(`${name}: the comment’s text kept`, after.comments.includes(before.comments[0]), JSON.stringify(after.comments));
+    if (before.pageIntents.some((n) => n)) check(`${name}: page-level output intents kept`, JSON.stringify(after.pageIntents) === JSON.stringify(before.pageIntents) && after.docIntents === before.docIntents, JSON.stringify(after));
+    if (before.blackPoint.length) check(`${name}: black point compensation kept`, JSON.stringify(after.blackPoint) === JSON.stringify(before.blackPoint), JSON.stringify(after.blackPoint));
+    if (before.structure) check(`${name}: structure tree, language and page labels kept`, after.structure && after.lang === before.lang && after.labels === before.labels, JSON.stringify(after));
+    check(`${name}: no errors`, errors.length === 0, errors.join('\n'));
+    await quit(app, win);
+  }
+
+  // PDF/A from a file whose title and author are UTF-8: written again as UTF-16, not garbled
+  {
+    const file = path.join(dir, 'pdf20-utf8-test.pdf');
+    const before = pdf20Facts(file);
+    const { app, win } = await launch(file);
+    await waitForPages(win);
+    const pdfa = path.join(out, 'utf8-pdfa.pdf');
+    await stubDialog(app, 'showSaveDialog', pdfa);
+    await win.evaluate(() => { void window.__inkleaf.run('pdf-to-pdfa'); });
+    await win.waitForFunction(() => document.querySelector('.modal-title')?.textContent.includes('PDF/A') || [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('PDF/A')), null, { timeout: 60000 });
+    check('PDF/A works on a file with UTF-8 dates', !(await win.isVisible('.modal:has-text("Couldn’t make")')), await win.textContent('.modal').catch(() => ''));
+    if (await win.isVisible('.modal')) await modalButton(win, 'OK');
+    const after = pdf20Facts(pdfa);
+    check('PDF/A keeps a UTF-8 title and author', after.title === before.title && after.author === before.author, `${after.title} / ${after.author}`);
+    await quit(app, win);
+  }
+
+  // a PDF 2.0 form whose list choices are written in UTF-8
+  {
+    const form = path.join(out, 'utf8-choices.pdf');
+    py(`
+import pikepdf, sys
+pdf = pikepdf.new()
+pdf.add_blank_page(page_size=(400, 300))
+u = lambda s: pikepdf.String(b'\\xef\\xbb\\xbf' + s.encode('utf-8'))
+field = pdf.make_indirect(pikepdf.Dictionary(
+    Type=pikepdf.Name.Annot, Subtype=pikepdf.Name.Widget, FT=pikepdf.Name.Ch, Ff=1 << 17,
+    T=pikepdf.String('city'), Rect=[50, 200, 250, 225], DA=pikepdf.String('/Helv 12 Tf 0 g'),
+    Opt=pikepdf.Array([u('Zürich'), u('தமிழ்நாடு'), u('東京')]), P=pdf.pages[0].obj))
+pdf.pages[0].obj.Annots = pdf.make_indirect(pikepdf.Array([field]))
+pdf.Root.AcroForm = pdf.make_indirect(pikepdf.Dictionary(Fields=[field], DA=pikepdf.String('/Helv 12 Tf 0 g'),
+    DR=pikepdf.Dictionary(Font=pikepdf.Dictionary(Helv=pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name.Helvetica)))))
+pdf.save(sys.argv[1], force_version='2.0')
+`, form);
+    const { app, win, errors } = await launch(form);
+    await waitForPages(win);
+    await win.waitForSelector('.form-field[title="city"]');
+    const labels = await win.evaluate(() => [...document.querySelectorAll('.form-field[title="city"] option')].map((o) => o.textContent));
+    check('UTF-8 list choices read correctly', labels.includes('தமிழ்நாடு') && labels.includes('東京'), JSON.stringify(labels));
+    await win.selectOption('.form-field[title="city"]', { label: 'தமிழ்நாடு' });
+    const saved = path.join(out, 'utf8-choices-saved.pdf');
+    await save(win, saved);
+    const picked = py(`
+import pikepdf, sys
+p = pikepdf.open(sys.argv[1])
+f = p.Root.AcroForm.Fields[0]
+print(str(f.V) if '/V' in f else 'none', p.pdf_version)
+`, saved);
+    check('the pick from a UTF-8 list is saved', picked === 'தமிழ்நாடு 2.0', picked);
+    check('no errors', errors.length === 0, errors.join('\n'));
+    await quit(app, win);
+  }
+}
+
+/** XFA parts that move: a box growing with its text, and hidden parts closing up their space. */
+async function xfaFlowTest() {
+  console.log('\nXFA forms: growing boxes, and hidden parts that close up');
+  const { app, win, errors } = await launch(path.join(fixtures, 'xfa-flow.pdf'));
+  if (process.env.XFA_DEBUG) win.on('console', (m) => console.log('   console:', m.type(), m.text().slice(0, 300)));
+  await waitForPages(win);
+  await win.waitForSelector('.page-forms .xfaLayer [xfaname="AfterSpare"]', { state: 'attached', timeout: 30000 });
+  // where a part sits on its page, in points from the top (page zoom taken out)
+  const top = (name) => win.evaluate((name) => {
+    const el = document.querySelector(`.page-forms .xfaLayer [xfaname="${name}"]`);
+    if (!el) return null;
+    const layer = el.closest('.xfaLayer');
+    const zoom = layer.getBoundingClientRect().width / 612;
+    return Math.round((el.getBoundingClientRect().top - layer.getBoundingClientRect().top) / zoom);
+  }, name);
+  const settle = async (name, from) => {
+    await win.waitForFunction(({ name, from }) => {
+      const el = document.querySelector(`.page-forms .xfaLayer [xfaname="${name}"]`);
+      if (!el) return false;
+      const layer = el.closest('.xfaLayer');
+      const zoom = layer.getBoundingClientRect().width / 612;
+      return Math.abs((el.getBoundingClientRect().top - layer.getBoundingClientRect().top) / zoom - from) > 4;
+    }, { name, from }, { timeout: 15000 }).catch(() => {});
+  };
+  const at = { story: await top('AfterStory'), extra: await top('AfterExtra'), spare: await top('AfterSpare') };
+
+  // hidden: the parts after it move up into its space
+  await win.locator('.page-forms .xfaLayer [xfaname="HideExtra"] input').check();
+  await settle('AfterExtra', at.extra);
+  const extraNow = await top('AfterExtra');
+  check('a hidden section closes up its space', at.extra - extraNow > 60, `${at.extra} → ${extraNow}`);
+  check('and the section is gone', (await win.locator('.page-forms .xfaLayer [xfaname="ExtraText"]').count()) === 0);
+  check('what came before it stays put', await top('AfterStory') === at.story);
+  if (shots) await win.screenshot({ path: path.join(shots, 'xfa-flow-hidden.png') });
+
+  // invisible: blank, but its space is kept
+  const spareBefore = await top('AfterSpare');
+  await win.locator('.page-forms .xfaLayer [xfaname="BlankSpare"] input').check();
+  await win.waitForTimeout(1500);
+  check('an invisible section keeps its space', await top('AfterSpare') === spareBefore, `${spareBefore} → ${await top('AfterSpare')}`);
+
+  // shown again: the space opens up again
+  await win.locator('.page-forms .xfaLayer [xfaname="HideExtra"] input').uncheck();
+  await settle('AfterExtra', extraNow);
+  check('shown again, it takes its space back', await top('AfterExtra') === at.extra, `${await top('AfterExtra')} vs ${at.extra}`);
+
+  // a box that grows: many lines push what's under it down
+  const story = win.locator('.page-forms .xfaLayer [xfaname="Story"] textarea');
+  await story.fill(Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of a longer answer`).join('\n'));
+  await win.keyboard.press('Tab');
+  await settle('AfterStory', at.story);
+  await win.waitForFunction(() => document.activeElement?.closest('[xfaname]')?.getAttribute('xfaname') === 'AfterStory', null, { timeout: 5000 }).catch(() => {});
+  check('Tab still lands in the next field after the box grows', await win.evaluate(() => document.activeElement?.closest('[xfaname]')?.getAttribute('xfaname')) === 'AfterStory', await win.evaluate(() => `${document.activeElement?.tagName}.${document.activeElement?.className} in ${document.activeElement?.closest('[xfaname]')?.getAttribute('xfaname')}`));
+  const storyNow = await top('AfterStory');
+  check('a growing box pushes what’s under it down', storyNow - at.story > 80, `${at.story} → ${storyNow}`);
+  check('every line can be seen', await win.evaluate(() => { const t = document.querySelector('.page-forms .xfaLayer [xfaname="Story"] textarea'); return t.scrollHeight <= t.clientHeight + 2; }));
+  check('and the answer is kept', (await story.inputValue()).includes('Line 12'));
+  if (shots) await win.screenshot({ path: path.join(shots, 'xfa-flow-grown.png') });
+  // shorter again: it shrinks back
+  await story.fill('Just one line now');
+  await story.blur();
+  await settle('AfterStory', storyNow);
+  check('a box that grew shrinks back when its text gets shorter', await top('AfterStory') === at.story, `${storyNow} → ${await top('AfterStory')} (was ${at.story})`);
+  check('no errors', errors.length === 0, errors.join('\n'));
+  await quit(app, win);
+}
+
+/**
+ * Real XFA forms: each one in tests/real-forms/ (or the folder in REAL_FORMS)
+ * is opened, filled, saved, checked and opened again. Government forms can't
+ * all be shipped with the source, so the folder may be empty; IMM 1344 from
+ * the fixtures always runs. See tests/real-forms/README.md.
+ */
+async function realFormsTest() {
+  console.log('\nReal XFA forms');
+  const folder = process.env.REAL_FORMS || path.join(root, 'tests', 'real-forms');
+  const forms = [path.join(fixtures, 'xfa-imm1344e.pdf')];
+  if (fs.existsSync(folder)) for (const f of fs.readdirSync(folder).sort()) if (/\.pdf$/i.test(f)) forms.push(path.join(folder, f));
+  for (const file of forms) {
+    const name = path.basename(file);
+    const { app, win, errors } = await launch(file);
+    try {
+      await waitForPages(win);
+      const hasForm = await win.waitForSelector('.page-forms .xfaLayer input, .page-forms .xfaLayer textarea, .page-forms .xfaLayer select', { state: 'attached', timeout: 60000 }).then(() => true, () => false);
+      check(`${name}: opens as a form`, hasForm);
+      if (!hasForm) continue;
+      await xfaSettled(win);
+      const failed = await win.evaluate(() => window.__inkleaf.xfaScripts?.()?.failed ?? false);
+      check(`${name}: its scripts start`, !failed);
+
+      // fill what a person would: text, numbers, a few ticks and a list, on every page
+      const filled = await win.evaluate(() => {
+        const out = [];
+        const counts = new Map();
+        let texts = 0, ticks = 0, lists = 0;
+        for (const box of document.querySelectorAll('.page-forms .xfaLayer [xfaname]')) {
+          const name = box.getAttribute('xfaname');
+          const index = counts.get(name) ?? 0;
+          counts.set(name, index + 1);
+          if (getComputedStyle(box).visibility === 'hidden' || box.closest('[data-xfa-hidden]')) continue;
+          const input = box.querySelector(':scope > * input, :scope > * textarea, :scope > * select, :scope > input, :scope > textarea, :scope > select');
+          if (!input || input.disabled || input.readOnly || input.closest('[xfaname]') !== box) continue;
+          // only what a person can see and reach
+          const r = input.getBoundingClientRect();
+          if (!r.width || !r.height || !input.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+          if (input.tagName === 'SELECT') { if (lists < 4 && input.options.length > 1) { out.push({ name, index, kind: 'list' }); lists++; } continue; }
+          if (input.type === 'checkbox') { if (ticks < 4) { out.push({ name, index, kind: 'tick' }); ticks++; } continue; }
+          if (input.type === 'radio' || input.type === 'button') continue;
+          if (texts < 20) { out.push({ name, index, kind: input.dataset.onlyNumbers || input.type === 'number' ? 'number' : 'text' }); texts++; }
+        }
+        return out;
+      });
+      // the form's own message boxes ("This field must be…"): answered like a
+      // person would, with the box's own default button; the form's scripts
+      // wait for the answer, and saving waits for them
+      const answerBoxes = async (w = win) => {
+        for (let n = 0; n < 5 && await w.isVisible('.modal'); n++) {
+          if (process.env.XFA_DEBUG) console.log('   box:', (await w.textContent('.modal')).slice(0, 120));
+          await w.locator('.modal .modal-actions button').last().click({ timeout: 3000 }).catch(() => w.keyboard.press('Escape'));
+          await w.waitForTimeout(300);
+        }
+      };
+      const locate = (f) => win.locator(`.page-forms .xfaLayer [xfaname="${f.name}"]`).nth(f.index).locator('input, textarea, select').first();
+      for (const [i, f] of filled.entries()) {
+        const input = locate(f);
+        try {
+          await input.scrollIntoViewIfNeeded({ timeout: 3000 });
+          if (f.kind === 'list') await input.selectOption({ index: 1 }, { timeout: 3000 });
+          else if (f.kind === 'tick') await input.check({ timeout: 3000, force: true });
+          else {
+            if (await input.evaluate((el) => !!el.dataset.onlyNumbers)) f.kind = 'number';
+            // clicked and typed, as a person does (a page that kept the
+            // click for itself once stopped every XFA field taking the cursor)
+            await input.click({ timeout: 3000 });
+            await win.keyboard.press('ControlOrMeta+A');
+            await win.keyboard.type(f.kind === 'number' ? String(12 + i) : `InkLeaf test ${i + 1}`);
+          }
+          await input.press('Tab', { timeout: 3000 }).catch(() => {});
+        } catch { /* a field a script locked meanwhile */ }
+        // the form turned the answer down (a date, a postcode in the wrong
+        // shape): like a person, take it back out rather than keep arguing
+        if (await win.isVisible('.modal')) {
+          await answerBoxes();
+          f.rejected = true;
+          if (f.kind !== 'list' && f.kind !== 'tick') {
+            await input.fill('', { timeout: 3000 }).catch(() => {});
+            await input.press('Tab', { timeout: 3000 }).catch(() => {});
+          }
+          await answerBoxes();
+        }
+      }
+      await answerBoxes();
+      await xfaSettled(win);
+      const read = () => win.evaluate((filled) => filled.map((f) => {
+        const box = document.querySelectorAll(`.page-forms .xfaLayer [xfaname="${CSS.escape(f.name)}"]`)[f.index];
+        const input = box?.querySelector('input, textarea, select');
+        return input ? (input.type === 'checkbox' ? String(input.checked) : input.value) : null;
+      }), filled);
+      const before = await read();
+      const typed = before.filter((v, i) => filled[i].kind === 'text' && v?.startsWith('InkLeaf test'));
+      const numberBox = filled.findIndex((f) => f.kind === 'number' && !f.rejected);
+      if (numberBox >= 0) {
+        const input = locate(filled[numberBox]);
+        const was = await input.inputValue();
+        await input.click();
+        await win.keyboard.press('ControlOrMeta+A');
+        await win.keyboard.type('abc42');
+        check(`${name}: a number box takes only numbers`, (await input.inputValue()) === '42', await input.inputValue());
+        await win.keyboard.press('ControlOrMeta+A');
+        await win.keyboard.type(was);
+        await input.press('Tab');
+        await answerBoxes();
+        await xfaSettled(win);
+      }
+      check(`${name}: typing goes into the field clicked, not into tool shortcuts`, !(await win.evaluate(() => [...document.querySelectorAll('.toast')].some((t) => /can’t be used on an XFA form/.test(t.textContent)))));
+      check(`${name}: answers go in (${filled.length} fields, ${filled.filter((f) => f.rejected).length} turned down by the form’s own checks)`, filled.length > 0 && typed.length > 0, JSON.stringify(before.slice(0, 6)));
+
+      const saved = path.join(out, `real-${name}`);
+      if (process.env.XFA_DEBUG) console.log('   saving; a dialog open:', await win.isVisible('.modal'));
+      await save(win, saved);
+      if (process.env.XFA_DEBUG) console.log('   saved');
+      const qpdf = (() => { try { execFileSync('qpdf', ['--check', saved], { stdio: 'pipe' }); return 'ok'; } catch (e) { return String(e.stdout ?? e.message).slice(0, 300); } })();
+      check(`${name}: the saved file passes qpdf’s checks`, qpdf === 'ok', qpdf);
+      const data = py(`
+import pikepdf, sys
+p = pikepdf.open(sys.argv[1])
+x = p.Root.AcroForm.XFA
+if isinstance(x, pikepdf.Array):
+    parts = {str(x[i]): x[i + 1] for i in range(0, len(x), 2)}
+    print(parts['datasets'].read_bytes().decode('utf-8', 'replace'))
+else:
+    print(x.read_bytes().decode('utf-8', 'replace'))
+`, saved);
+      check(`${name}: still an XFA form, with the answers in its own data`, typed.length > 0 && typed.every((v) => data.includes(v)), typed.filter((v) => !data.includes(v)).join(', '));
+      await quit(app, win);
+
+      // opened again, every answer is where it was
+      const again = await launch(saved);
+      await waitForPages(again.win);
+      await again.win.waitForSelector('.page-forms .xfaLayer input, .page-forms .xfaLayer textarea', { state: 'attached', timeout: 60000 });
+      // a form may greet you with its own message as it opens
+      await again.win.waitForTimeout(1500);
+      await answerBoxes(again.win);
+      await xfaSettled(again.win);
+      const after = await again.win.evaluate((filled) => filled.map((f) => {
+        const box = document.querySelectorAll(`.page-forms .xfaLayer [xfaname="${CSS.escape(f.name)}"]`)[f.index];
+        const input = box?.querySelector('input, textarea, select');
+        return input ? (input.type === 'checkbox' ? String(input.checked) : input.value) : null;
+      }), filled);
+      const lost = filled.map((f, i) => [f.name, before[i], after[i]]).filter(([, b, a]) => b !== a);
+      check(`${name}: opened again, every answer is there`, lost.length === 0, JSON.stringify(lost.slice(0, 5)));
+
+      // and a regular PDF of it has them as real text
+      await again.win.evaluate(() => window.__inkleaf.run('save-regular'));
+      for (let waited = 0; waited < 90000; waited += 500) {
+        if (await again.win.evaluate(() => /\(regular\)\.pdf$/.test(window.__inkleaf.getDoc()?.name ?? ''))) break;
+        await answerBoxes(again.win);
+        await again.win.waitForTimeout(500);
+      }
+      await waitForPages(again.win);
+      const regular = path.join(out, `real-regular-${name}`);
+      await save(again.win, regular);
+      const words = text(regular);
+      check(`${name}: a regular PDF of it has the answers as text`, typed.some((v) => words.includes(v)), words.slice(0, 300));
+      check(`${name}: no errors`, errors.length === 0 && again.errors.length === 0, [...errors, ...again.errors].join('\n').slice(0, 600));
+      await quit(again.app, again.win);
+      continue;
+    } catch (err) {
+      check(`${name}: runs through`, false, String(err?.message ?? err).slice(0, 400));
+    }
+    await quit(app, win).catch(() => {});
+  }
+}
+
 async function noopPageEditTest() {
   console.log('\nPage edits that change nothing (sample.pdf)');
   const { app, win } = await launch(path.join(fixtures, 'sample.pdf'));
@@ -4320,7 +4828,7 @@ async function recoveryRaceTest() {
 // ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, scaninsert, recoveryrace) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, signatures: signaturesTest, hybrid: hybridFormTest, pdf20: pdf20Test, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }

@@ -129,7 +129,7 @@ Only in these cases, and never with your files unless you ask:
 | Updates | A request to GitHub for the latest version (the computer app, and the Android app when it was installed from the APK; copies from an app store are updated by the store) | When InkLeaf PDF checks for updates, at most once a day |
 | Send with a pickup code (Share securely) | The file, encrypted on your computer first, to the InkLeaf PDF relay (a small service run by me on Vercel, source in `relay/`). The key is only in the pickup code, which never goes to the relay, so the relay can't read the file. It's deleted as soon as it's picked up, or after 7 days | Only when you choose to send with a pickup code |
 | Receive a File | A request to the InkLeaf PDF relay for the encrypted file, then a request to delete it once it's opened | Only when you receive a file that isn't on your Wi-Fi |
-| Links (Ko-fi, GitHub) | Opened in your own web browser | When you click them |
+| Links (Ko-fi, GitHub, the Microsoft Store review page, sharing on WhatsApp, X, Reddit, Facebook, LinkedIn or email) | Opened in your own web browser, the Store app or your email app | When you click them. The Microsoft Store version asks once, after your fifth save, whether you'd like to rate it; InkLeaf PDF only counts saves on your computer and sends nothing |
 
 Like any website, these services can see your IP address and basic
 request details. What they do with it is covered by their own privacy

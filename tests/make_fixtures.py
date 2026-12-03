@@ -411,6 +411,63 @@ def xfa_scripts(path):
     w.write(path)
 
 
+
+def xfa_flow(path):
+    """A small flowed XFA form for parts that move: a box that grows with its
+    text, with a field under it; a tick box that hides a whole section, with a
+    field after it that should move up into the space; and one that only makes
+    a section invisible, which keeps its space, as XFA says."""
+    from pypdf import PdfWriter
+    from pypdf.generic import ArrayObject, BooleanObject, DecodedStreamObject, DictionaryObject, NameObject
+
+    js = 'contentType="application/x-javascript"'
+
+    def field(name, w="4in", h=' h="0.35in"', ui="<textEdit/>", extra=""):
+        return (f'<field name="{name}" w="{w}"{h}><ui>{ui}</ui>'
+                f'<font typeface="Helvetica" size="10pt"/><margin topInset="0.05in" bottomInset="0.05in"/>'
+                f'<caption reserve="1.2in"><value><text>{name}</text></value></caption>{extra}</field>')
+
+    def toggle(name, target, off):
+        return field(name, "3in", ui="<checkButton/>",
+                     extra=f'<items><integer>1</integer><integer>0</integer></items>'
+                           f'<event activity="click"><script {js}>{target}.presence = this.rawValue == 1 ? "{off}" : "visible";</script></event>')
+
+    section = lambda name: (f'<subform name="{name}" w="7.5in" layout="tb">'
+                            f'<draw name="{name}Text" w="7in" h="1in"><value><text>THE {name.upper()} SECTION, ONE INCH TALL</text></value>'
+                            f'<font typeface="Helvetica" size="12pt"/></draw></subform>')
+    template = f"""<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
+<subform name="flow" layout="tb" locale="en_US">
+<pageSet><pageArea name="Page1"><contentArea x="0.5in" y="0.5in" w="7.5in" h="10in"/>
+<medium stock="letter" short="8.5in" long="11in"/></pageArea></pageSet>
+{field("Story", "6in", ' minH="0.4in"', '<textEdit multiLine="1"/>')}
+{field("AfterStory")}
+{toggle("HideExtra", "Extra", "hidden")}
+{section("Extra")}
+{field("AfterExtra")}
+{toggle("BlankSpare", "Spare", "invisible")}
+{section("Spare")}
+{field("AfterSpare")}
+</subform>
+</template>"""
+    datasets = ('<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><flow/>'
+                '</xfa:data></xfa:datasets>')
+    config = ('<config xmlns="http://www.xfa.org/schema/xci/3.1/"><present><pdf><version>1.7</version></pdf>'
+              '<xdp><packets>*</packets></xdp></present></config>')
+    xdp = f'<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/">{config}{template}{datasets}</xdp:xdp>'
+
+    w = PdfWriter()
+    w.add_blank_page(width=612, height=792)
+    stream = DecodedStreamObject()
+    stream.set_data(xdp.encode("utf-8"))
+    # pdf.js measures growing text with the form's own fonts, so it needs one
+    helv = w._add_object(DictionaryObject({NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type1"),
+                                           NameObject("/BaseFont"): NameObject("/Helvetica"), NameObject("/Encoding"): NameObject("/WinAnsiEncoding")}))
+    resources = DictionaryObject({NameObject("/Font"): DictionaryObject({NameObject("/Helvetica"): helv})})
+    acro = DictionaryObject({NameObject("/Fields"): ArrayObject(), NameObject("/XFA"): w._add_object(stream), NameObject("/DR"): resources})
+    w._root_object[NameObject("/AcroForm")] = w._add_object(acro)
+    w._root_object[NameObject("/NeedsRendering")] = BooleanObject(True)
+    w.write(path)
+
 sample(out / "sample.pdf")
 office(out)
 table_pdf(out / "table.pdf")
@@ -423,6 +480,7 @@ linked(out / "linked.pdf")
 redact_hidden(out / "redact-hidden.pdf")
 redact_unmeasured(out / "redact-unmeasured.pdf")
 xfa_scripts(out / "xfa-scripts.pdf")
+xfa_flow(out / "xfa-flow.pdf")
 subprocess.run(["qpdf", "--encrypt", "", "owner-secret", "256", "--modify=none", "--",
                 str(out / "sample.pdf"), str(out / "owner-locked.pdf")], check=True)
 subprocess.run(["qpdf", "--encrypt", "open-sesame", "owner-secret", "256", "--",

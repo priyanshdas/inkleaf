@@ -43,5 +43,11 @@ must travel with any copy of InkLeaf PDF you share.
 | sRGB colour profile by Graeme W. Gill (from ArgyllCMS) | Colour profile for PDF/A | Public domain |
 | The AI service you pick in AI settings (Claude, ChatGPT, Gemini, Grok, Perplexity, a local model or any compatible service) | AI Summarizer and Translate (optional, your own key; not bundled) | That service's own terms |
 
+Test files only (in the source code, not in the app):
+
+| Files | Used for | Licence |
+| --- | --- | --- |
+| [PDF 2.0 examples](https://github.com/pdf-association/pdf20examples) by the PDF Association (`tests/fixtures/pdf20/`) | Checking that PDF 2.0 files open, read and save correctly | CC BY-SA 4.0 |
+
 The full licence texts ship inside each package (`node_modules/<name>/LICENSE`
 when building from source) and next to the bundled files in the app.

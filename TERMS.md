@@ -140,8 +140,9 @@ privacy policies, and I'm not responsible for them:
 - **Web page to PDF** loads the address you type from that website.
 - **Language packs** download from jsDelivr when you first use a language.
 - **Updates** are checked for and downloaded from GitHub.
-- **Links** such as "Buy me a coffee" (Ko-fi) and GitHub open in your web
-  browser.
+- **Links** such as "Buy me a coffee" (Ko-fi), GitHub, the Microsoft Store
+  review page and the share buttons open in your web browser, the Store app
+  or your email app.
 - **Scanners** are reached through their maker's driver (WIA or TWAIN on
   Windows, SANE on Linux) or, for network scanners, over your own network.
   That software is the scanner maker's, under its own terms.

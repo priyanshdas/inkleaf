@@ -19,6 +19,22 @@ const watch = args.has('--watch');
 const r = (...p) => path.join(root, ...p);
 const nm = (...p) => r('node_modules', ...p);
 
+/**
+ * One fix to pdf.js's XFA layout. An XFA text box with no set height grows
+ * with its text, but when its caption sits beside it (on the left, the usual
+ * place) pdf.js took the caption's height as the box's and forgot the text's,
+ * so the box never grew and its text was cut off. The box is now as tall as
+ * the taller of the two. The pattern has to match exactly once: if a pdf.js
+ * update changes this code, the build stops here so the fix can be checked.
+ */
+function fixPdfjsWorker(file) {
+  const code = fs.readFileSync(file, 'utf8');
+  const beside = /case"left":case"right":case"inline":(\w+)\+=(\w+);break;case"top":case"bottom":(\w+)\+=(\w+)/g;
+  const found = code.match(beside) ?? [];
+  if (found.length !== 1) throw new Error(`pdf.js worker: the XFA caption-height fix matched ${found.length} times, not once. Check it against this pdf.js version (scripts/build.mjs).`);
+  fs.writeFileSync(file, code.replace(beside, 'case"left":case"right":case"inline":$1+=$2;$3=Math.max($3,$4);break;case"top":case"bottom":$3+=$4'));
+}
+
 function copy(from, to) {
   fs.mkdirSync(path.dirname(to), { recursive: true });
   fs.cpSync(from, to, { recursive: true });
@@ -57,7 +73,7 @@ const iconNames = [
   'underline', 'align-left', 'align-center', 'align-right', 'baseline', 'search',
   'message-square', 'stamp', 'text-cursor', 'crop', 'printer', 'bookmark', 'list-tree', 'scan-text', 'file-archive',
   'key-round', 'lock', 'image-up', 'panel-left-open', 'panel-left-close', 'message-circle-question',
-  'smartphone', 'qr-code', 'share-2', 'send', 'menu', 'more-vertical', 'shield-check', 'badge-check', 'shield-alert', 'shield-x', 'git-compare', 'droplets', 'file-image', 'images', 'file-type', 'hash', 'wrench', 'refresh-cw',
+  'smartphone', 'qr-code', 'share-2', 'send', 'menu', 'more-vertical', 'shield-check', 'badge-check', 'shield-alert', 'shield-x', 'star', 'mail', 'link', 'git-compare', 'droplets', 'file-image', 'images', 'file-type', 'hash', 'wrench', 'refresh-cw',
   'arrow-up', 'arrow-down', 'book-open', 'rectangle-vertical', 'columns-2', 'case-sensitive', 'pen-tool', 'download', 'contrast',
   'scan-line', 'camera', 'aperture', 'maximize', 'sliders-horizontal', 'sparkles', 'languages', 'file-minus', 'layout-grid', 'sheet', 'archive', 'list-ordered',
   'corner-down-right', 'chevrons-down-up', 'chevrons-up-down', 'arrow-right-left',
@@ -179,6 +195,7 @@ function copyStatic() {
 
   const pdfjs = path.join(renderer, 'vendor', 'pdfjs');
   copy(nm('pdfjs-dist', 'build', 'pdf.worker.min.mjs'), path.join(pdfjs, 'pdf.worker.mjs'));
+  fixPdfjsWorker(path.join(pdfjs, 'pdf.worker.mjs'));
   for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
     copy(nm('pdfjs-dist', dir), path.join(pdfjs, dir));
   }

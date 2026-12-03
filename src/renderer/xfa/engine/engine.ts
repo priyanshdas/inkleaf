@@ -36,6 +36,10 @@ export interface NodeState {
   signature?: boolean;
   /** Only on paper ("+print"), or only on screen ("-print"), from its relevant attribute. */
   print?: 'only' | 'never';
+  /** A text box with no set height: it grows with its text, and what's under it moves down. */
+  grows?: boolean;
+  /** A number box (numericEdit): only a number can be typed in it. */
+  numeric?: boolean;
 }
 
 /** A barcode field's settings from the template, sizes in points. */
@@ -347,6 +351,8 @@ export class Engine {
     if (field && uiType(n) === 'choiceList') s.items = choiceItems(n);
     if (field && uiType(n) === 'barcode') s.barcode = barcodeSpec(n);
     if (field && uiType(n) === 'signature') s.signature = true;
+    if (field && uiType(n) === 'textEdit' && !n.attr('h')) s.grows = true;
+    if (field && uiType(n) === 'numericEdit') s.numeric = true;
     const print = printView(n.attr('relevant'));
     if (print) s.print = print;
     const fill = n.prop('border')?.children.find((c) => c.name === 'fill')?.children.find((c) => c.name === 'color')?.attrs.value;
@@ -466,9 +472,15 @@ export class Engine {
     for (const n of this.form.root.walk()) instances.set(n.tpl, (instances.get(n.tpl) ?? 0) + 1);
     for (const n of this.form.root.walk()) {
       const was = n.tpl.attrs.presence;
-      if (n.presence() === 'visible' && (was === 'hidden' || was === 'invisible' || was === 'inactive')) {
+      const now = n.presence();
+      if (now === 'visible' && (was === 'hidden' || was === 'invisible' || was === 'inactive')) {
         changed.push([n.tpl, was]);
         n.tpl.attrs.presence = 'visible';
+      } else if (now !== 'visible' && now !== (was ?? 'visible') && instances.get(n.tpl) === 1) {
+        // hidden by a script: left out of the new layout, so what comes
+        // after it moves up (or, "invisible", kept blank in its place)
+        changed.push([n.tpl, was]);
+        n.tpl.attrs.presence = now;
       }
       // what scripts set that the template says otherwise: paper or screen
       // only, and locked or open (rows of a repeat share one template)

@@ -25,6 +25,7 @@ import { sidebarResizer } from './side-resize';
 import { XfaBar, XfaPages, xfaOf, xfaToRegularPdf } from './xfa';
 import { core } from './core';
 import { scriptsOf } from './xfa/scripting';
+import { countSave } from './store-prompt';
 import { askToSign, newFieldName, paintSignatureField, placeBox, recheckSignatures, SignatureBar, signatureLines, signaturePicture, signatureState, signBytes, signedFileBytes, showSignatureDetails } from './signatures-ui';
 import { newId } from './geometry';
 import { Inspector } from './inspector';
@@ -684,13 +685,56 @@ function regrowForm(form: EditorDoc) {
     if (!pdf || !scripts || !source || !tabs.some((x) => x.doc === form)) return;
     const packets = await scripts.layoutPackets();
     if (!packets) return;
+    const focused = focusedFormField();
     const bytes = await core.xfaSetPackets(source.bytes, [{ name: 'template', xml: packets.template }, { name: 'datasets', xml: packets.datasets }]);
     const next = await EditorDoc.open(bytes, form.name, form.path);
     next.xfaSaveBase = form.xfaSaveBase ?? source.bytes;
     // it follows something the person did (a row added, a box ticked)
     next.markUnsaved();
+    refocusRun++;
     replaceTabDoc(form, next);
+    if (focused) void refocusFormField(focused);
   }).catch((err) => showError(t('Couldn’t lay the form out again'), err));
+}
+
+interface FocusedField { name: string; index: number; start: number | null; was: Element }
+
+/** The form field being typed in, by name and which of that name it is, to find it again after a new layout. */
+function focusedFormField(): FocusedField | null {
+  const active = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+  const box = active?.closest<HTMLElement>('.xfaLayer [xfaname]');
+  const name = box?.getAttribute('xfaname');
+  if (!active || !box || !name) return null;
+  const index = [...document.querySelectorAll(`.xfaLayer [xfaname="${CSS.escape(name)}"]`)].indexOf(box);
+  return { name, index, start: 'selectionStart' in active ? active.selectionStart : null, was: active };
+}
+
+/** Counts refocuses, so only the latest new layout's one runs. */
+let refocusRun = 0;
+
+/**
+ * Puts the cursor back in that field once the new layout is drawn (Tab out
+ * of a box that grew, say). It gives up if the person has put the cursor
+ * somewhere else meanwhile, or another new layout has started.
+ */
+async function refocusFormField(at: FocusedField) {
+  const run = ++refocusRun;
+  for (let waited = 0; waited < 4000; waited += 100) {
+    if (run !== refocusRun) return;
+    const active = document.activeElement;
+    // moved on by the person: still on the page, and not the old field
+    if (active && active !== document.body && active !== at.was && active.isConnected) return;
+    const box = [...document.querySelectorAll(`.xfaLayer [xfaname="${CSS.escape(at.name)}"]`)][at.index];
+    const input = box?.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input, textarea, select');
+    if (input && input !== at.was) {
+      input.focus({ preventScroll: true });
+      if (at.start !== null && !(input instanceof HTMLSelectElement)) {
+        try { input.setSelectionRange(at.start, at.start); } catch { /* not a text box */ }
+      }
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
 }
 
 /** The text of an XML file, read as the encoding its first bytes say. */
@@ -777,6 +821,7 @@ async function save(saveAs = false): Promise<boolean> {
     autosave.forget(current);
     rememberThumbnail(current);
     toast(t('Saved “{name}”', { name: current.name }), 'success', 2600);
+    void api.info().then((info) => countSave(!!info.store, (url) => api.openExternal(url)));
     suggestCompressing(current, bytes.length);
     await showWarnings(warnings);
     return true;

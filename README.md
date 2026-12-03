@@ -11,10 +11,13 @@ every tool is free. Built by EPD.
 [![Reddit: r/inkleafapp](https://img.shields.io/badge/reddit-r%2Finkleafapp-ff4500?logo=reddit&logoColor=white)](https://www.reddit.com/r/inkleafapp/)
 [![Discord](https://img.shields.io/badge/discord-join%20chat-5865f2?logo=discord&logoColor=white)](https://discord.gg/ewnF24GaZg)
 
+<a href="https://apps.microsoft.com/detail/9NKC5ZQ6P2JR?mode=direct"><img src="https://get.microsoft.com/images/en-us%20dark.svg" width="200" alt="Get it from Microsoft"></a>
+
 **Download:**
-[Microsoft Store](https://apps.microsoft.com/detail/9NKC5ZQ6P2JR) (Windows) ·
+[Microsoft Store](https://apps.microsoft.com/detail/9NKC5ZQ6P2JR) (Windows, updates itself) ·
+[Android APK](https://github.com/priyanshdas/inkleaf-releases/releases/latest/download/Inkleaf-Android.apk) ·
 [releases page](https://github.com/priyanshdas/inkleaf-releases/releases) (Windows,
-macOS, Linux and the Android APK).
+macOS, Linux and Android).
 
 ## Why another PDF editor?
 
@@ -46,8 +49,25 @@ If one of them already does what you need, it's a fine choice.
 - **Sign.** Draw, type or upload a signature (with optional white-background
   removal for photos of paper signatures). Saved signatures can be reused.
   Signature fields in a PDF are clickable.
+- **Digital signatures.** Sign with a certificate file (.pfx or .p12, RSA or
+  elliptic-curve keys) in a form's own signature field, an empty field, a
+  box you draw, or invisibly (File › Sign with a Certificate). Signatures
+  are PAdES, added without touching earlier ones, so those stay valid.
+  File › Signatures checks any signature in a PDF, wherever it was made:
+  who signed, when, its timestamp, whether anything changed since, and
+  whether the certificate is trusted.
 - **Fill forms.** Text fields, checkboxes, radio buttons and dropdowns are
   filled in place and saved back into the form, so they stay fillable.
+- **XFA forms**, the kind many governments, tax offices and banks still use
+  (Canada's immigration forms, for one), which most free PDF apps can't
+  open. InkLeaf PDF shows the real form and runs its own scripts safely
+  sandboxed: sums that add themselves up, checks with the form's own
+  messages, Validate buttons, "Add row" buttons, parts that show and hide
+  (closing up the space they leave), boxes that grow with their text, and
+  the barcodes some forms print from your answers. Save keeps it an XFA
+  form with your answers in its own data; File › Import Form Data and Export
+  Form Data move answers in and out as XML; Save as a Regular PDF makes an
+  ordinary copy every other tool can work on.
 - **Pages.** Reorder by dragging thumbnails, rotate, delete, insert blank pages,
   merge in other PDFs, extract pages to a new file, or split a document.
 - **Protected files.** Opens password-protected PDFs (after asking for the
@@ -58,8 +78,11 @@ If one of them already does what you need, it's a fine choice.
   editable notes, and the sidebar lists every one.
 - **Stamps.** Approved, Paid, Received, Rejected, Confidential and others (or
   your own words), with today's date if you like.
-- **Find (Ctrl+F)**, **Print (Ctrl+P)** with a preview of every page and a
-  choice of which to print, **bookmarks** (read, add, rename, delete, and
+- **Find (Ctrl+F)**, **Print (Ctrl+P)** with a preview that follows every
+  setting: which pages, the paper and which way up, scale (fit, shrink,
+  actual size or a percentage), several pages to a sheet, booklets ready to
+  fold, margins, and saving toner (lighter colours, or text and lines only).
+  The settings are remembered for each PDF. **Bookmarks** (read, add, rename, delete, and
   put inside one another like a book's chapters and sections: drag one onto
   another, or use Alt+Shift and the arrow keys; saved with the file),
   **crop pages**, and continuous, two-page and one-page reading modes. The
@@ -90,6 +113,16 @@ If one of them already does what you need, it's a fine choice.
   edit restrictions), **watermarks, page numbers, headers and footers**,
   **form builder** (text boxes, paragraphs, checkboxes, dropdowns), and
   **compare two PDFs** word by word.
+- **Repeated parts** (Tools › Repeated Parts): InkLeaf PDF finds what sits in
+  the same place on most pages (a coloured header or footer band, a logo,
+  a page border) and hides, lightens or recolours it on every page at once.
+  And any mark you draw, a white-out box or a stamp say, can be put on every
+  other page, or the pages you pick, in one go.
+- **PDF 2.0.** Files made to the newest PDF standard open, edit and save
+  as PDF 2.0, keeping what's new in it: UTF-8 text in titles, bookmarks,
+  layer names, comments and form choices, page-level colour settings, and
+  the document's structure. Checked against every PDF 2.0 sample from the
+  PDF Association.
 - **Enhance pages** (View › Enhance Pages, or the half-circle button): makes
   faded scans, grey photocopies and photos of documents easier to read, with
   contrast, brightness, sharpness, whitened paper, greyscale and a night
@@ -382,6 +415,13 @@ The Store version doesn't update itself; Microsoft Store does that, and
 The Store only accepts a package with a higher version number than the last
 one, so the version in `package.json` must always go up.
 
+After a few PDFs are saved, the Store version asks once for a rating on the
+Store, with a coffee link, ways to share InkLeaf PDF and a QR code for the
+Android app. "Later" asks again much later, "Don't Ask Again" means never,
+and nothing is sent anywhere unless a button is clicked
+(`src/renderer/store-prompt.ts`; try it in development with
+`INKLEAF_TEST_STORE=1`).
+
 ## The phone app
 
 The Android app's screens are native, written in Kotlin with Jetpack Compose
@@ -551,7 +591,13 @@ The end-to-end test drives the real app with the mouse and keyboard (edits
 text, draws, redacts, signs, fills a form, rearranges pages, opens protected
 files), saves, and then checks the saved files with poppler and pypdf rather
 than trusting the app's own state. Set `INKLEAF_SHOTS=/some/folder` to keep
-screenshots.
+screenshots, and `ONLY=<name>` to run one part (`ONLY=print`, say; the
+names are at the bottom of `tests/smoke.mjs`).
+
+PDF 2.0 files are checked against the PDF Association's samples in
+`tests/fixtures/pdf20/`. XFA forms are checked against real forms with
+`ONLY=realforms`: put any forms you want to test in `tests/real-forms/` (see
+the README there; the forms themselves aren't shared in the repository).
 
 
 The Windows thumbnail maker's drawing code has its own check, which needs a
@@ -632,7 +678,8 @@ Things that keep it fast, worth preserving when changing the viewer:
   exact fonts, and slides drop charts, SmartArt and effects.
 - **Print** sends the pages as 200 dpi pictures, which keeps every mark and
   form value exactly as on screen but makes large print jobs slower than
-  printing from a dedicated PDF reader.
+  printing from a dedicated PDF reader. Booklets need a printer that prints
+  on both sides (or turning the stack over by hand).
 - Edited text keeps the document's own font when that font is embedded with
   a proper Unicode character map (PDFs saved from browsers and Office usually
   are). Embedded fonts are often subsets holding only the letters the
@@ -650,7 +697,10 @@ Things that keep it fast, worth preserving when changing the viewer:
   you save.
 - Form fields are fillable on the original document's pages. Pages merged in
   from another PDF keep their fields' appearance but not their fillability.
-- XFA forms (an old Adobe-only format) aren't supported.
+- **XFA forms:** when a form's script hides a part, or a box grows with its
+  text, the form is laid out again, which takes a moment on very large
+  forms. Signing works with certificate files; smart cards and the Windows
+  certificate store aren't supported yet.
 
 ## Code signing policy
 

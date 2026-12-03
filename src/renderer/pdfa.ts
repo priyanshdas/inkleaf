@@ -19,9 +19,12 @@
 
 import { t } from '../shared/i18n';
 import type { PDFContext, PDFDict as PDFDictType, PDFDocument as PDFDocumentType, PDFName as PDFNameType, PDFNumber as PDFNumberType, PDFRef as PDFRefType } from 'pdf-lib';
+import { parsePdfDate } from './document';
+import { pdfText } from './pdf-text';
 import { PDF_LIB_STEP } from './pdf';
 
 type Lib = typeof import('pdf-lib');
+
 type Fontkit = { create(data: Uint8Array): FontkitFont };
 interface FontkitFont {
   unitsPerEm: number;
@@ -317,11 +320,15 @@ export async function toPdfA(input: Uint8Array, title: string): Promise<PdfAResu
 
   // 5. metadata: document info and matching XMP
   const now = new Date();
-  const author = doc.getAuthor() ?? '';
-  const docTitle = doc.getTitle() || title;
-  const created = doc.getCreationDate() ?? now;
   // only keys XMP repeats may stay in the info dictionary
   const info = ctx.lookup(ctx.trailerInfo.Info) as PDFDictType | undefined;
+  const infoText = (key: string) => pdfText(lib, info?.lookup(N(key)));
+  const author = infoText('Author') ?? '';
+  const docTitle = infoText('Title') || title;
+  // read by hand: pdf-lib gives up on a UTF-8 date (PDF 2.0) or a slightly
+  // malformed one, and either would stop the whole conversion
+  const createdAt = parsePdfDate(infoText('CreationDate'));
+  const created = createdAt !== null ? new Date(createdAt) : now;
   for (const key of ['Subject', 'Keywords', 'Creator', 'Trapped']) info?.delete(N(key));
   doc.setTitle(docTitle, { showInWindowTitleBar: true });
   if (author) doc.setAuthor(author);

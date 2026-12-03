@@ -169,6 +169,17 @@ export function isGroup(d: XNode): boolean {
   return d.children.some((c) => c.name !== 'body' && !c.tag.startsWith('xhtml'));
 }
 
+/**
+ * An element with nothing in it (<form1/>), as blank forms often ship their
+ * data. XFA reads it as a value, but where a subform needs a group of that
+ * name and there's no other, Acrobat fills this one in, and so does InkLeaf:
+ * making a second one beside it would leave readers (pdf.js included) taking
+ * the first, empty one, and every answer would seem lost.
+ */
+function emptyElement(d: XNode): boolean {
+  return !d.children.length && !d.text.trim() && !d.attrs['xfa:dataNode'] && d.attrs['xsi:nil'] !== 'true';
+}
+
 export function dataValue(d: XNode | null): string | null {
   if (!d) return null;
   if (d.attrs['xfa:contentType'] === 'text/html' && d.children.length) return d.children.map((c) => c.raw ?? c.text).join('');
@@ -227,7 +238,9 @@ export function merge(template: XNode, dataRoot: XNode): Form {
   };
 
   // the record: the data group named like the top subform, made if missing
-  let record = dataRoot.children.find((c) => c.name === top.attrs.name && isGroup(c)) ?? dataRoot.children.find((c) => isGroup(c));
+  let record = dataRoot.children.find((c) => c.name === top.attrs.name && isGroup(c))
+    ?? dataRoot.children.find((c) => c.name === top.attrs.name && emptyElement(c))
+    ?? dataRoot.children.find((c) => isGroup(c));
   if (!record) record = newData(dataRoot, top.attrs.name || 'form1', true);
 
   /** Every data node of that name anywhere, for match="global". */
@@ -270,6 +283,7 @@ export function merge(template: XNode, dataRoot: XNode): Form {
       let groups: XNode[] = [];
       if (scope && match === 'once' && name) {
         groups = scope.children.filter((c) => c.name === name && isGroup(c) && !used.has(c));
+        if (!groups.length) groups = scope.children.filter((c) => c.name === name && emptyElement(c) && !used.has(c)).slice(0, 1);
       } else if (scope && match === 'dataRef' && ref) {
         groups = resolveDataRef(ref, scope, dataRoot).filter((c) => !used.has(c));
       }
@@ -282,8 +296,12 @@ export function merge(template: XNode, dataRoot: XNode): Form {
         let d: XNode | null = groups[i] ?? null;
         if (!d && scope && match === 'once' && name) d = newData(scope, name, true);
         if (d) bindData(n, d);
-        // nameless or unbound: its contents bind to the parent's data
-        mergeChildren(t, n, d ?? (match === 'none' ? null : scope));
+        // nameless, or bound to nothing (bind match="none", common in forms
+        // made with Adobe Designer): the section has no place of its own in
+        // the data, and what's inside binds to the parent's data, as the
+        // XFA spec says and pdf.js does. Leaving it out of the data instead
+        // lost every answer typed into such a form.
+        mergeChildren(t, n, d ?? scope);
       }
       return;
     }

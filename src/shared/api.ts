@@ -234,8 +234,11 @@ export interface InkleafApi {
    */
   scanPages?(id: string, options: { dpi: number; color: 'color' | 'gray' | 'bw'; source: 'glass' | 'feeder' | 'duplex' }): Promise<{ ok: true; pages: Uint8Array[]; dpi: number } | { ok: false; message: string }>;
   onLocalAiEvent?(listener: (event: LocalAiEvent) => void): () => void;
-  /** Shows the system print dialog for the current page contents. */
-  print(): Promise<{ ok: boolean; reason?: string }>;
+  /**
+   * Shows the system print dialog for the current page contents. `paper` is
+   * the sheet size the pages were laid out on, when not each page on its own.
+   */
+  print(paper?: { widthMm: number; heightMm: number }): Promise<{ ok: boolean; reason?: string }>;
   /** Phones: hands the finished PDF straight to the system's print service. */
   printPdf?(name: string, data: Uint8Array): Promise<void>;
   /** Copies a file into the backups folder before it's first auto-saved over. */
