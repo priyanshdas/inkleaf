@@ -60,7 +60,7 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
-  <release version="3.4.0" date="2026-12-03">
+    <release version="3.4.0" date="2026-12-03">
       <description>
         <p>Government and business forms, print settings, and PDF 2.0.</p>
         <ul>
@@ -73,10 +73,9 @@
           <li>Save toner when printing, and hide or lighten headers, footers and logos repeated on every page</li>
           <li>PDF 2.0 files open, edit and save correctly, including text in any language</li>
         </ul>
-        </ul>
       </description>
     </release>
-      <release version="3.3.6" date="2026-12-01">
+    <release version="3.3.6" date="2026-12-01">
       <description>
         <p>Marks stay editable, text highlighting, and pasting pictures.</p>
         <ul>

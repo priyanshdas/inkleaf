@@ -2564,26 +2564,41 @@ async function repeatedPartsTest() {
   // six pages: a blue band across the top, a grey footer band with the page number on it,
   // a logo on the right (not on page 4), and different body text on each page
   const file = path.join(out, 'bands.pdf');
+  // made with pikepdf, which the CI machine has (reportlab isn't installed there)
   py(`
 import sys, random
-from reportlab.lib.pagesizes import A4
-from reportlab.pdfgen import canvas
+import pikepdf
 random.seed(4)
-c = canvas.Canvas(sys.argv[1], pagesize=A4)
-W, H = A4
+W, H = 595.28, 841.89
+pdf = pikepdf.new()
+fonts = pikepdf.Dictionary(
+    F1=pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name.Helvetica)),
+    F2=pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name('/Helvetica-Bold'))))
 words = 'room guest night invoice total breakfast tax service hotel stay check arrival'.split()
+def circle(x, y, r):
+    k = 0.5523 * r
+    return (f'{x + r} {y} m {x + r} {y + k} {x + k} {y + r} {x} {y + r} c '
+            f'{x - k} {y + r} {x - r} {y + k} {x - r} {y} c {x - r} {y - k} {x - k} {y - r} {x} {y - r} c '
+            f'{x + k} {y - r} {x + r} {y - k} {x + r} {y} c f')
 for n in range(1, 7):
-    c.setFillColorRGB(0.20, 0.45, 0.85); c.rect(0, H - 70, W, 70, stroke=0, fill=1)
-    c.setFillColorRGB(1, 1, 1); c.setFont('Helvetica-Bold', 18); c.drawString(40, H - 45, 'Hotel Aurora report')
-    c.setFillColorRGB(0.85, 0.87, 0.90); c.rect(0, 0, W, 40, stroke=0, fill=1)
-    c.setFillColorRGB(0, 0, 0); c.setFont('Helvetica', 10); c.drawString(W / 2 - 20, 15, 'Page %d' % n)
+    ops = [
+        f'0.20 0.45 0.85 rg 0 {H - 70} {W} 70 re f',
+        f'1 1 1 rg BT /F2 18 Tf 40 {H - 45} Td (Hotel Aurora report) Tj ET',
+        f'0.85 0.87 0.90 rg 0 0 {W} 40 re f',
+        f'0 0 0 rg BT /F1 10 Tf {W / 2 - 20} 15 Td (Page {n}) Tj ET',
+    ]
     if n != 4:
-        c.setFillColorRGB(0.9, 0.3, 0.2); c.circle(W - 60, H - 120, 22, stroke=0, fill=1)
-    c.setFont('Helvetica', 11)
+        ops.append('0.9 0.3 0.2 rg ' + circle(W - 60, H - 120, 22))
+    ops.append('0 0 0 rg')
     for line in range(random.randint(8, 30)):
-        c.drawString(60 + random.randint(0, 40), H - 170 - line * 18, ' '.join(random.choice(words) for _ in range(random.randint(3, 9))))
-    c.showPage()
-c.save()
+        # the same order of random picks as before, so the pages are the same
+        x = 60 + random.randint(0, 40)
+        text = ' '.join(random.choice(words) for _ in range(random.randint(3, 9)))
+        ops.append(f'BT /F1 11 Tf {x} {H - 170 - line * 18} Td ({text}) Tj ET')
+    page = pdf.add_blank_page(page_size=(W, H))
+    page.obj.Resources = pikepdf.Dictionary(Font=fonts)
+    page.obj.Contents = pdf.make_stream('\\n'.join(ops).encode('latin-1'))
+pdf.save(sys.argv[1])
 `, file);
   const { app, win, errors } = await launch(file);
   await waitForPages(win);
