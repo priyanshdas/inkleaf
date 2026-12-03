@@ -4459,6 +4459,13 @@ async function xfaFlowTest() {
   await story.fill('Just one line now');
   await story.blur();
   await settle('AfterStory', storyNow);
+  // a list filled from another's change event, as forms do for a country's states
+  await win.selectOption('.page-forms .xfaLayer [xfaname="Country"] select', { label: 'India' });
+  const states = await win.waitForFunction(() => {
+    const sel = document.querySelector('.page-forms .xfaLayer [xfaname="State"] select');
+    return sel && sel.options.length && [...sel.options].map((o) => o.text).join(',') + '|' + sel.selectedOptions[0]?.text;
+  }, null, { timeout: 8000 }).then((h) => h.jsonValue(), () => '');
+  check('picking from a list runs its change event (the states fill in)', states === 'Jharkhand,Odisha|Jharkhand', String(states));
   check('a box that grew shrinks back when its text gets shorter', await top('AfterStory') === at.story, `${storyNow} → ${await top('AfterStory')} (was ${at.story})`);
   check('no errors', errors.length === 0, errors.join('\n'));
   await quit(app, win);

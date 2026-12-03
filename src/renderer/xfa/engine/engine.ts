@@ -416,6 +416,15 @@ export class Engine {
     const n = this.find(uid);
     if (!n) return this.collect();
     if (valueText(rawValue(n)) !== value) {
+      // a pick from a list: its change event first, as in Acrobat, with the
+      // words picked in xfa.event.newText (the value isn't set yet). Forms
+      // use it to fill one list from another, a country's states, say
+      if (uiType(n) === 'choiceList') {
+        const { display, save } = choiceItems(n);
+        const i = value === null ? -1 : save.indexOf(value);
+        const newText = value === null ? '' : i >= 0 ? (display[i] ?? value) : value;
+        this.runEvents(n, 'change', { target: formObject(this.rt, n), newText, prevText: formattedValue(n), change: newText });
+      }
       setRawValue(this.rt, n, value);
       if (scriptOf(n.prop('calculate'), this.defaultLang)) this.overridden.add(n);
       this.calculateAll();

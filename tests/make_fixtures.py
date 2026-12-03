@@ -416,7 +416,8 @@ def xfa_flow(path):
     """A small flowed XFA form for parts that move: a box that grows with its
     text, with a field under it; a tick box that hides a whole section, with a
     field after it that should move up into the space; and one that only makes
-    a section invisible, which keeps its space, as XFA says."""
+    a section invisible, which keeps its space, as XFA says. Also a list that
+    fills another from its change event (a country's states)."""
     from pypdf import PdfWriter
     from pypdf.generic import ArrayObject, BooleanObject, DecodedStreamObject, DictionaryObject, NameObject
 
@@ -447,6 +448,15 @@ def xfa_flow(path):
 {toggle("BlankSpare", "Spare", "invisible")}
 {section("Spare")}
 {field("AfterSpare")}
+<field name="Country" w="4in" h="0.35in"><ui><choiceList/></ui><font typeface="Helvetica" size="10pt"/>
+<caption reserve="1.2in"><value><text>Country</text></value></caption>
+<items><text>Canada</text><text>India</text></items>
+<event activity="change"><script {js}>State.clearItems();
+var list = xfa.event.newText == "India" ? ["Jharkhand", "Odisha"] : ["Ontario", "Quebec"];
+for (var i = 0; i &lt; list.length; i++) State.addItem(list[i]);
+State.rawValue = list[0];</script></event></field>
+<field name="State" w="4in" h="0.35in"><ui><choiceList/></ui><font typeface="Helvetica" size="10pt"/>
+<caption reserve="1.2in"><value><text>State</text></value></caption></field>
 </subform>
 </template>"""
     datasets = ('<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><flow/>'

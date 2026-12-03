@@ -39,7 +39,7 @@ endobj
 endobj
 6 0 obj
 <<
-/Length 2823
+/Length 3529
 >>
 stream
 <xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><config xmlns="http://www.xfa.org/schema/xci/3.1/"><present><pdf><version>1.7</version></pdf><xdp><packets>*</packets></xdp></present></config><template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
@@ -54,6 +54,15 @@ stream
 <field name="BlankSpare" w="3in" h="0.35in"><ui><checkButton/></ui><font typeface="Helvetica" size="10pt"/><margin topInset="0.05in" bottomInset="0.05in"/><caption reserve="1.2in"><value><text>BlankSpare</text></value></caption><items><integer>1</integer><integer>0</integer></items><event activity="click"><script contentType="application/x-javascript">Spare.presence = this.rawValue == 1 ? "invisible" : "visible";</script></event></field>
 <subform name="Spare" w="7.5in" layout="tb"><draw name="SpareText" w="7in" h="1in"><value><text>THE SPARE SECTION, ONE INCH TALL</text></value><font typeface="Helvetica" size="12pt"/></draw></subform>
 <field name="AfterSpare" w="4in" h="0.35in"><ui><textEdit/></ui><font typeface="Helvetica" size="10pt"/><margin topInset="0.05in" bottomInset="0.05in"/><caption reserve="1.2in"><value><text>AfterSpare</text></value></caption></field>
+<field name="Country" w="4in" h="0.35in"><ui><choiceList/></ui><font typeface="Helvetica" size="10pt"/>
+<caption reserve="1.2in"><value><text>Country</text></value></caption>
+<items><text>Canada</text><text>India</text></items>
+<event activity="change"><script contentType="application/x-javascript">State.clearItems();
+var list = xfa.event.newText == "India" ? ["Jharkhand", "Odisha"] : ["Ontario", "Quebec"];
+for (var i = 0; i &lt; list.length; i++) State.addItem(list[i]);
+State.rawValue = list[0];</script></event></field>
+<field name="State" w="4in" h="0.35in"><ui><choiceList/></ui><font typeface="Helvetica" size="10pt"/>
+<caption reserve="1.2in"><value><text>State</text></value></caption></field>
 </subform>
 </template><xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><flow/></xfa:data></xfa:datasets></xdp:xdp>
 endstream
@@ -78,7 +87,7 @@ xref
 0000000199 00000 n 
 0000000293 00000 n 
 0000000390 00000 n 
-0000003265 00000 n 
+0000003971 00000 n 
 trailer
 <<
 /Size 8
@@ -86,5 +95,5 @@ trailer
 /Info 1 0 R
 >>
 startxref
-3348
+4054
 %%EOF
