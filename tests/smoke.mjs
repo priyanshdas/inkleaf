@@ -4795,6 +4795,94 @@ async function readingPlaceTest() {
   await quit(app, win);
 }
 
+/** Bookmarks open where they point on the page, and a file reopens where it was left, not at the top of the page (#55). */
+async function placeInPageTest() {
+  console.log('\nBookmarks and reopening land at the spot on the page');
+  const profile = fs.mkdtempSync(path.join(out, 'profile-spot-'));
+  const file = path.join(out, 'spots.pdf');
+  // A4 pages, 841.9pt tall: "Halfway" points at 421pt from the bottom (half
+  // way down page 2), "Low down" at 210pt (three quarters down page 1, with
+  // /FitH), "Top" at the top of page 3 with no spot given. (The last page
+  // can't scroll up past the bottom of the window, so nothing points low on it.)
+  py(`
+import pypdf, sys
+from pypdf.generic import Fit
+w = pypdf.PdfWriter(clone_from=pypdf.PdfReader(sys.argv[1]))
+w.add_outline_item('Low down', 0, fit=Fit.fit_horizontally(210))
+w.add_outline_item('Halfway', 1, fit=Fit.xyz(0, 421, None))
+w.add_outline_item('Top', 2)
+w.write(sys.argv[2])
+`, path.join(fixtures, 'sample.pdf'), file);
+  let { app, win, errors } = await launch(file, { profile });
+  await waitForPages(win);
+  const place = () => win.evaluate(() => window.__inkleaf.viewer.readingPlace());
+  const near = (got, want) => typeof got === 'number' && Math.abs(got - want) < 0.03;
+  const settle = async (want) => {
+    await win.waitForFunction((w) => Math.abs((window.__inkleaf.viewer.readingPlace() ?? -9) - w) < 0.03, want, { timeout: 4000 }).catch(() => {});
+    return place();
+  };
+  let got;
+  // left 30% of the way down page 2: closed and opened again, it's back there
+  await win.evaluate(() => { const { viewer, getDoc } = window.__inkleaf; viewer.scrollToPage(getDoc().pages[1].id, false, 0.3); });
+  await settle(1.3);
+  await win.evaluate(() => window.__inkleaf.run('close-tab'));
+  await win.waitForFunction(() => window.__inkleaf.allDocs().length === 0);
+  await win.evaluate(async (p) => window.__inkleaf.openFile(await window.inkleaf.openPath(p)), file);
+  await waitForPages(win);
+  got = await settle(1.3);
+  check('a file opened again comes back to the spot on the page, not its top', near(got, 1.3), String(got));
+
+  // and the same after a restart, from last session
+  await quit(app, win);
+  ({ app, win, errors } = await launch(null, { profile }));
+  await win.waitForFunction(() => window.__inkleaf.allDocs().length === 1, null, { timeout: 10000 }).catch(() => {});
+  await waitForPages(win);
+  got = await settle(1.3);
+  check('and after a restart too', near(got, 1.3), String(got));
+  await win.evaluate(() => { void window.__inkleaf.run('show-bookmarks'); });
+  await win.waitForSelector('#bookmarks .bm-row:has-text("Low down")');
+
+  await win.click('#bookmarks .bm-title:has-text("Halfway")');
+  got = await settle(1.5);
+  check('a bookmark to the middle of page 2 lands there, not at its top', near(got, 1.5), String(got));
+  await win.click('#bookmarks .bm-title:has-text("Low down")');
+  got = await settle(0.75);
+  check('a /FitH bookmark lands at its height too', near(got, 0.75), String(got));
+  await win.click('#bookmarks .bm-title:has-text("Top")');
+  got = await settle(2);
+  check('a bookmark with no spot still opens the top of its page', near(got, 2), String(got));
+
+  // a bookmark added halfway down a page opens there, and keeps it when saved
+  await win.evaluate(() => { const { viewer, getDoc } = window.__inkleaf; viewer.scrollToPage(getDoc().pages[0].id, false, 0.5); });
+  await settle(0.5);
+  await win.click('#bookmarks button:has-text("Add bookmark")');
+  await win.fill('.modal input', 'Mine');
+  await win.keyboard.press('Enter');
+  await win.waitForSelector('#bookmarks .bm-title:has-text("Mine")');
+  await win.evaluate(() => { const { viewer, getDoc } = window.__inkleaf; viewer.scrollToPage(getDoc().pages[1].id, false); });
+  await win.click('#bookmarks .bm-title:has-text("Mine")');
+  got = await settle(0.5);
+  check('a bookmark you add opens where you were on the page', near(got, 0.5), String(got));
+  const saved = path.join(out, 'spots-saved.pdf');
+  await save(win, saved);
+  const spots = JSON.parse(py(`
+import pypdf, sys, json
+r = pypdf.PdfReader(sys.argv[1])
+def top(item):
+    t = item.get('/Top')
+    return [r.get_destination_page_number(item), float(t) if isinstance(t, (int, float)) else None]
+print(json.dumps({i.title: top(i) for i in r.outline if not isinstance(i, list)}))
+`, saved));
+  const pageH = 841.8898;
+  check('saved bookmarks keep their spot on the page',
+    spots.Halfway?.[0] === 1 && Math.abs(spots.Halfway[1] - 421) < 1 && spots['Low down']?.[0] === 0 && Math.abs(spots['Low down'][1] - 210) < 1
+      && spots.Mine?.[0] === 0 && Math.abs(spots.Mine[1] - pageH * 0.5) < pageH * 0.03 && spots.Top?.[1] === null,
+    JSON.stringify(spots));
+
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
 async function findCjkTest() {
   console.log('\nFind in vertical Chinese (vertical.pdf)');
   const { app, win, errors } = await launch(path.join(fixtures, 'vertical.pdf'));
@@ -4871,10 +4959,10 @@ async function recoveryRaceTest() {
   await quit(app, win);
 }
 
-// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, scaninsert, recoveryrace) runs just that part
+// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, scaninsert, recoveryrace) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }

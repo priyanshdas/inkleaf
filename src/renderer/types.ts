@@ -264,6 +264,8 @@ export interface OutlineItem {
   title: string;
   /** Page it opens, or null if that page is gone. */
   pageId: string | null;
+  /** How far down that page it opens, from 0 (the top) to 1; the top when missing. */
+  down?: number;
   children: OutlineItem[];
 }
 

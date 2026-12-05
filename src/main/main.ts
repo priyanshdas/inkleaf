@@ -322,6 +322,12 @@ function saveSession() {
   writeJson(sessionFile(), { windows: open, savedAt: Date.now() });
 }
 
+/** A place in a file: a page from 0 plus how far down it (2.4 is 40% down the third page). */
+const placeIn = (value: unknown) => {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 1000) / 1000 : 0;
+};
+
 /** Opens last session's files, a window for each window there was. False if there was nothing to bring back. */
 async function restoreSession(): Promise<boolean> {
   const saved = readJson<{ windows?: SessionState[] }>(sessionFile(), {}).windows ?? [];
@@ -336,7 +342,7 @@ async function restoreSession(): Promise<boolean> {
     for (const tab of paths) {
       try {
         const data = await readBytes(tab.path);
-        files.push({ path: tab.path, name: path.basename(tab.path), data, page: Math.max(0, Number(tab.page) || 0) });
+        files.push({ path: tab.path, name: path.basename(tab.path), data, page: placeIn(tab.page) });
       } catch {
         // moved or unreadable since: skip it
       }
@@ -1136,7 +1142,7 @@ function registerIpc() {
     if (!ctx || !state || typeof state !== 'object') return;
     const s = state as SessionState;
     const tabs = Array.isArray(s.tabs)
-      ? s.tabs.filter((tab) => typeof tab?.path === 'string' && ctx.allowedPaths.has(tab.path)).map((tab) => ({ path: tab.path, page: Math.max(0, Math.floor(Number(tab.page) || 0)) }))
+      ? s.tabs.filter((tab) => typeof tab?.path === 'string' && ctx.allowedPaths.has(tab.path)).map((tab) => ({ path: tab.path, page: placeIn(tab.page) }))
       : [];
     sessions.set(event.sender.id, { tabs, active: typeof s.active === 'string' ? s.active : null });
     saveSession();

@@ -78,6 +78,48 @@ While 4.0 is built, 3.4.0 brings the last big features to the current app.
       nothing new in 2.0 is lost on save (page-level output intents, black
       point compensation, the structure tree).
 
+## Next for 3.x: 3.4.1
+
+Ideas from people using InkLeaf every day, to make reading, marking up and
+writing on PDFs quicker.
+
+- [ ] **Your own keyboard shortcuts** ([#46](https://github.com/priyanshdas/inkleaf/issues/46)). Give any command the
+      keys you like, change or remove the ones that are there, and get a
+      warning when two commands share the same keys. Shortcuts can also carry
+      a style: Ctrl+1 for a red underline, Ctrl+4 for a yellow highlight, on
+      the selected text without changing tool or colour.
+- [ ] **Double-click to add a text box** ([#47](https://github.com/priyanshdas/inkleaf/issues/47)). With the Select tool,
+      double-click an empty part of the page and start typing; when you're
+      done, you're back in the Select tool.
+- [ ] **Text boxes that wrap and resize** ([#48](https://github.com/priyanshdas/inkleaf/issues/48)). Text moves to the
+      next line on its own instead of running off the page, and dragging a
+      box's edge makes it wider or narrower, with the text following.
+- [ ] **Select text across pages** ([#49](https://github.com/priyanshdas/inkleaf/issues/49)). Drag past the top or bottom
+      of a page and the selection carries on into the next one, scrolling as
+      you go.
+- [ ] **Ctrl+A selects the whole document** ([#50](https://github.com/priyanshdas/inkleaf/issues/50)), ready to copy.
+      Inside a text box it still selects just that box's text.
+- [ ] **Smoother handwriting with a pen or stylus** ([#51](https://github.com/priyanshdas/inkleaf/issues/51)):
+  - [ ] Ink shows as you draw, not only when you lift the pen
+  - [ ] Fast writing stays joined up, and curves stay curves
+  - [ ] Pen pressure sets the line's thickness, where the pen supports it
+  - [ ] Fewer separate marks in the file: the strokes of one piece of
+        writing are kept together
+  - [ ] Handwriting stays editable lines, never turned into a picture
+- [ ] **Open several PDFs at once, from the last folder you used**
+      ([#52](https://github.com/priyanshdas/inkleaf/issues/52)). Pick many files in the Open dialog (Ctrl-click or
+      Shift-click) and each opens in its own tab. The dialog starts in the
+      folder you last opened from, even after a restart.
+- [ ] **Drag tabs to reorder them** ([#53](https://github.com/priyanshdas/inkleaf/issues/53)).
+- [ ] **Ctrl+F jumps back to the search box** ([#54](https://github.com/priyanshdas/inkleaf/issues/54)). If the search
+      bar is already open, Ctrl+F puts the cursor in it and selects what's
+      there, so you can type a new search straight away.
+- [x] **Bookmarks and reopened files land on the right spot**
+      ([#55](https://github.com/priyanshdas/inkleaf/issues/55)). A bookmark that
+      points halfway down a page opens there, not at the top of the page, and
+      a file opens again exactly where you left it. Bookmarks you add or edit
+      keep their spot when saved.
+
 ## Next
 
 - [ ] **Flathub.** InkLeaf PDF has been submitted; the reviewers asked to look

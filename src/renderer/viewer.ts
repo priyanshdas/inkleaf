@@ -488,15 +488,49 @@ export class Viewer extends EventTarget {
 
   // --- navigation ------------------------------------------------------------
 
-  scrollToPage(id: string, smooth = true) {
+  /**
+   * Scrolls to a page. `down` is how far down the page to land, from 0 (its
+   * top) to 1 (its bottom): where a bookmark points, or where you left off.
+   */
+  scrollToPage(id: string, smooth = true, down = 0) {
     const view = this.views.get(id);
     if (!view) return;
+    const into = Math.min(1, Math.max(0, down || 0)) * view.el.offsetHeight;
     if (this.mode === 'single') {
       this.showOnly(id);
-      this.container.scrollTo({ top: 0 });
+      this.container.scrollTo({ top: into > 0 ? view.el.offsetTop + into : 0 });
       return;
     }
-    this.container.scrollTo({ top: view.el.offsetTop - PAGE_GAP / 2, behavior: smooth ? 'smooth' : 'auto' });
+    const top = into > 0 ? view.el.offsetTop + into : view.el.offsetTop - PAGE_GAP / 2;
+    this.container.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
+  }
+
+  /**
+   * Where you are in the document, as one number: the page at the top of the
+   * window (from 0) plus how far down it you've scrolled, so 2.4 is 40% of the
+   * way down the third page. It doesn't depend on the zoom, so it can be kept
+   * and used again later. Null before anything is laid out.
+   */
+  readingPlace(): number | null {
+    const doc = this.doc;
+    if (!doc || !doc.pages.length) return null;
+    const top = this.container.scrollTop;
+    let at = -1;
+    if (this.mode === 'single') {
+      at = this.currentPageId ? doc.pageIndex(this.currentPageId) : -1;
+    } else {
+      // the last page that starts at or above the top of the window
+      for (let i = 0; i < doc.pages.length; i++) {
+        const el = this.views.get(doc.pages[i].id)?.el;
+        if (!el || el.offsetTop - PAGE_GAP / 2 > top) break;
+        at = i;
+      }
+    }
+    if (at < 0) return 0;
+    const el = this.views.get(doc.pages[at].id)!.el;
+    const down = el.offsetHeight > 0 ? (top - el.offsetTop) / el.offsetHeight : 0;
+    // a little way into the gap above a page still counts as its top
+    return at + Math.round(Math.min(0.999, Math.max(0, down)) * 1000) / 1000;
   }
 
   updateCurrentPage() {

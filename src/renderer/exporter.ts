@@ -44,7 +44,7 @@ import {
   needsShaping, prepareFonts, runWidth, shape, standardFontName, textLines, TextRun,
 } from './fonts';
 import type { Face } from './custom-fonts';
-import { annotBounds, frameToUser, imageLocalSize, markupStroke, rotateVec, tints } from './geometry';
+import { annotBounds, frameToUser, imageLocalSize, markupStroke, rotateVec, spotOnPage, tints } from './geometry';
 import { decorTexts } from './decor';
 import { arrowHead, STAMP_BASELINE, stampLayout, TEXT_PAD, UNDERLINE_OFFSET, UNDERLINE_THICKNESS } from './render';
 import type { Annot, Box, FieldAnnot, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
@@ -791,8 +791,8 @@ async function createFields(out: PDFDocument, pages: readonly PageRef[], doc: Ed
   form.updateFieldAppearances(font);
 }
 
-/** Writes Inkleaf-edited bookmarks, replacing the file's own. */
-function writeOutline(out: PDFDocument, items: readonly OutlineItem[], pageRefs: Map<string, PDFRef>) {
+/** Writes Inkleaf-edited bookmarks, replacing the file's own; each opens at its page, as far down it as it did. */
+function writeOutline(out: PDFDocument, items: readonly OutlineItem[], pageRefs: Map<string, PDFRef>, doc: EditorDoc) {
   const ctx = out.context;
   const usable = (list: readonly OutlineItem[]): OutlineItem[] =>
     list.map((it) => ({ ...it, children: usable(it.children) })).filter((it) => (it.pageId && pageRefs.has(it.pageId)) || it.children.length);
@@ -811,7 +811,9 @@ function writeOutline(out: PDFDocument, items: readonly OutlineItem[], pageRefs:
       if (i > 0) dict.set(PDFName.of('Prev'), refs[i - 1]);
       if (i < list.length - 1) dict.set(PDFName.of('Next'), refs[i + 1]);
       const target = it.pageId ? pageRefs.get(it.pageId) : undefined;
-      if (target) dict.set(PDFName.of('Dest'), ctx.obj([target, 'XYZ', null, null, null]));
+      const page = it.pageId ? doc.page(it.pageId) : undefined;
+      const spot = page && it.down ? spotOnPage(doc.viewBox(page), doc.displayRotation(page), it.down) : { left: null, top: null };
+      if (target) dict.set(PDFName.of('Dest'), ctx.obj([target, 'XYZ', spot.left, spot.top, null]));
       if (it.children.length) {
         const kids = level(it.children, refs[i]);
         dict.set(PDFName.of('First'), kids.first);
@@ -834,7 +836,7 @@ async function finishPages(out: PDFDocument, pages: readonly PageRef[], doc: Edi
   flagMarks(out, writer.markedPages > 0);
   if (doc.outline) {
     const refs = new Map(pages.map((p, i) => [p.id, out.getPage(i).ref] as const));
-    writeOutline(out, doc.outline, refs);
+    writeOutline(out, doc.outline, refs, doc);
   }
 }
 

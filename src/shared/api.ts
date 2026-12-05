@@ -33,7 +33,7 @@ export interface OpenedFile {
   path: string | null;
   name: string;
   data: Uint8Array;
-  /** Go to this page (from 0) once it's open: reopening last session's files. */
+  /** Go here once it's open (page from 0, plus how far down it): reopening last session's files. */
   page?: number;
   /** Then run this: "Print with Inkleaf" or "Compress with Inkleaf" in File Explorer. */
   then?: 'print' | 'compress';
@@ -47,6 +47,7 @@ export interface CombineRequest {
 
 /** One window's open files, so they can come back next time. */
 export interface SessionState {
+  /** `page` is the page from 0 plus how far down it, so 2.4 is 40% down the third page. */
   tabs: { path: string; page: number }[];
   active: string | null;
 }

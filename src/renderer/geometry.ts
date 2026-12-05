@@ -293,6 +293,36 @@ export function simplifyStroke(points: Point[], minDist: number): Point[] {
   return out;
 }
 
+/**
+ * How far down a page, as shown, a bookmark or link lands: from 0 (the top)
+ * to 1 (the bottom). PDFs say where with a spot in the page's own
+ * coordinates (`left` and `top`, either of which may be missing), measured
+ * from the page's bottom-left corner before it's turned. `box` is the part
+ * of the page that shows and `rotation` how far it's turned clockwise.
+ * Undefined when the PDF doesn't say, which means the top of the page.
+ */
+export function downThePage(box: Box, rotation: number, left: number | null, top: number | null): number | undefined {
+  const fraction = (v: number) => Math.min(1, Math.max(0, v));
+  switch (((rotation % 360) + 360) % 360) {
+    case 0: return top === null ? undefined : fraction((box.y + box.h - top) / box.h);
+    case 180: return top === null ? undefined : fraction((top - box.y) / box.h);
+    // turned on its side, the page's left edge becomes the top (or the bottom)
+    case 90: return left === null ? undefined : fraction((left - box.x) / box.w);
+    case 270: return left === null ? undefined : fraction((box.x + box.w - left) / box.w);
+    default: return undefined;
+  }
+}
+
+/** The other way round: the `left` and `top` to write in a PDF so it lands `down` the page. */
+export function spotOnPage(box: Box, rotation: number, down: number): { left: number | null; top: number | null } {
+  switch (((rotation % 360) + 360) % 360) {
+    case 90: return { left: box.x + down * box.w, top: null };
+    case 180: return { left: null, top: box.y + down * box.h };
+    case 270: return { left: box.x + box.w - down * box.w, top: null };
+    default: return { left: null, top: box.y + box.h - down * box.h };
+  }
+}
+
 export function newId(prefix = 'a'): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-3)}`;
 }

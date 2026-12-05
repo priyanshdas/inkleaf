@@ -8,7 +8,7 @@
 
 import { t } from '../shared/i18n';
 import type { EditorDoc } from './document';
-import { newId } from './geometry';
+import { downThePage, newId } from './geometry';
 import type { OutlineItem } from './types';
 import { h, icon, promptDialog } from './ui';
 import type { Viewer } from './viewer';
@@ -19,22 +19,38 @@ interface PdfOutlineNode {
   items: PdfOutlineNode[];
 }
 
-/** Reads the file's own bookmarks and works out which page each opens. */
+/** A number from a destination, or null where it's left out (null) or isn't one. */
+const coord = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/** Reads the file's own bookmarks and works out where each opens: the page, and how far down it. */
 async function readOutline(doc: EditorDoc): Promise<OutlineItem[]> {
   const source = doc.sources.get(doc.mainSource);
   if (!source) return [];
   const pdf = source.pdf;
   const nodes = ((await pdf.getOutline()) ?? []) as unknown as PdfOutlineNode[];
 
-  const pageFor = async (dest: PdfOutlineNode['dest']): Promise<string | null> => {
+  type Place = Pick<OutlineItem, 'pageId' | 'down'>;
+  const placeFor = async (dest: PdfOutlineNode['dest']): Promise<Place> => {
     try {
       const explicit = typeof dest === 'string' ? await pdf.getDestination(dest) : dest;
-      if (!Array.isArray(explicit) || !explicit.length) return null;
+      if (!Array.isArray(explicit) || !explicit.length) return { pageId: null };
       const target = explicit[0];
       const index = typeof target === 'number' ? target : await pdf.getPageIndex(target as Parameters<typeof pdf.getPageIndex>[0]);
-      return doc.pages.find((p) => p.src === doc.mainSource && p.index === index)?.id ?? null;
+      const page = doc.pages.find((p) => p.src === doc.mainSource && p.index === index);
+      if (!page) return { pageId: null };
+      // [page, /XYZ left top zoom], [page, /FitH top], [page, /FitBH top],
+      // [page, /FitV left], [page, /FitBV left], [page, /FitR left bottom right top]
+      const kind = (explicit[1] as { name?: string } | undefined)?.name;
+      const [a, , , d] = explicit.slice(2);
+      const spot = kind === 'XYZ' ? { left: coord(a), top: coord(explicit[3]) }
+        : kind === 'FitH' || kind === 'FitBH' ? { left: null, top: coord(a) }
+        : kind === 'FitV' || kind === 'FitBV' ? { left: coord(a), top: null }
+        : kind === 'FitR' ? { left: coord(a), top: coord(d) }
+        : { left: null, top: null };
+      const down = downThePage(doc.viewBox(page), doc.displayRotation(page), spot.left, spot.top);
+      return down ? { pageId: page.id, down } : { pageId: page.id };
     } catch {
-      return null;
+      return { pageId: null };
     }
   };
 
@@ -42,7 +58,7 @@ async function readOutline(doc: EditorDoc): Promise<OutlineItem[]> {
     Promise.all(list.map(async (n) => ({
       id: newId('bm'),
       title: n.title || 'Untitled',
-      pageId: await pageFor(n.dest),
+      ...await placeFor(n.dest),
       children: await convert(n.items ?? []),
     })));
   return convert(nodes);
@@ -294,7 +310,7 @@ export class OutlinePanel {
         'aria-expanded': it.children.length ? String(open) : undefined,
         'aria-disabled': !it.pageId || doc.pageIndex(it.pageId) < 0 ? 'true' : undefined,
       }, it.title);
-      go.addEventListener('click', () => it.pageId && doc.pageIndex(it.pageId) >= 0 && this.viewer.scrollToPage(it.pageId));
+      go.addEventListener('click', () => it.pageId && doc.pageIndex(it.pageId) >= 0 && this.viewer.scrollToPage(it.pageId, true, it.down));
       go.addEventListener('keydown', (e) => this.onKey(e, it));
       const inside = h('button', { class: 'bm-act', title: t('Add bookmark inside'), tabindex: '-1' }, icon('corner-down-right'));
       inside.addEventListener('click', () => this.add(it));
@@ -425,7 +441,7 @@ export class OutlinePanel {
     });
   }
 
-  /** Adds a bookmark for the page on screen: at the top level in page order, or inside `parent`. */
+  /** Adds a bookmark for the page on screen, where you are on it: at the top level in page order, or inside `parent`. */
   private async add(parent: OutlineItem | null) {
     const doc = this.getDoc();
     const pageId = this.viewer.currentPageId ?? doc?.pages[0]?.id;
@@ -433,6 +449,9 @@ export class OutlinePanel {
     const title = await promptDialog(parent ? t('Add bookmark inside') : t('Add bookmark'), t('Bookmark name'), { value: t('Page {n}', { n: doc.pageIndex(pageId) + 1 }) });
     if (!title?.trim()) return;
     const made: OutlineItem = { id: newId('bm'), title: title.trim(), pageId, children: [] };
+    // it opens where you are on that page, not just at its top
+    const place = this.viewer.readingPlace();
+    if (place !== null && Math.floor(place) === doc.pageIndex(pageId) && place % 1 > 0) made.down = place % 1;
     const tree = copyTree(this.items(doc));
     const list = parent ? locate(tree, parent.id)?.list[locate(tree, parent.id)!.index].children : tree;
     if (!list) return;

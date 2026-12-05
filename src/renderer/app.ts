@@ -65,9 +65,9 @@ interface Tab {
   scale: number | null;
   scrollTop: number;
   scrollLeft: number;
-  /** The page it was on (from 0), for reopening it next time. */
+  /** Where it was (page from 0, plus how far down it: see viewer.readingPlace), for reopening it next time. */
   page: number;
-  /** A page to go to the first time it's shown (last session's page). */
+  /** A place to go to the first time it's shown (last session's, or where the file was left). */
   pendingPage?: number;
   /** Two-page view read right to left; null until worked out (see readingDirection). */
   rtl: boolean | null;
@@ -371,7 +371,7 @@ function activate(tab: Tab | null) {
   if (activeTab && activeTab.scale === null) {
     activeTab.page = activeTab.pendingPage ?? activeTab.page;
   } else if (activeTab) {
-    activeTab.page = activeTab.pendingPage ?? (doc && viewer.currentPageId ? Math.max(0, doc.pageIndex(viewer.currentPageId)) : activeTab.page);
+    activeTab.page = activeTab.pendingPage ?? viewer.readingPlace() ?? activeTab.page;
     activeTab.scale = viewer.scale;
     activeTab.scrollTop = viewer.container.scrollTop;
     activeTab.scrollLeft = viewer.container.scrollLeft;
@@ -446,7 +446,7 @@ function activate(tab: Tab | null) {
 let lastSession = '';
 function reportSession() {
   if (!api.reportSession) return;
-  if (activeTab) activeTab.page = doc && viewer.currentPageId ? Math.max(0, doc.pageIndex(viewer.currentPageId)) : 0;
+  if (activeTab && activeTab.pendingPage === undefined) activeTab.page = viewer.readingPlace() ?? 0;
   const state = {
     tabs: tabs.filter((tab) => tab.doc.path).map((tab) => ({ path: tab.doc.path!, page: tab.page })),
     active: activeTab?.doc.path ?? null,
@@ -457,13 +457,17 @@ function reportSession() {
   api.reportSession(state);
 }
 
-/** Last session's page, the first time its tab is in front. */
+/** Where the file was left (last session's place, or last time's), the first time its tab is in front. */
 function goToPendingPage(tab: Tab) {
   if (tab.pendingPage === undefined || tab !== activeTab) return;
-  const page = tab.doc.pages[Math.min(tab.pendingPage, tab.doc.pages.length - 1)];
-  tab.page = tab.pendingPage;
+  const place = tab.pendingPage;
+  const last = tab.doc.pages.length - 1;
+  const index = Math.min(Math.floor(place), last);
+  const page = tab.doc.pages[index];
+  tab.page = place;
   tab.pendingPage = undefined;
-  if (page) viewer.scrollToPage(page.id, false);
+  // a file that has lost pages since goes to the top of its last page
+  if (page) viewer.scrollToPage(page.id, false, index === Math.floor(place) ? place - index : 0);
 }
 
 /** Listens to a document the way every tab's document is listened to. */
@@ -496,7 +500,7 @@ function replaceTabDoc(old: EditorDoc, next: EditorDoc) {
   const tab = tabs.find((x) => x.doc === old);
   if (!tab) return;
   if (tab === activeTab) {
-    tab.page = viewer.currentPageId ? Math.max(0, old.pageIndex(viewer.currentPageId)) : tab.page;
+    tab.page = viewer.readingPlace() ?? tab.page;
     tab.pendingPage = tab.page;
     tab.scale = viewer.scale;
     tab.scrollTop = viewer.container.scrollTop;
@@ -544,10 +548,10 @@ async function closeTab(tab: Tab): Promise<boolean> {
   return true;
 }
 
-/** The page a tab is on, kept so the file opens there again next time. */
+/** Where a tab is, kept so the file opens there again next time. */
 function rememberReadingPlace(tab: Tab) {
-  const page = tab === activeTab && tab.scale !== null && viewer.currentPageId
-    ? Math.max(0, tab.doc.pageIndex(viewer.currentPageId))
+  const page = tab === activeTab && tab.scale !== null && tab.pendingPage === undefined
+    ? viewer.readingPlace() ?? tab.page
     : tab.pendingPage ?? tab.page;
   rememberPage(tab.doc.path, fingerprintOf(tab.doc), page);
 }
@@ -617,7 +621,7 @@ async function openFileNow(file: OpenedFile) {
     });
     if (!opened) return;
     const tab = addTab(opened);
-    // back on the page it was on: last session's, or wherever it was left last time
+    // back where it was: last session's place, or wherever it was left last time
     const page = file.page || lastPage(file.path, fingerprintOf(opened));
     if (page) tab.pendingPage = page;
     rememberThumbnail(opened);
