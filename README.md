@@ -16,7 +16,7 @@ every tool is free. Built by EPD.
 **Download:**
 [Microsoft Store](https://apps.microsoft.com/detail/9NKC5ZQ6P2JR) (Windows, updates itself) ·
 [Android APK](https://github.com/priyanshdas/inkleaf-releases/releases/latest/download/Inkleaf-Android.apk) ·
-[releases page](https://github.com/priyanshdas/inkleaf-releases/releases) (Windows,
+[Releases Page](https://github.com/priyanshdas/inkleaf-releases/releases) (Windows,
 macOS, Linux and Android).
 
 ## Why another PDF editor?
