@@ -5271,7 +5271,14 @@ async function selectAcrossTest() {
     const t5 = await lineBox(2, 5);
     if (t5 && t5.y < viewport.bottom - 40 && t5.y > 0) target = t5;
   }
-  if (target) await win.mouse.move(target.x + 30, target.y, { steps: 4 });
+  if (target) {
+    // back inside the pages first, so they stop scrolling, then aim for the line where it now is
+    // (on a slow machine the pages are still moving when it comes into view)
+    await win.mouse.move(viewport.x, viewport.bottom - 60, { steps: 2 });
+    await win.waitForTimeout(300);
+    target = (await lineBox(2, 5)) ?? target;
+    await win.mouse.move(target.x + 30, target.y, { steps: 4 });
+  }
   await win.mouse.up();
   check('dragging past the bottom of the page scrolls on to the next ones', !!target);
   await setClip('');
