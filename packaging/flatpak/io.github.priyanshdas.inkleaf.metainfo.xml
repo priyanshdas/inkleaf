@@ -60,6 +60,23 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+  <release version="3.4.1" date="2026-12-07">
+      <description>
+        <p>Your own keyboard shortcuts, smoother handwriting, and quicker ways to read and mark up.</p>
+        <ul>
+          <li>Change the key for any tool or command in Help › Keyboard Shortcuts, with a warning if a key is already taken</li>
+          <li>Style shortcuts mark selected words in one go: Alt+1 a red underline, Alt+4 a yellow highlight, and you can add your own</li>
+          <li>Handwriting shows as you draw, keeps up with fast writing, follows pen pressure, and keeps strokes written together as one mark</li>
+          <li>Erase just one stroke, or only the part you rub over; the pen's eraser end works too</li>
+          <li>Double-click an empty part of a page to add a text box</li>
+          <li>Text boxes wrap at the edge of the page, and you can drag their ends to make them wider or narrower</li>
+          <li>Select text across pages, and Ctrl+A then Ctrl+C copies the whole document</li>
+          <li>Open several PDFs at once, starting in the folder you used last, and drag tabs into the order you like</li>
+          <li>Bookmarks open at the right spot on the page, and files reopen exactly where you left off</li>
+          <li>Ctrl+F gets the search box ready for a new search</li>
+        </ul>
+      </description>
+    </release>
     <release version="3.4.0" date="2026-12-03">
       <description>
         <p>Government and business forms, print settings, and PDF 2.0.</p>
