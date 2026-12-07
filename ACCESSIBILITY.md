@@ -8,8 +8,10 @@ what doesn't yet, and how to tell us about anything that gets in your way.
 ## What works today
 
 - **Keyboard.** The main commands have shortcuts (open, save, print, find,
-  zoom, undo and more). Help › Keyboard Shortcuts (Ctrl+/) lists them all. Dialogs
-  take the keyboard focus when they open and close with Escape.
+  zoom, undo and more). Help › Keyboard Shortcuts (Ctrl+/) lists them all,
+  and any of them can be changed to keys that suit you better. Tabs can be
+  moved with Ctrl+Shift+Left and Right. Dialogs take the keyboard focus when
+  they open and close with Escape.
 - **Screen readers.** Buttons, menus, tools and dialogs have names that
   screen readers announce, and dialogs are marked as dialogs.
 - **Seeing the page.** Zoom from small to very large, fit the page or its

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { BASELINE, cssFamily, cssFont, LINE_HEIGHT, lineDirection, lineOffsets, lineWidth, measureText, needsShaping, textLines } from './fonts';
-import { annotBounds, clockwiseDegrees, handlesFor, imageLocalSize, markupStroke, Point, tints, turnHandle } from './geometry';
-import type { Annot, FieldAnnot, ImageAnnot, LineAnnot, NoteAnnot, StampAnnot, TextStyle } from './types';
+import { BASELINE, cssFamily, cssFont, LINE_HEIGHT, lineDirection, lineOffsets, lineWidth, measureText, needsShaping, boxLines } from './fonts';
+import { annotBounds, clockwiseDegrees, handlesFor, imageLocalSize, inkStrokes, markupStroke, Point, pressedWidth, tints, turnHandle } from './geometry';
+import type { Annot, FieldAnnot, ImageAnnot, InkStroke, LineAnnot, NoteAnnot, StampAnnot, TextStyle } from './types';
 
 export type Transform = [number, number, number, number, number, number];
 
@@ -41,11 +41,43 @@ export function tracePath(ctx: CanvasRenderingContext2D, points: Point[]) {
   ctx.lineTo(last[0], last[1]);
 }
 
+/**
+ * A stroke whose width follows the pen's pressure: the same curve as
+ * tracePath, drawn a piece at a time, each piece as wide as the pressure at
+ * its middle point.
+ */
+export function drawPressedStroke(ctx: CanvasRenderingContext2D, stroke: InkStroke, width: number) {
+  const { points, pressure } = stroke;
+  if (points.length < 3) {
+    ctx.lineWidth = pressedWidth(width, pressure?.[points.length - 1]);
+    tracePath(ctx, points);
+    ctx.stroke();
+    return;
+  }
+  const mid = (i: number): Point => [(points[i][0] + points[i + 1][0]) / 2, (points[i][1] + points[i + 1][1]) / 2];
+  let from: Point = points[0];
+  for (let i = 1; i < points.length - 1; i++) {
+    const to = mid(i);
+    ctx.beginPath();
+    ctx.moveTo(from[0], from[1]);
+    ctx.quadraticCurveTo(points[i][0], points[i][1], to[0], to[1]);
+    ctx.lineWidth = pressedWidth(width, pressure?.[i]);
+    ctx.stroke();
+    from = to;
+  }
+  const last = points[points.length - 1];
+  ctx.beginPath();
+  ctx.moveTo(from[0], from[1]);
+  ctx.lineTo(last[0], last[1]);
+  ctx.lineWidth = pressedWidth(width, pressure?.[points.length - 1]);
+  ctx.stroke();
+}
+
 /** Padding around a text background, as a fraction of the font size. */
 export const TEXT_PAD = 0.18;
 
 export function drawTextBlock(ctx: CanvasRenderingContext2D, style: TextStyle) {
-  const lines = textLines(style.text);
+  const lines = boxLines(style);
   const { width, height } = measureText(style);
   const offsets = lineOffsets(style, width);
   ctx.save();
@@ -241,9 +273,19 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Map<s
     case 'ink':
       ctx.globalAlpha = a.opacity;
       ctx.strokeStyle = a.color;
-      ctx.lineWidth = a.width;
-      tracePath(ctx, a.points);
-      ctx.stroke();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (const stroke of inkStrokes(a)) {
+        // pressure changes the width along the stroke; see-through ink keeps
+        // one width, or the overlapping pieces would show as darker beads
+        if (stroke.pressure && a.opacity >= 1) {
+          drawPressedStroke(ctx, stroke, a.width);
+          continue;
+        }
+        ctx.lineWidth = a.width;
+        tracePath(ctx, stroke.points);
+        ctx.stroke();
+      }
       break;
     case 'line':
     case 'arrow': {

@@ -17,9 +17,27 @@ interface Base {
   id: string;
 }
 
+/**
+ * One pen stroke: where it went, and (from a pen that can tell) how hard it
+ * was pressed at each point, from 0 to 1.
+ */
+export interface InkStroke {
+  points: [number, number][];
+  pressure?: number[];
+}
+
+/**
+ * Handwriting. A word or a sum written in one go is one mark, however many
+ * times the pen was lifted: each lift starts a new stroke in `strokes`. A
+ * mark from before strokes were kept together has just `points` (and
+ * `pressure`); one with `strokes` has its first stroke in `points` too, so
+ * older copies of InkLeaf still show something.
+ */
 export interface InkAnnot extends Base {
   type: 'ink';
   points: [number, number][];
+  pressure?: number[];
+  strokes?: InkStroke[];
   color: string;
   width: number;
   opacity: number;
@@ -96,6 +114,11 @@ export interface TextStyle {
   align?: TextAlign;
   /** 0–1; 1 when missing. */
   opacity?: number;
+  /**
+   * How wide the box is, in points: lines longer than this wrap onto the
+   * next one. Missing means the box is as wide as its longest line.
+   */
+  wrap?: number;
 }
 
 /**

@@ -421,8 +421,17 @@ const api: InkleafApi & {
   },
 
   async openDialog() {
-    const [file] = await pick(['application/pdf', ...CONVERTIBLE_TYPES], false);
-    return file ? intoLibrary(file.name, file.data) : null;
+    const picked = await pick(['application/pdf', ...CONVERTIBLE_TYPES], true);
+    const files: OpenedFile[] = [];
+    const failed: { name: string; message: string }[] = [];
+    for (const file of picked) {
+      try {
+        files.push(await intoLibrary(file.name, file.data));
+      } catch (err) {
+        failed.push({ name: file.name, message: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    return { files, failed };
   },
   async openPath() {
     throw new Error('Not available on this device.');

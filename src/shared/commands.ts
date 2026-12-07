@@ -73,6 +73,7 @@ export const MENU: MenuSection[] = [
       { label: msg('Duplicate'), command: 'duplicate', key: 'Mod+D' },
       { label: msg('Delete'), command: 'delete' },
       'separator',
+      { label: msg('Select All'), command: 'select-all', key: 'Mod+A' },
       { label: msg('Find…'), command: 'find', key: 'Mod+F' },
     ],
   },

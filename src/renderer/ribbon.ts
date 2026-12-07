@@ -13,6 +13,9 @@
 import { msg, t } from '../shared/i18n';
 import { h, icon } from './ui';
 import { TIPS } from './rail';
+import { commandKey, showKey, toolKey } from './shortcuts';
+import type { AppCommand } from '../shared/commands';
+import type { Tool } from './types';
 
 interface Button {
   label: string;
@@ -330,7 +333,10 @@ const write = (key: string, value: string) => {
 
 function tooltip(b: Button): string {
   const tip = b.tip ?? (b.tool ? TIPS[b.tool]?.text : undefined);
-  const head = b.key ? `${t(b.label)} (${b.key})` : t(b.label);
+  // the key it has now, which may be one you've chosen (see shortcuts.ts)
+  const now = b.tool ? toolKey(b.tool as Tool) : b.command ? commandKey(b.command as AppCommand) : null;
+  const key = now ? showKey(now) : b.tool || b.command ? null : b.key;
+  const head = key ? `${t(b.label)} (${key})` : t(b.label);
   return tip ? `${head}\n${t(tip)}` : head;
 }
 
@@ -344,6 +350,8 @@ function button(b: Button, size: 'large' | 'small'): HTMLElement {
     'data-tool': b.tool,
     'aria-haspopup': b.menu ? 'menu' : undefined,
   }, icon(b.icon), h('span', { class: 'rb-label' }, t(b.label)), b.menu ? icon('chevron-down') : null);
+  // shortcuts can change while the ribbon is up
+  el.addEventListener('pointerenter', () => { el.title = tooltip(b); });
   return el;
 }
 

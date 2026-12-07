@@ -8,7 +8,7 @@ import { MENU, MenuItemSpec, shortcutFor, WindowCommand } from '../shared/comman
  * Linux have no menu bar (the title bar is ours), so there the app shows the
  * same table in its own menu and handles the shortcuts in the page.
  */
-export function buildMenu(runWindowCommand: (command: WindowCommand, win: BrowserWindow | null) => void) {
+export function buildMenu(runWindowCommand: (command: WindowCommand, win: BrowserWindow | null) => void, changed: Record<string, string | null> = {}) {
   if (process.platform !== 'darwin') {
     Menu.setApplicationMenu(null);
     return;
@@ -17,7 +17,8 @@ export function buildMenu(runWindowCommand: (command: WindowCommand, win: Browse
   const windowCommands = new Set<string>(['new-window', 'quit', 'fullscreen', 'devtools']);
   const item = (spec: MenuItemSpec): MenuItemConstructorOptions => ({
     label: t(spec.label),
-    accelerator: shortcutFor(spec, true)?.replace(/Mod/g, 'Cmd'),
+    // a key you've changed in Keyboard Shortcuts, or the usual one
+    accelerator: (spec.command in changed ? changed[spec.command] ?? undefined : shortcutFor(spec, true))?.replace(/Mod/g, 'Cmd'),
     click: () => {
       const win = BrowserWindow.getFocusedWindow();
       if (windowCommands.has(spec.command)) runWindowCommand(spec.command as WindowCommand, win);
@@ -30,8 +31,6 @@ export function buildMenu(runWindowCommand: (command: WindowCommand, win: Browse
       .filter((entry) => entry === 'separator' || !(entry.devOnly && app.isPackaged))
       .filter((entry) => entry === 'separator' || !['about', 'quit'].includes(entry.command))
       .map((entry) => (entry === 'separator' ? { type: 'separator' as const } : item(entry)));
-    // Cmd+A only works in text boxes on macOS when the menu has Select All
-    if (section.label === 'Edit') submenu.push({ type: 'separator' }, { role: 'selectAll' });
     return { label: t(section.label), role: section.label === 'Help' ? 'help' : undefined, submenu };
   });
 

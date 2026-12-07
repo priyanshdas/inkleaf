@@ -4,6 +4,10 @@
 // browser jumps to the end of the page as soon as the pointer leaves a word,
 // and won't start a selection in the margin, so the drag is followed here
 // instead: each end of the selection snaps to the word nearest the pointer.
+// A drag can carry on from one page into the next, scrolling as it goes, and
+// Ctrl+A picks the words of every page. Only the pages near the screen have
+// their words laid out, so copying fetches the text of the pages in between
+// from the PDF itself.
 
 import { t } from '../shared/i18n';
 import type { MarkupKind } from './types';
@@ -16,6 +20,9 @@ const NEAR = 6;
 
 let anchor: Spot | null = null;
 let layer: HTMLElement | null = null;
+/** Where the pointer is while selecting, for scrolling on when it's held past the edge. */
+let pointer: { x: number; y: number } | null = null;
+let scrolling = 0;
 
 /** Starts selecting if the press is on, or beside, a page's words. */
 export function startTextSelect(e: PointerEvent): boolean {
@@ -28,6 +35,7 @@ export function startTextSelect(e: PointerEvent): boolean {
   if (!spot) return false;
   anchor = spot;
   layer = found;
+  pointer = { x: e.clientX, y: e.clientY };
   window.getSelection()?.collapse(spot.node, spot.offset);
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', end);
@@ -52,13 +60,103 @@ export function selectWordAt(e: MouseEvent): boolean {
   return true;
 }
 
-/** The words selected on a page, if any. */
+/** The words selected on the pages, if any (as the browser sees them: see copyableText for all of them). */
 export function pageTextSelection(): string {
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed) return '';
+  if (wholeDocument(selection)) return selection.toString() || ' ';
   const node = selection.anchorNode;
   const el = node instanceof Element ? node : node?.parentElement;
   return el?.closest('.page-text') ? selection.toString() : '';
+}
+
+/** The pages (#pages) when Ctrl+A has picked the words of all of them. */
+function wholeDocument(selection: Selection): HTMLElement | null {
+  if (!selection.rangeCount) return null;
+  const r = selection.getRangeAt(0);
+  const el = r.startContainer;
+  return el === r.endContainer && el instanceof HTMLElement && el.classList.contains('pages')
+    && r.startOffset === 0 && r.endOffset === el.childNodes.length ? el : null;
+}
+
+/**
+ * Picks the words of every page in the document (Ctrl+A). Pages laid out
+ * later, as you scroll to them, are part of it too.
+ */
+export function selectAllText(pages: HTMLElement) {
+  hideCopyBar();
+  const selection = window.getSelection();
+  if (!selection) return;
+  const range = document.createRange();
+  range.selectNodeContents(pages);
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+/** The text of a whole page, read from the PDF: set by the app. */
+let wholePageText: ((pageId: string) => Promise<string>) | null = null;
+export function onWholePageText(read: (pageId: string) => Promise<string>) {
+  wholePageText = read;
+}
+
+/**
+ * The selected words as they'll be copied, with a line break at the end of
+ * each line and a blank line between pages. Pages that are picked whole are
+ * read from the PDF, so the ones never scrolled to are there too.
+ */
+export async function copyableText(): Promise<string> {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !pageTextSelection()) return '';
+  const range = selection.getRangeAt(0);
+  const root = range.commonAncestorContainer;
+  const pagesEl = (root instanceof Element ? root : root.parentElement)?.closest('.pages')
+    ?? (root instanceof HTMLElement && root.classList.contains('pages') ? root : null);
+  const pages = pagesEl ? [...pagesEl.querySelectorAll<HTMLElement>(':scope > .page')] : [];
+  const parts: string[] = [];
+  for (const page of pages) {
+    if (!range.intersectsNode(page)) continue;
+    const whole = document.createRange();
+    whole.selectNodeContents(page);
+    const all = range.compareBoundaryPoints(Range.START_TO_START, whole) <= 0 && range.compareBoundaryPoints(Range.END_TO_END, whole) >= 0;
+    const words = page.querySelector<HTMLElement>('.page-text-layer');
+    let text = '';
+    if (all && wholePageText && page.dataset.pageId) text = await wholePageText(page.dataset.pageId).catch(() => '');
+    else if (words) text = textIn(range, words);
+    text = text.replace(/[ \t]+\n/g, '\n').trim();
+    if (text) parts.push(text);
+  }
+  // not on the pages after all (shouldn't happen): what the browser has
+  return parts.length ? parts.join('\n\n') : selection.toString();
+}
+
+/** The part of a page's words inside a range, with a line break for each of pdf.js's line ends. */
+function textIn(range: Range, words: HTMLElement): string {
+  let out = '';
+  const walk = document.createTreeWalker(words, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    if (!range.intersectsNode(node)) continue;
+    if (node instanceof HTMLBRElement) {
+      out += '\n';
+    } else if (node.nodeType === Node.TEXT_NODE) {
+      const text = node.textContent ?? '';
+      const from = node === range.startContainer ? range.startOffset : 0;
+      const to = node === range.endContainer ? range.endOffset : text.length;
+      out += text.slice(from, to);
+    }
+  }
+  return out;
+}
+
+/** Copies the selected words; false if nothing could be copied. */
+export async function copySelectedText(): Promise<boolean> {
+  const words = await copyableText();
+  if (!words) return false;
+  try {
+    await navigator.clipboard.writeText(words);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function clearPageText() {
@@ -152,7 +250,17 @@ function before(a: Spot, b: Spot): boolean {
 
 function move(e: PointerEvent) {
   if (!anchor || !layer) return;
-  const spot = spotAt(layer, e.clientX, e.clientY);
+  pointer = { x: e.clientX, y: e.clientY };
+  follow();
+  keepScrolling();
+}
+
+/** Moves the loose end of the selection to the words nearest the pointer, on whichever page it's over. */
+function follow() {
+  if (!anchor || !layer || !pointer) return;
+  // over a page whose words aren't there yet, the selection waits for them
+  const words = layerNear(layer, pointer.x, pointer.y);
+  const spot = words && spotAt(words, pointer.x, pointer.y);
   if (!spot) return;
   const selection = window.getSelection();
   if (!wordEnd) {
@@ -165,7 +273,66 @@ function move(e: PointerEvent) {
   else selection?.setBaseAndExtent(anchor.node, anchor.offset, spot.node, spot.offset);
 }
 
+/**
+ * The words of the page the pointer is over or nearest, on the same set of
+ * pages as `from`; null if that page's words aren't laid out yet (it's
+ * about to be, as it comes on screen).
+ */
+function layerNear(from: HTMLElement, x: number, y: number): HTMLElement | null {
+  const pagesEl = from.closest('.pages');
+  if (!pagesEl) return null;
+  let best: HTMLElement | null = null;
+  let bestDistance = Infinity;
+  for (const page of pagesEl.querySelectorAll<HTMLElement>(':scope > .page')) {
+    const r = page.getBoundingClientRect();
+    const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+    const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+    const distance = dy * 10 + dx;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = page;
+    }
+    if (r.top > y + window.innerHeight) break;
+  }
+  const words = best?.querySelector<HTMLElement>('.page-text-layer');
+  if (!words && best?.dataset.pageId) wordsWanted?.(best.dataset.pageId);
+  return words?.querySelector('span') ? words : null;
+}
+
+/** Asks for a page's words to be laid out straight away: set by the app. */
+let wordsWanted: ((pageId: string) => void) | null = null;
+export function onWordsWanted(want: (pageId: string) => void) {
+  wordsWanted = want;
+}
+
+/**
+ * Held above or below the pages (or right by their edge), the selection
+ * scrolls them along, faster the further out the pointer is.
+ */
+function keepScrolling() {
+  if (scrolling || !layer) return;
+  const step = () => {
+    scrolling = 0;
+    const scroller = layer?.closest<HTMLElement>('.viewport');
+    if (!anchor || !pointer || !scroller) return;
+    const box = scroller.getBoundingClientRect();
+    const EDGE = 28;
+    const over = pointer.y < box.top + EDGE ? pointer.y - (box.top + EDGE)
+      : pointer.y > box.bottom - EDGE ? pointer.y - (box.bottom - EDGE) : 0;
+    if (!over) return;
+    const before = scroller.scrollTop;
+    scroller.scrollTop += Math.sign(over) * Math.min(40, 4 + Math.abs(over) * 0.5);
+    if (scroller.scrollTop === before) return; // at the very top or bottom
+    follow();
+    scrolling = requestAnimationFrame(step);
+  };
+  scrolling = requestAnimationFrame(step);
+}
+
 function end() {
+  cancelAnimationFrame(scrolling);
+  scrolling = 0;
+  pointer = null;
   anchor = null;
   wordEnd = null;
   layer = null;
@@ -272,14 +439,7 @@ function showCopyBar() {
       onpointerdown: keep,
       onmousedown: keep,
       onclick: async () => {
-        const words = pageTextSelection() || text;
-        let copied = false;
-        try {
-          await navigator.clipboard.writeText(words);
-          copied = true;
-        } catch {
-          copied = document.execCommand('copy');
-        }
+        const copied = (await copySelectedText()) || document.execCommand('copy');
         clearPageText();
         if (copied) toast(t('Copied.'), 'success');
       },

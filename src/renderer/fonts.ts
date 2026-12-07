@@ -306,16 +306,65 @@ export function textLines(text: string): string[] {
   return text.split('\n');
 }
 
+/** A box's lines as they're drawn: its own lines, each wrapped to the box's width if it has one. */
+export function boxLines(style: TextStyle): string[] {
+  if (!style.wrap || style.wrap <= 0) return textLines(style.text);
+  const key = JSON.stringify([style.text, style.wrap, style.size, style.font, style.family, style.bold, style.italic]);
+  let lines = wrapped.get(key);
+  if (!lines) {
+    lines = textLines(style.text).flatMap((line) => wrapLine(style, line, style.wrap!));
+    if (wrapped.size > 300) wrapped.clear();
+    wrapped.set(key, lines);
+  }
+  return lines;
+}
+
+/** Wrapped lines, kept because a box is measured and drawn many times over. */
+const wrapped = new Map<string, string[]>();
+
+/**
+ * One line broken into lines no wider than `width`, between words where it
+ * can be. A word too long for a line of its own is broken between letters.
+ */
+function wrapLine(style: TextStyle, line: string, width: number): string[] {
+  const fits = (text: string) => lineWidth(style, text.trimEnd(), style.size) <= width;
+  if (fits(line)) return [line];
+  const out: string[] = [];
+  let current = '';
+  // a word with the spaces after it; CJK letters each count as a word
+  for (const word of line.match(/[\u3000-\u9fff\uac00-\ud7af\uf900-\ufaff]|[^\s\u3000-\u9fff\uac00-\ud7af\uf900-\ufaff]+\s*|\s+/g) ?? []) {
+    if (fits(current + word)) {
+      current += word;
+      continue;
+    }
+    if (current.trim()) out.push(current.trimEnd());
+    current = '';
+    // too long on its own: as many letters as fit on each line
+    let rest = word.trimEnd();
+    while (rest && !fits(rest)) {
+      const letters = [...rest];
+      let n = 1;
+      while (n < letters.length && fits(letters.slice(0, n + 1).join(''))) n++;
+      out.push(letters.slice(0, n).join(''));
+      rest = letters.slice(n).join('');
+    }
+    current = rest + (word.slice(word.trimEnd().length) ? ' ' : '');
+  }
+  if (current.trim() || !out.length) out.push(current.trimEnd());
+  return out;
+}
+
 /** Horizontal shift of each line inside the block for the alignment. */
 export function lineOffsets(style: TextStyle, blockWidth: number): number[] {
   const factor = style.align === 'center' ? 0.5 : style.align === 'right' ? 1 : 0;
-  return textLines(style.text).map((line) => (factor ? (blockWidth - lineWidth(style, line, style.size)) * factor : 0));
+  return boxLines(style).map((line) => (factor ? (blockWidth - lineWidth(style, line, style.size)) * factor : 0));
 }
 
-/** Size of a block of text in its own (unrotated) frame, in points. */
+/** Size of a block of text in its own (unrotated) frame, in points. A box with a width is that wide. */
 export function measureText(style: TextStyle): { width: number; height: number } {
-  const lines = textLines(style.text);
+  const lines = boxLines(style);
   let width = 0;
   for (const line of lines) width = Math.max(width, lineWidth(style, line, style.size));
+  if (style.wrap && style.wrap > 0) width = style.wrap;
   return { width: Math.max(width, style.size * 0.3), height: lines.length * style.size * LINE_HEIGHT };
 }

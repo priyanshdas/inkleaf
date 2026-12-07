@@ -14,12 +14,13 @@ import { isMobile, supports } from '../shared/platform';
 import { AutoSave, SaveState } from './autosave';
 import type { Box } from './types';
 import type { ReadingMode } from './viewer';
-import { AppCommand, displayShortcut, MENU, MenuEntry, shortcutFor } from '../shared/commands';
+import { AppCommand, displayShortcut, MENU, MenuEntry } from '../shared/commands';
 import { ChangeDetail, EditorDoc } from './document';
 import { Editor } from './editor';
-import { pageTextSelection } from './text-select';
+import { copySelectedText, onWholePageText, onWordsWanted, pageTextSelection, selectAllText } from './text-select';
+import { actionFor, commandKey, keyOf, menuOverrides, onShortcutsChanged, StyleShortcut } from './shortcuts';
 import type { ExportOptions, ExportResult } from './exporter';
-import { loadFontMetrics } from './fonts';
+import { boxLines, loadFontMetrics } from './fonts';
 import { FormLayer, SignFieldRequest } from './forms';
 import { sidebarResizer } from './side-resize';
 import { XfaBar, XfaPages, xfaOf, xfaToRegularPdf } from './xfa';
@@ -27,14 +28,14 @@ import { core } from './core';
 import { scriptsOf } from './xfa/scripting';
 import { countSave } from './store-prompt';
 import { askToSign, newFieldName, paintSignatureField, placeBox, recheckSignatures, SignatureBar, signatureLines, signaturePicture, signatureState, signBytes, signedFileBytes, showSignatureDetails } from './signatures-ui';
-import { newId } from './geometry';
+import { handlesFor, newId } from './geometry';
 import { Inspector } from './inspector';
 import {
   blankPdf, extractPages, insertBlankPage, insertPdfFiles, showWarnings, splitDocument, withUnlocked,
 } from './page-tools';
 import { chooseSignature, signMenu } from './signature';
 import { Thumbnails } from './thumbnails';
-import type { ImageAnnot, Tool } from './types';
+import type { ImageAnnot, TextAnnot, Tool } from './types';
 import { LockedError, receiveCodeDialog, receiveFileDialog, secureShareDialog } from './secure-share';
 import { setupRail } from './rail';
 import { createRibbon, type Ribbon } from './ribbon';
@@ -112,6 +113,16 @@ const thumbs = new Thumbnails($('#thumbs'), viewer, getDoc);
 const inspector = new Inspector($('#inspector'), editor, getDoc, (command) => run(command as Command));
 const textToolbar = new TextToolbar(editor, viewer, getDoc);
 const findBar = new FindBar(viewer, getDoc);
+
+onWordsWanted((pageId) => void viewer.layOutTextNow(pageId));
+// copying words from pages that aren't laid out (picked by Ctrl+A, or in the middle of a long drag)
+onWholePageText(async (pageId) => {
+  const ref = doc?.page(pageId);
+  const pdf = ref && doc!.sources.get(ref.src)?.pdf;
+  if (!ref || !pdf) return '';
+  const content = await (await pdf.getPage(ref.index + 1)).getTextContent();
+  return content.items.map((item) => ('str' in item ? item.str + (item.hasEOL ? '\n' : '') : '')).join('');
+});
 let userName = '';
 const comments = new CommentsPanel($('#comments'), editor, viewer, getDoc, () => userName);
 const bookmarks = new OutlinePanel($('#bookmarks'), viewer, getDoc);
@@ -354,10 +365,84 @@ function renderTabs() {
         closeTab(tab);
       }
     });
+    el.addEventListener('pointerdown', (e) => dragTab(e, tab, el));
     el.addEventListener('click', () => activate(tab));
-    el.addEventListener('keydown', (e) => e.key === 'Enter' && activate(tab));
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') activate(tab);
+      // Ctrl+Shift+Left/Right moves the tab along, for anyone not using a mouse
+      const step = e.ctrlKey && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+        ? (e.key === 'ArrowRight') !== (getComputedStyle(strip).direction === 'rtl') ? 1 : -1 : 0;
+      if (step) {
+        e.preventDefault();
+        moveTab(tab, tabs.indexOf(tab) + step);
+        strip.querySelectorAll<HTMLElement>('.tab')[tabs.indexOf(tab)]?.focus();
+      }
+    });
     return el;
   }));
+}
+
+/** Puts a tab at another place in the row (the order is kept for next session too). */
+function moveTab(tab: Tab, to: number) {
+  const from = tabs.indexOf(tab);
+  to = Math.max(0, Math.min(tabs.length - 1, to));
+  if (from < 0 || from === to) return;
+  tabs.splice(from, 1);
+  tabs.splice(to, 0, tab);
+  renderTabs();
+  reportSession();
+}
+
+/**
+ * Dragging a tab along the row moves it, like in a browser: it follows the
+ * pointer, and the others make room where it would go.
+ */
+function dragTab(e: PointerEvent, tab: Tab, el: HTMLElement) {
+  if (e.button !== 0 || tabs.length < 2 || (e.target as HTMLElement).closest('.tab-close')) return;
+  const strip = el.parentElement!;
+  const rtl = getComputedStyle(strip).direction === 'rtl';
+  const startX = e.clientX;
+  let dragging = false;
+  let target = tabs.indexOf(tab);
+  const others = [...strip.querySelectorAll<HTMLElement>('.tab')].filter((x) => x !== el);
+  // where the other tabs' middles are before any of them moves aside
+  let centres: number[] = [];
+  const move = (m: PointerEvent) => {
+    const dx = m.clientX - startX;
+    if (!dragging) {
+      if (Math.abs(dx) < 6) return;
+      dragging = true;
+      el.setPointerCapture(e.pointerId);
+      el.classList.add('dragging');
+      centres = others.map((other) => { const r = other.getBoundingClientRect(); return r.left + r.width / 2; });
+    }
+    el.style.transform = `translateX(${dx}px)`;
+    // where it would land: after every tab whose middle it has passed
+    const middle = el.getBoundingClientRect().left + el.offsetWidth / 2;
+    const width = el.offsetWidth + 2;
+    target = centres.filter((centre) => (rtl ? centre > middle : centre < middle)).length;
+    // the tabs it has passed slide over to make room
+    const from = tabs.indexOf(tab);
+    others.forEach((other, i) => {
+      const shift = from <= i && i < target ? -1 : target <= i && i < from ? 1 : 0;
+      other.style.translate = shift ? `${(rtl ? -shift : shift) * width}px 0` : '';
+    });
+  };
+  const done = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', done);
+    window.removeEventListener('pointercancel', done);
+    if (!dragging) return;
+    for (const x of strip.querySelectorAll<HTMLElement>('.tab')) x.style.translate = '';
+    el.style.transform = '';
+    el.classList.remove('dragging');
+    // (the strip is drawn afresh after this, so the tab is brought to the front last)
+    if (target !== tabs.indexOf(tab)) moveTab(tab, target);
+    activate(tab);
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', done);
+  window.addEventListener('pointercancel', done);
 }
 
 function activate(tab: Tab | null) {
@@ -1246,7 +1331,7 @@ const NO_DOC_NEEDED = new Set<Command>([
   'new', 'open', 'about', 'shortcuts', 'close', 'close-tab', 'new-window', 'quit', 'fullscreen', 'devtools',
   'theme-system', 'theme-light', 'theme-dark', 'images-to-pdf', 'convert-to-pdf', 'check-updates', 'default-app', 'receive-code', 'receive-file', 'toggle-autosave', 'open-backups', 'open-github', 'open-discord', 'open-reddit', 'report-problem', 'donate', 'get-started',
   'web-to-pdf', 'scan-to-pdf', 'repair', 'unlock', 'ai-settings', 'all-tools', 'language', 'terms', 'privacy', 'link-pair',
-  'app-settings', 'combine-files', 'toggle-ribbon',
+  'app-settings', 'combine-files', 'toggle-ribbon', 'select-all',
 ]);
 
 /** Runs one of the bigger tools, turning failures into a readable dialog. */
@@ -1262,14 +1347,18 @@ async function tool(title: string, work: () => Promise<unknown>) {
 async function run(command: Command) {
   closeMenu();
   if (!supports(command)) return;
-  if (isModalOpen() && !['undo', 'redo', 'copy', 'cut', 'paste'].includes(command)) return;
+  if (isModalOpen() && !['undo', 'redo', 'copy', 'cut', 'paste', 'select-all'].includes(command)) return;
   if (!NO_DOC_NEEDED.has(command) && !doc) return;
 
   switch (command) {
     case 'new': return newBlank();
     case 'open': {
-      const file = await api.openDialog().catch((err) => (showError(t('Couldn’t open this file'), err), null));
-      if (file) await openFile(file);
+      const picked = await api.openDialog().catch((err) => (showError(t('Couldn’t open this file'), err), null));
+      if (!picked) return;
+      // each in its own tab, in the order picked; the last one ends up in front
+      for (const file of picked.files) await openFile(file);
+      if (picked.failed.length === 1) showError(t('Couldn’t open this file'), new Error(`${picked.failed[0].name}: ${picked.failed[0].message}`));
+      else if (picked.failed.length) showError(t('Couldn’t open some of these files'), new Error(picked.failed.map((f) => `${f.name}: ${f.message}`).join('\n')));
       return;
     }
     case 'save': return void save();
@@ -1308,8 +1397,11 @@ async function run(command: Command) {
     case 'cut':
     case 'paste':
       if (isTyping() || isModalOpen()) return api.nativeEdit(command);
-      // words selected on the page itself copy as plain text
-      if (command === 'copy' && pageTextSelection()) return api.nativeEdit('copy');
+      // words selected on the pages copy as plain text, every picked page's
+      if (command === 'copy' && pageTextSelection()) {
+        if (!(await copySelectedText())) api.nativeEdit('copy');
+        return;
+      }
       if (command === 'paste') return void pastePicture().then((done) => done || editor.paste());
       if (editor.copySelected(command === 'cut')) api.forgetClipboardPicture?.();
       return;
@@ -1319,6 +1411,13 @@ async function run(command: Command) {
       return;
     case 'duplicate': return void editor.duplicateSelected();
     case 'select-all-pages': return thumbs.selectAll();
+    case 'select-all':
+      // in a box being typed into, its own text; in the page list, every page; otherwise every page's words
+      if (isTyping() || isModalOpen()) return api.nativeEdit('selectAll');
+      if (!doc) return;
+      if (document.activeElement?.closest('#thumbs, .thumbs')) return thumbs.selectAll();
+      if (editor.tool !== 'select' && editor.tool !== 'highlight') editor.setTool('select');
+      return selectAllText(viewer.pagesEl);
 
     case 'zoom-in': return viewer.setScale(nextZoom(1));
     case 'zoom-out': return viewer.setScale(nextZoom(-1));
@@ -1392,7 +1491,11 @@ async function run(command: Command) {
       return;
     }
 
-    case 'find': return findBar.open(window.getSelection()?.toString().trim() || undefined);
+    case 'find': {
+      // text picked on the page becomes the search; text in a box being typed into doesn't
+      const picked = isTyping() ? '' : window.getSelection()?.toString().trim();
+      return findBar.open(picked && !picked.includes('\n') ? picked : undefined);
+    }
     case 'print': {
       if (editor.text.active) editor.text.finish();
       try {
@@ -2337,7 +2440,7 @@ function menuFromTable(entries: MenuEntry[]): (MenuItem | 'separator')[] {
     .filter((entry) => entry === 'separator' || !(entry.devOnly && packaged))
     .map((entry) => {
       if (entry === 'separator') return 'separator' as const;
-      const key = shortcutFor(entry, isMac);
+      const key = commandKey(entry.command);
       return {
         label: t(isMobile() && entry.mobileLabel ? entry.mobileLabel : entry.label),
         icon: THEME_ICONS[entry.command],
@@ -2508,38 +2611,50 @@ viewer.addEventListener('zoom', () => {
   if (editor.text.active) editor.text.layout();
 });
 
-// --- keyboard shortcuts on Windows and Linux ---------------------------------------------
-// macOS routes these through its native menu bar. Elsewhere there is no menu
-// bar, so we read the same table and match keys here.
+// --- keyboard shortcuts ---------------------------------------------------------------------
+// The keys come from shortcuts.ts, which knows the usual ones and any you've
+// changed. On Windows and Linux there's no menu bar, so every key is matched
+// here. On a Mac the menu bar matches the menu commands' keys (it's told
+// about changed ones), and the keys for tools and style shortcuts are matched
+// here.
 
-const TEXT_COMMANDS = new Set<Command>(['undo', 'redo', 'cut', 'copy', 'paste', 'duplicate', 'delete']);
-const keymap = new Map<string, Command>();
-if (!isMac) {
-  for (const section of MENU) {
-    for (const entry of section.items) {
-      if (entry === 'separator' || !entry.key) continue;
-      keymap.set(entry.key.replace(/Mod/g, 'Ctrl').toLowerCase(), entry.command);
-    }
-  }
-  keymap.set('ctrl+shift+z', 'redo');
-  keymap.set('ctrl++', 'zoom-in');
-  keymap.set('ctrl+shift++', 'zoom-in');
+const TEXT_COMMANDS = new Set<Command>(['undo', 'redo', 'cut', 'copy', 'paste', 'duplicate', 'delete', 'select-all']);
 
-  window.addEventListener('keydown', (e) => {
-    if (e.metaKey) return;
-    const parts: string[] = [];
-    if (e.ctrlKey) parts.push('ctrl');
-    if (e.altKey) parts.push('alt');
-    if (e.shiftKey) parts.push('shift');
-    parts.push(e.key.toLowerCase());
-    const command = keymap.get(parts.join('+'));
-    if (!command) return;
-    if (isModalOpen()) return;
-    if (TEXT_COMMANDS.has(command) && isTyping()) return;
+window.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented) return;
+  const action = actionFor(keyOf(e));
+  if (!action) return;
+  if (action.kind === 'command') {
+    if (isMac || isModalOpen()) return;
+    // a key without Ctrl or Alt types a letter in a box, so it's left for the box
+    const plain = !/(^|\+)(Mod|Ctrl|Alt)\+/.test(keyOf(e)) && !/^(Shift\+)?F\d+$/.test(keyOf(e));
+    if ((TEXT_COMMANDS.has(action.command) || plain) && isTyping()) return;
     e.preventDefault();
-    run(command);
-  });
+    run(action.command);
+    return;
+  }
+  // tools and style shortcuts are for the page, not for a box being typed into
+  if (isModalOpen() || isTyping() || !doc) return;
+  e.preventDefault();
+  if (action.kind === 'tool') chooseTool(action.tool);
+  else markWithStyle(action.style);
+});
+
+/** A style shortcut: marks the selected words in its own colour, leaving the tools and their colours as they were. */
+function markWithStyle(style: StyleShortcut) {
+  if (!pageTextSelection()) {
+    toast(t('Select some words on the page first, then press the shortcut.'), 'info');
+    return;
+  }
+  if (!editor.markSelectedText(style.mark, style.color)) toast(t('Those words can’t be marked here.'), 'info');
 }
+
+// the Mac's menu bar shows (and answers to) the keys you've chosen
+const tellMenuBar = () => api.setMenuShortcuts?.(menuOverrides());
+if (isMac) tellMenuBar();
+onShortcutsChanged(() => {
+  if (isMac) tellMenuBar();
+});
 
 // Keys that aren't menu items.
 window.addEventListener('keydown', (e) => {
@@ -2838,23 +2953,10 @@ function communityLinks() {
 }
 
 function showShortcuts() {
-  const mod = isMac ? '⌘' : 'Ctrl';
-  const rows: [string, string][] = [
-    ['V', t('Select')], [t('H or hold Space'), t('Pan')], ['E', t('Edit existing text')], ['T', t('Add text')],
-    ['P', t('Draw')], ['M', t('Highlight')], ['R / O / L / A', t('Rectangle, ellipse, line, arrow')],
-    ['W', t('White-out')], ['B', t('Redact')], ['X', t('Eraser')], ['N', t('Comment')], ['K', t('Stamp')],
-    [`${mod}+F`, t('Find')], [`${mod}+P`, t('Print')],
-    [`${mod}+Z / ${mod}+Y`, t('Undo / redo')], [`${mod}+C / ${mod}+V`, t('Copy / paste a mark')], [`${mod}+D`, t('Duplicate')],
-    [t('Delete'), t('Delete the selected mark')], [t('Arrow keys'), t('Nudge (Shift for 10×)')], [t('Shift while drawing'), t('Square, circle, 45° lines')],
-    [`${mod}+${t('wheel')}`, t('Zoom')], [`${mod}+1 / ${mod}+2`, t('Fit width / fit page')], [t('Page Up / Down'), t('Previous / next page')],
-    [`${mod}+S`, t('Save')], [`${mod}+W`, t('Close tab')], ['Ctrl+Tab', t('Next tab')], [`${mod}+B`, t('Show or hide pages')],
-  ];
-  modal({
-    title: t('Keyboard shortcuts'),
-    wide: true,
-    body: h('dl', { class: 'shortcuts' }, ...rows.flatMap(([k, v]) => [h('dt', {}, ...k.split(' / ').flatMap((part, i) => [i ? ' / ' : '', h('kbd', {}, part)])), h('dd', {}, v)])),
-  });
+  void import('./shortcuts-dialog').then(({ shortcutsDialog }) => shortcutsDialog());
 }
+// from Settings
+window.addEventListener('inkleaf-shortcuts', showShortcuts);
 
 // --- start up ------------------------------------------------------------------------------------
 
@@ -2986,6 +3088,18 @@ async function start() {
     exportBatch: async (d: EditorDoc, groups: string[][]) => (await import('./exporter')).exportBatch(d, groups),
     core: async () => (await import('./core')).core,
     xfaScripts: () => scriptsOf(xfaOf(doc)),
+    debug: {
+      boxLines: (a: TextAnnot) => boxLines(a),
+      /** Where a text box's middle and its two ends are on the screen. */
+      textEnds: (a: TextAnnot) => {
+        const page = doc!.pages.find((p) => doc!.annots(p.id).some((x) => x.id === a.id))!;
+        const view = viewer.viewAt(document.querySelector(`.page[data-page-id="${page.id}"]`))!;
+        const r = view.el.getBoundingClientRect();
+        const screen = ([x, y]: [number, number]) => { const [lx, ly] = viewer.toLocal(view, x, y); return [r.left + lx, r.top + ly]; };
+        const [start, end] = handlesFor(a);
+        return { start: screen(start), end: screen(end), middle: screen([(start[0] + end[0]) / 2, (start[1] + end[1]) / 2]) };
+      },
+    },
   };
 }
 

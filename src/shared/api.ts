@@ -81,7 +81,7 @@ export interface PickedFile {
 
 export type MenuCommand =
   | 'new' | 'open' | 'save' | 'save-as' | 'save-regular' | 'close' | 'repeated-parts' | 'form-data-import' | 'form-data-export'
-  | 'undo' | 'redo' | 'copy' | 'cut' | 'paste' | 'delete' | 'duplicate' | 'select-all-pages'
+  | 'undo' | 'redo' | 'copy' | 'cut' | 'paste' | 'delete' | 'duplicate' | 'select-all' | 'select-all-pages'
   | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'zoom-fit-width' | 'zoom-fit-page' | 'toggle-sidebar'
   | 'insert-pdf' | 'insert-blank' | 'insert-scan' | 'extract' | 'split' | 'rotate-left' | 'rotate-right' | 'delete-pages'
   | 'shortcuts' | 'about' | 'next-tab' | 'prev-tab' | 'close-tab'
@@ -177,8 +177,12 @@ export interface InkleafApi {
   removePacks(prefix: string): Promise<void>;
   onPackProgress(fn: (progress: { received: number; total: number }) => void): void;
 
-  /** Shows the system Open dialog. Resolves to null if the user cancels. */
-  openDialog(): Promise<OpenedFile | null>;
+  /**
+   * Shows the system Open dialog, where several files can be picked at once.
+   * It starts in the folder the last file was opened from. Resolves to the
+   * files read (none if the user cancels) and the ones that couldn't be.
+   */
+  openDialog(): Promise<{ files: OpenedFile[]; failed: { name: string; message: string }[] }>;
   /** Opens a file the user dropped onto the window. */
   openPath(path: string): Promise<OpenedFile>;
   /** Absolute path of a dropped File, or '' when it has none. */
@@ -288,7 +292,9 @@ export interface InkleafApi {
   openExternal(url: string): void;
 
   /** Runs a native edit command in the focused text field. */
-  nativeEdit(command: 'undo' | 'redo' | 'copy' | 'cut' | 'paste'): void;
+  nativeEdit(command: 'undo' | 'redo' | 'copy' | 'cut' | 'paste' | 'selectAll'): void;
+  /** The Mac's menu bar: the menu commands whose keys you've changed (null for none). */
+  setMenuShortcuts?(keys: Record<string, string | null>): void;
   /** A picture on the system clipboard (or a copied picture file), for pasting onto a page. */
   clipboardPicture?(): Promise<{ name: string; type: string; data: Uint8Array } | null>;
   /** Copying a mark in InkLeaf: drops an older picture from the clipboard, so Ctrl+V pastes the mark. */

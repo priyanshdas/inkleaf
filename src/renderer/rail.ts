@@ -6,6 +6,8 @@
 import { msg, t } from '../shared/i18n';
 import { isMobile } from '../shared/platform';
 import { h, icon } from './ui';
+import { showKey, toolKey } from './shortcuts';
+import type { Tool } from './types';
 
 /** What each tool does, and its key, for the cards. */
 export const TIPS: Record<string, { key?: string; text: string }> = {
@@ -107,8 +109,10 @@ export function setupRail() {
     if (!tip) return;
     current = button;
     name.textContent = button.getAttribute('aria-label') ?? '';
-    key.textContent = tip.key ?? '';
-    key.hidden = !tip.key;
+    // the key it has now, which may be one you've chosen
+    const now = tip.key ? toolKey(tool as Tool) : null;
+    key.textContent = now ? showKey(now) : '';
+    key.hidden = !now;
     text.textContent = t(tip.text);
     card.hidden = false;
     button.setAttribute('aria-describedby', 'tool-tip');

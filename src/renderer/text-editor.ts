@@ -2,6 +2,7 @@
 import { t } from '../shared/i18n';
 import type { EditorDoc } from './document';
 import { cssFont, LINE_HEIGHT, measureText } from './fonts';
+import { roomAlong } from './geometry';
 import type { ReplaceAnnot, TextAnnot } from './types';
 import type { PageView, Viewer } from './viewer';
 
@@ -118,6 +119,8 @@ export class TextEditor {
     const room = annot.size * scale + 8;
     const before = annot.align === 'center' ? room / 2 : annot.align === 'right' ? room : 0;
     const pad = annot.background ? annot.size * scale * 0.18 : 0;
+    // a box with a width wraps its lines there, as it will on the page
+    const wraps = !!annot.wrap;
     Object.assign(area.style, {
       left: `${left}px`,
       top: `${top}px`,
@@ -130,10 +133,14 @@ export class TextEditor {
       boxShadow: pad ? `0 0 0 ${pad}px ${annot.background}` : '',
       opacity: String(annot.opacity ?? 1),
       paddingRight: '2px',
-      width: `${Math.ceil(width * scale) + room + 2}px`,
+      whiteSpace: wraps ? 'pre-wrap' : 'pre',
+      overflowWrap: wraps ? 'anywhere' : 'normal',
+      width: wraps ? `${Math.ceil(width * scale) + 4}px` : `${Math.ceil(width * scale) + room + 2}px`,
       height: `${Math.ceil(height * scale) + 2}px`,
-      transform: `${turn ? `rotate(${turn}deg) ` : ''}translateX(${-before}px)`,
+      transform: `${turn ? `rotate(${turn}deg) ` : ''}translateX(${wraps ? 0 : -before}px)`,
     });
+    // the browser may wrap a word sooner than the page does: never hide a line
+    if (wraps && area.scrollHeight > area.clientHeight) area.style.height = `${area.scrollHeight}px`;
   }
 
   private onInput() {
@@ -142,7 +149,13 @@ export class TextEditor {
     if (!doc || !annot || !this.area) return;
     // the canvas hides text while it's being edited, so there's nothing to
     // repaint on each keystroke; the page catches up when editing ends
-    doc.updateAnnot(this.pageId, { ...annot, text: this.area.value }, { quiet: annot.type === 'text' });
+    let next: Editable = { ...annot, text: this.area.value };
+    // typing past the edge of the page: from here on the box wraps there
+    if (next.type === 'text' && !next.wrap && this.view) {
+      const room = roomAlong(doc.viewBox(this.view.ref), next.x, next.y, next.angle) - next.size * 0.6;
+      if (room >= next.size * 4 && measureText(next).width > room) next = { ...next, wrap: room };
+    }
+    doc.updateAnnot(this.pageId, next, { quiet: annot.type === 'text' });
     this.layout();
   }
 

@@ -252,6 +252,11 @@ button:disabled { cursor: default; }
 .tab.active::before { left: -9px; --cx: 0; }
 .tab.active::after { right: -9px; --cx: 9px; }
 .tab:focus-visible { box-shadow: inset 0 0 0 2px var(--leaf); }
+/* a tab being dragged along the row stays on top; the others slide aside for it */
+.tab { transition: translate 140ms ease; }
+.tab.dragging { z-index: 2; transition: none; background: var(--frame-hi); color: var(--frame-ink); }
+.tab.active.dragging { background: var(--panel); color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .tab { transition: none; } }
 .tab .icon { width: 15px; height: 15px; opacity: 0.8; }
 .tab.active > .icon { color: var(--accent); opacity: 1; }
 .tab-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 520; }
@@ -708,6 +713,7 @@ button:disabled { cursor: default; }
 .viewport[data-tool="text"][data-hover="annot"] .page,
 .viewport[data-tool="edit-text"][data-hover="annot"] .page { cursor: move; }
 .viewport[data-tool="select"][data-hover="handle"] .page { cursor: nwse-resize; }
+.viewport:is([data-tool="select"], [data-tool="text"])[data-hover="side"] .page { cursor: ew-resize; }
 .viewport[data-tool="select"][data-hover="turn"] .page { cursor: grab; }
 .viewport[data-tool="select"][data-hover="turn"] .page-text-layer :is(span, br) { cursor: inherit; }
 
@@ -774,7 +780,8 @@ button:disabled { cursor: default; }
 .page-text-layer[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
 /* over something you've added, the cursor says it can be moved instead */
 .viewport[data-hover="annot"] .page-text-layer :is(span, br),
-.viewport[data-hover="handle"] .page-text-layer :is(span, br) { cursor: inherit; }
+.viewport[data-hover="handle"] .page-text-layer :is(span, br),
+.viewport[data-hover="side"] .page-text-layer :is(span, br) { cursor: inherit; }
 
 .form-field {
   position: absolute;
@@ -2274,6 +2281,8 @@ html.mobile .sidebar-hidden.inspector-hidden #workspace {
 }
 html.mobile .no-doc #workspace { grid-template-rows: minmax(0, 1fr); grid-template-areas: "viewport"; }
 html.mobile .viewport { touch-action: none; }
+/* drawing with a pen (or a finger) mustn't scroll the page instead, or the stroke is cut short */
+.viewport[data-tool="pen"], .viewport[data-tool="eraser"] { touch-action: none; }
 
 html.mobile .rail {
   flex-direction: row;
@@ -2897,3 +2906,27 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .statusbar .cmd { height: 28px; min-width: 28px; }
 .statusbar .page-input { height: 24px; }
 .statusbar .save-state { height: 26px; }
+.insp-unit { color: var(--ink-3, var(--ink-2)); font-size: 12px; align-self: center; }
+
+/* Keyboard shortcuts: a list of commands, each with a key you can change */
+.keys { display: flex; flex-direction: column; gap: 10px; }
+.keys-top { display: flex; gap: 8px; align-items: center; }
+.keys-search { flex: 1; min-width: 0; }
+.keys-list { max-height: 58vh; overflow-y: auto; padding-inline-end: 6px; }
+.keys-group + .keys-group { margin-top: 14px; }
+.keys-group h3 { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.keys-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; padding: 3px 0; border-bottom: 1px solid var(--line, rgba(0, 0, 0, 0.06)); }
+.keys-name { min-width: 0; }
+.keys-key { display: flex; align-items: center; gap: 4px; justify-self: end; }
+.keys-chip { min-width: 92px; padding: 3px 8px; border: 1px solid var(--line-strong, rgba(0, 0, 0, 0.16)); border-radius: 6px; background: var(--panel); color: var(--ink); text-align: center; cursor: pointer; }
+.keys-chip:hover { border-color: var(--accent); }
+.keys-chip:focus-visible { outline: 2px solid var(--leaf); outline-offset: 1px; }
+.keys-chip.listening { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); color: var(--accent); }
+.keys-none { color: var(--ink-3); }
+.keys-note { grid-column: 1 / -1; font-size: 12px; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.keys-note-actions { display: inline-flex; gap: 6px; }
+.keys-style { display: inline-flex; gap: 8px; align-items: center; }
+.keys-colour { width: 30px; height: 26px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: pointer; }
+.keys-colour::-webkit-color-swatch-wrapper { padding: 0; }
+.keys-colour::-webkit-color-swatch { border: 0; border-radius: 4px; }
+.keys-mark { width: auto; }

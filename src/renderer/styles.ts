@@ -26,6 +26,8 @@ export interface ToolStyles {
   note: { color: string };
   stamp: { label: string; color: string; date: boolean };
   field: { kind: FieldKind };
+  /** Whole strokes and marks, or only the part of the handwriting rubbed over (with an eraser this wide, in points). */
+  eraser: { mode: 'stroke' | 'part'; size: number };
 }
 
 export const DEFAULT_STYLES: ToolStyles = {
@@ -39,6 +41,7 @@ export const DEFAULT_STYLES: ToolStyles = {
   note: { color: '#ffd166' },
   stamp: { label: 'APPROVED', color: '#1f8a5b', date: true },
   field: { kind: 'text' },
+  eraser: { mode: 'stroke', size: 12 },
 };
 
 export const NOTE_COLORS = ['#ffd166', '#9be38a', '#8fd3ff', '#ffadc8', '#c9b6ff'];

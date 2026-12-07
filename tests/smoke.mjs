@@ -4795,6 +4795,496 @@ async function readingPlaceTest() {
   await quit(app, win);
 }
 
+/** Handwriting: ink shows while drawing, strokes written together are one mark, pen pressure, two erasers (#51). */
+async function handwritingTest() {
+  console.log('\nHandwriting with a pen');
+  const file = path.join(out, 'hand-blank.pdf');
+  py(`
+import pikepdf, sys
+pdf = pikepdf.new()
+pdf.add_blank_page(page_size=(595, 842))
+pdf.save(sys.argv[1])
+`, file);
+  const { app, win, errors } = await launch(file);
+  await waitForPages(win);
+  const inks = () => win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    return d.annots(d.pages[0].id).filter((a) => a.type === 'ink').map((a) => ({ id: a.id, strokes: (a.strokes ?? [a]).map((s) => ({ n: s.points.length, pressure: s.pressure ?? null, first: s.points[0], last: s.points[s.points.length - 1] })) }));
+  });
+  const page = await win.locator('.page').first().boundingBox();
+  const at = (fx, fy) => [page.x + page.width * fx, page.y + page.height * fy];
+  await win.evaluate(() => window.__inkleaf.editor.setTool('pen'));
+
+  // the ink is on the page while the pen is still down
+  const [sx, sy] = at(0.2, 0.2);
+  await win.mouse.move(sx, sy);
+  await win.mouse.down();
+  for (let i = 1; i <= 20; i++) await win.mouse.move(sx + i * 8, sy + Math.sin(i / 3) * 25);
+  const live = await win.evaluate(([x, y]) => {
+    const c = document.querySelector('.page-live');
+    if (!c) return 'no live layer';
+    const r = c.getBoundingClientRect();
+    const k = c.width / r.width;
+    const data = c.getContext('2d').getImageData(Math.round((x - r.left) * k) - 6, Math.round((y - r.top) * k) - 6, 12, 12).data;
+    let inked = 0;
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 0) inked++;
+    return inked;
+  }, [sx + 20 * 8, sy + Math.sin(20 / 3) * 25]);
+  check('the ink follows the pen while it\'s still down', typeof live === 'number' && live > 0, String(live));
+  await win.mouse.up();
+
+  // two more strokes straight away, close by: one mark with three strokes
+  for (const dy of [0.05, 0.09]) {
+    const [x, y] = at(0.2, 0.2 + dy);
+    await win.mouse.move(x, y);
+    await win.mouse.down();
+    await win.mouse.move(x + 60, y + 4, { steps: 8 });
+    await win.mouse.up();
+  }
+  let list = await inks();
+  check('strokes written one after another close together are one mark', list.length === 1 && list[0].strokes.length === 3, JSON.stringify(list.map((a) => a.strokes.length)));
+  // far away, or after a pause: a new mark
+  const [fx, fy] = at(0.7, 0.7);
+  await win.mouse.move(fx, fy);
+  await win.mouse.down();
+  await win.mouse.move(fx + 50, fy + 10, { steps: 6 });
+  await win.mouse.up();
+  await win.waitForTimeout(1700);
+  const [gx, gy] = at(0.2, 0.35);
+  await win.mouse.move(gx, gy);
+  await win.mouse.down();
+  await win.mouse.move(gx + 50, gy + 10, { steps: 6 });
+  await win.mouse.up();
+  list = await inks();
+  check('far away or after a pause starts a new mark', list.length === 3, String(list.length));
+  // one undo takes back one stroke, not the whole word
+  await win.keyboard.press('Control+z');
+  await win.keyboard.press('Control+z');
+  list = await inks();
+  check('undo takes back one stroke at a time', list.length === 1 && list[0].strokes.length === 3, JSON.stringify(list.map((a) => a.strokes.length)));
+
+  // a pen, with pressure, through the browser's own input (as a tablet would send it)
+  const cdp = await win.context().newCDPSession(win);
+  const pen = (type, x, y, force) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen', force });
+  const [penX, penY] = at(0.3, 0.6);
+  await pen('mousePressed', penX, penY, 0.1);
+  for (let i = 1; i <= 24; i++) await pen('mouseMoved', penX + i * 6, penY + i, i < 12 ? 0.1 : 0.95);
+  await pen('mouseReleased', penX + 150, penY + 25, 0);
+  list = await inks();
+  const pressed = list.find((a) => a.strokes[0].pressure);
+  const values = pressed?.strokes[0].pressure ?? [];
+  check('a pen\'s pressure is kept with the stroke', values.length > 5 && Math.min(...values) < 0.3 && Math.max(...values) > 0.8, JSON.stringify(values.slice(0, 4)));
+
+  // a stroke the system interrupts keeps what was drawn
+  const [cx, cy] = at(0.6, 0.45);
+  await win.mouse.move(cx, cy);
+  await win.mouse.down();
+  await win.mouse.move(cx + 70, cy + 5, { steps: 8 });
+  await win.evaluate(() => window.__inkleaf.editor.cancelDrag());
+  await win.mouse.up();
+  const kept = (await inks()).length;
+  check('a stroke cut short by the system is kept, not thrown away', kept === 3, String(kept));
+
+  // the eraser takes one stroke of a word, not the whole word
+  const word = (await inks()).find((a) => a.strokes.length === 3);
+  await win.evaluate(() => window.__inkleaf.editor.setTool('eraser'));
+  const screenOf = (p) => win.evaluate(([x, y]) => {
+    const { viewer, getDoc } = window.__inkleaf; const d = getDoc();
+    const view = viewer.viewAt(document.querySelector(`.page[data-page-id="${d.pages[0].id}"]`));
+    const r = view.el.getBoundingClientRect(); const [lx, ly] = viewer.toLocal(view, x, y); return [r.left + lx, r.top + ly];
+  }, p);
+  const [mx, my] = await screenOf(word.strokes[1].last);
+  await win.mouse.click(mx - 2, my);
+  let now = (await inks()).find((a) => a.id === word.id);
+  check('the eraser takes away just the stroke it touches', now && now.strokes.length === 2, JSON.stringify(now?.strokes.length));
+  // set to rub out only part: across the middle of a stroke, it becomes two
+  await win.evaluate(() => window.__inkleaf.editor.applyStyle('eraser', { mode: 'part', size: 6 }));
+  const one = now.strokes[1];
+  const middle = await screenOf([(one.first[0] + one.last[0]) / 2, (one.first[1] + one.last[1]) / 2]);
+  await win.mouse.move(middle[0], middle[1] - 15);
+  await win.mouse.down();
+  await win.mouse.move(middle[0], middle[1] + 15, { steps: 10 });
+  await win.mouse.up();
+  now = (await inks()).find((a) => a.id === word.id);
+  check('rubbing over part of a stroke splits it, leaving both ends', now && now.strokes.length === 3, JSON.stringify(now?.strokes.map((s) => s.n)));
+  await win.evaluate(() => window.__inkleaf.editor.applyStyle('eraser', { mode: 'stroke' }));
+
+  // saved: every stroke drawn, the pressed one at several widths, and still editable when opened again
+  const saved = path.join(out, 'hand-saved.pdf');
+  await save(win, saved);
+  const widths = py(`
+import pikepdf, sys, re
+pdf = pikepdf.open(sys.argv[1])
+data = b''.join(c.read_bytes() for c in (pdf.pages[0].Contents if isinstance(pdf.pages[0].Contents, pikepdf.Array) else [pdf.pages[0].Contents]))
+print(len(set(re.findall(rb'([0-9.]+) w ', data))))
+`, saved);
+  check('the saved page draws the pressed stroke at more than one width', Number(widths) >= 3, widths);
+  await win.evaluate(async (p) => window.__inkleaf.openFile(await window.inkleaf.openPath(p)), saved);
+  await win.waitForFunction(() => window.__inkleaf.allDocs().length === 2);
+  await waitForPages(win);
+  const again = await inks();
+  check('opened again, the handwriting is still strokes you can change', again.length === 3 && again.some((a) => a.strokes.length === 3) && again.some((a) => a.strokes[0].pressure), JSON.stringify(again.map((a) => a.strokes.length)));
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
+/** Keys can be changed, and style shortcuts mark selected words in their own colour (#46). */
+async function shortcutsTest() {
+  console.log('\nChanging keyboard shortcuts, and style shortcuts');
+  const profile = fs.mkdtempSync(path.join(out, 'profile-keys-'));
+  const file = path.join(out, 'keys-lines.pdf');
+  linesPdf(file, 2, 30);
+  let { app, win, errors } = await launch(file, { profile });
+  await waitForPages(win);
+  const marks = () => win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'markup').map((a) => ({ kind: a.kind, color: a.color })); });
+  const tool = () => win.evaluate(() => window.__inkleaf.editor.tool);
+  const selectLine = async (n) => {
+    await win.waitForFunction((n) => [...document.querySelectorAll('.page-text-layer span')].some((s) => s.textContent === `Page 1 line ${n}`), n);
+    const r = await win.evaluate((n) => { const s = [...document.querySelectorAll('.page-text-layer span')].find((x) => x.textContent === `Page 1 line ${n}`).getBoundingClientRect(); return { x: r0(s.left), y: s.top + s.height / 2, w: s.width }; function r0(v) { return v; } }, n);
+    await win.mouse.move(r.x + 1, r.y);
+    await win.mouse.down();
+    await win.mouse.move(r.x + r.w - 1, r.y, { steps: 5 });
+    await win.mouse.up();
+  };
+
+  // the usual style shortcuts: Alt+1 a red underline, Alt+4 a yellow highlight
+  await selectLine(3);
+  await win.keyboard.press('Alt+1');
+  await selectLine(5);
+  await win.keyboard.press('Alt+4');
+  let got = await marks();
+  check('Alt+1 underlines the selected words in red, Alt+4 highlights them yellow',
+    got.length === 2 && got[0].kind === 'underline' && got[0].color === '#d93025' && got[1].kind === 'highlight' && got[1].color === '#ffe169', JSON.stringify(got));
+  check('without changing tool', (await tool()) === 'select');
+  check('or the Highlight tool\'s own colour', await win.evaluate(() => window.__inkleaf.editor.styles.highlight.color) === '#ffe169');
+
+  // give the Draw tool Q instead of P
+  await win.keyboard.press('Control+/');
+  await win.waitForSelector('.modal .keys-list');
+  await win.fill('.keys-search', 'Draw');
+  await win.click('.keys-row:has(.keys-name:text-is("Draw")) .keys-chip');
+  await win.keyboard.press('q');
+  check('a tool can get a new key', await win.isVisible('.keys-row:has(.keys-name:text-is("Draw")) kbd:text-is("Q")'));
+  // Ctrl+1 for the red underline, though Fit Width has it: say so, then move it
+  await win.fill('.keys-search', '');
+  const firstStyle = '.keys-group:has(h3:text-is("Mark selected words")) .keys-row >> nth=0';
+  await win.click(`${firstStyle} >> .keys-chip`);
+  await win.keyboard.press('Control+1');
+  const warned = await win.textContent(`${firstStyle} >> .keys-note`);
+  check('a key another command has is pointed out first', /Fit Width/.test(warned), warned);
+  await win.click(`${firstStyle} >> button:has-text("Use it here")`);
+  check('and can be moved over', await win.isVisible(`${firstStyle} >> kbd:text-is("Ctrl+1")`));
+  check('the other command no longer has it', await win.isVisible('.keys-row:has(.keys-name:text-is("Fit Width")) .keys-none'));
+  // a plain letter is only for tools
+  await win.fill('.keys-search', 'Save As');
+  await win.click('.keys-row:has(.keys-name:text-is("Save As…")) .keys-chip');
+  await win.keyboard.press('j');
+  check('a command can\'t have a plain letter, which would get in the way of typing', /Ctrl, Alt or a function key/.test(await win.textContent('.keys-row:has(.keys-name:text-is("Save As…")) .keys-note')));
+  await win.keyboard.press('Escape');
+  await win.click('.modal button:has-text("Done")');
+
+  await win.keyboard.press('q');
+  check('Q now picks the Draw tool', (await tool()) === 'pen');
+  await win.keyboard.press('v');
+  await win.keyboard.press('p');
+  check('and P doesn\'t any more', (await tool()) === 'select');
+  await selectLine(8);
+  await win.keyboard.press('Control+1');
+  got = await marks();
+  check('Ctrl+1 now underlines in red, instead of fitting the width', got.length === 3 && got[2].kind === 'underline' && got[2].color === '#d93025', JSON.stringify(got));
+  // a style shortcut with nothing selected says what to do
+  await win.keyboard.press('Alt+4');
+  check('a style shortcut with no words selected says to select some', await win.waitForSelector('.toast:has-text("Select some words")', { timeout: 2000 }).then(() => true).catch(() => false));
+
+  // kept for next time
+  await quit(app, win);
+  ({ app, win, errors } = await launch(file, { profile }));
+  await waitForPages(win);
+  await win.keyboard.press('q');
+  check('the changed keys are kept after a restart', (await tool()) === 'pen');
+  // and Reset all puts the usual ones back
+  await win.keyboard.press('Escape');
+  await win.keyboard.press('Control+/');
+  await win.click('.modal button:has-text("Reset all shortcuts")');
+  await win.click('.modal button:has-text("Done")');
+  await win.keyboard.press('p');
+  check('Reset all shortcuts brings the usual keys back', (await tool()) === 'pen');
+  await win.keyboard.press('v');
+  await win.keyboard.press('q');
+  check('so Q does nothing again', (await tool()) === 'select');
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
+/** Double-click with Select starts a text box (#47); text boxes wrap at the page edge and can be made narrower or wider (#48). */
+async function textBoxWrapTest() {
+  console.log('\nDouble-click for a text box, and text boxes that wrap');
+  const file = path.join(out, 'wrap-blank.pdf');
+  py(`
+import pikepdf, sys
+pdf = pikepdf.new()
+pdf.add_blank_page(page_size=(595, 842))
+pdf.save(sys.argv[1])
+`, file);
+  const { app, win, errors } = await launch(file);
+  await waitForPages(win);
+  const marks = () => win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'text'); });
+  const page = await win.locator('.page').first().boundingBox();
+  // double-click on the empty page, well right of centre, and type a long sentence
+  await win.mouse.dblclick(page.x + page.width * 0.55, page.y + page.height * 0.2);
+  const editing = await win.waitForSelector('.text-editor', { timeout: 3000 }).then(() => true).catch(() => false);
+  check('double-clicking an empty part of the page with Select opens a text box', editing);
+  check('the Select tool stays chosen', await win.evaluate(() => window.__inkleaf.editor.tool === 'select'));
+  const sentence = 'This comment is long enough that it would run right off the edge of the page if it never wrapped onto a new line.';
+  await win.keyboard.type(sentence);
+  let [box] = await marks();
+  const edge = await win.evaluate((id) => {
+    const d = window.__inkleaf.getDoc(); const v = d.viewBox(d.pages[0]);
+    const a = d.annots(d.pages[0].id).find((x) => x.id === id);
+    return v.x + v.w - a.x;
+  }, box.id);
+  check('typing past the edge of the page wraps instead', box.wrap > 0 && box.wrap <= edge, `wrap ${box.wrap}, room ${edge}`);
+  await win.keyboard.press('Escape');
+  await win.waitForTimeout(200);
+  check('once typed, the box is kept and Select is still the tool', (await marks()).length === 1 && await win.evaluate(() => window.__inkleaf.editor.tool === 'select'));
+  const lines = (a) => win.evaluate((a) => window.__inkleaf.debug?.boxLines?.(a)?.length ?? null, a);
+
+  // select it and drag its right-hand end in to make it narrower
+  [box] = await marks();
+  const wide = box.wrap;
+  const ends = await win.evaluate((id) => {
+    const { viewer, getDoc } = window.__inkleaf; const d = getDoc(); const view = viewer.viewFor?.(d.pages[0].id);
+    const a = d.annots(d.pages[0].id).find((x) => x.id === id);
+    return window.__inkleaf.debug.textEnds(a);
+  }, box.id);
+  await win.mouse.click(ends.middle[0], ends.middle[1]);
+  await win.waitForTimeout(150);
+  await win.mouse.move(ends.end[0], ends.end[1]);
+  await win.mouse.down();
+  await win.mouse.move(ends.end[0] - 120, ends.end[1], { steps: 8 });
+  await win.mouse.up();
+  [box] = await marks();
+  check('dragging a text box\'s end makes it narrower and the words wrap to fit', box.wrap < wide - 50, `${wide} → ${box.wrap}`);
+  const narrowLines = await lines(box);
+  check('so it has more lines', narrowLines > 2, String(narrowLines));
+
+  // the Width setting: back to fitting the text
+  await win.evaluate(() => { const i = window.__inkleaf; if (!document.querySelector('#inspector:not([hidden])')) void i.run('toggle-inspector'); });
+  await win.click('#inspector .insp-section:has(h3:text-is("Width")) button:has-text("Fit the text")');
+  [box] = await marks();
+  check('"Fit the text" takes the set width away', box.wrap === undefined, String(box.wrap));
+  await win.click('#inspector .insp-section:has(h3:text-is("Width")) button:has-text("Wrap")');
+  await win.fill('#inspector .insp-section:has(h3:text-is("Width")) input', '150');
+  await win.keyboard.press('Enter');
+  [box] = await marks();
+  check('a width can be typed in', Math.round(box.wrap) === 150, String(box.wrap));
+
+  // saved, the lines wrap the same way in the file, and opened again it's still a 150pt box
+  const saved = path.join(out, 'wrap-saved.pdf');
+  await save(win, saved);
+  const text = py(`
+import pypdf, sys
+print(pypdf.PdfReader(sys.argv[1]).pages[0].extract_text())
+`, saved);
+  const fileLines = text.split('\n').filter((l) => l.trim());
+  check('the saved page has the wrapped lines', fileLines.length === await lines(box) && fileLines.join(' ').replace(/\s+/g, ' ') === sentence, `${fileLines.length} lines: ${JSON.stringify(fileLines.slice(0, 3))}`);
+  await win.evaluate(async (p) => window.__inkleaf.openFile(await window.inkleaf.openPath(p)), saved);
+  await win.waitForFunction(() => window.__inkleaf.allDocs().length === 2);
+  await waitForPages(win);
+  const [again] = await marks();
+  check('opened again, the box still has its width', again && Math.round(again.wrap) === 150, JSON.stringify(again?.wrap));
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
+/** Tabs can be dragged into a new order, which is kept for next session (#53). */
+async function tabOrderTest() {
+  console.log('\nDragging tabs into a new order');
+  const profile = fs.mkdtempSync(path.join(out, 'profile-tabs-'));
+  let { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'), { profile });
+  await waitForPages(win);
+  for (const name of ['table.pdf', 'form.pdf']) {
+    await win.evaluate(async (p) => window.__inkleaf.openFile(await window.inkleaf.openPath(p)), path.join(fixtures, name));
+  }
+  await win.waitForFunction(() => window.__inkleaf.allDocs().length === 3);
+  const order = () => win.evaluate(() => [...document.querySelectorAll('#tabs .tab .tab-name')].map((t) => t.textContent).join());
+  check('three tabs open in order', (await order()) === 'sample,table,form', await order());
+  const tabBox = async (i) => (await win.locator('#tabs .tab').nth(i).boundingBox());
+  const first = await tabBox(0), last = await tabBox(2);
+  await win.mouse.move(first.x + 30, first.y + first.height / 2);
+  await win.mouse.down();
+  await win.mouse.move(last.x + last.width - 10, last.y + last.height / 2, { steps: 12 });
+  await win.mouse.up();
+  await win.waitForTimeout(200);
+  check('dragging the first tab past the last puts it at the end', (await order()) === 'table,form,sample', await order());
+  check('the dragged tab is the one in front', await win.evaluate(() => document.querySelector('#tabs .tab.active .tab-name').textContent === 'sample'));
+  // a little wobble isn't a drag
+  const mid = await tabBox(1);
+  await win.mouse.move(mid.x + 30, mid.y + 10);
+  await win.mouse.down();
+  await win.mouse.move(mid.x + 33, mid.y + 10);
+  await win.mouse.up();
+  check('a click with a tiny wobble just picks the tab', (await order()) === 'table,form,sample' && await win.evaluate(() => document.querySelector('#tabs .tab.active .tab-name').textContent === 'form'));
+  // and from the keyboard
+  await win.focus('#tabs .tab.active');
+  await win.keyboard.press('Control+Shift+ArrowLeft');
+  check('Ctrl+Shift+Left moves the tab along', (await order()) === 'form,table,sample', await order());
+  await win.waitForTimeout(1500);
+  await quit(app, win);
+  ({ app, win, errors } = await launch(null, { profile }));
+  await win.waitForFunction(() => window.__inkleaf.allDocs().length === 3, null, { timeout: 10000 }).catch(() => {});
+  check('the order is kept for next time', (await order()) === 'form,table,sample', await order());
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
+/** The Open dialog picks several files, each in its own tab, and starts in the last folder used (#52). */
+async function openManyTest() {
+  console.log('\nOpening several files at once, from the last folder');
+  const profile = fs.mkdtempSync(path.join(out, 'profile-open-'));
+  const folder = fs.mkdtempSync(path.join(out, 'picked-'));
+  const a = path.join(folder, 'first.pdf'), b = path.join(folder, 'second.pdf');
+  fs.copyFileSync(path.join(fixtures, 'sample.pdf'), a);
+  fs.copyFileSync(path.join(fixtures, 'table.pdf'), b);
+  // answers the next Open dialog and keeps what it was asked with
+  const pickNext = (app, answer) => app.evaluate(({ dialog }, answer) => {
+    const original = dialog.showOpenDialog;
+    dialog.showOpenDialog = async (_win, options) => {
+      dialog.showOpenDialog = original;
+      globalThis.__asked = { defaultPath: options.defaultPath ?? null, properties: options.properties };
+      return { canceled: !answer.length, filePaths: answer };
+    };
+  }, answer);
+  const asked = (app) => app.evaluate(() => globalThis.__asked);
+
+  let { app, win, errors } = await launch(null, { profile });
+  await pickNext(app, [a, b, path.join(folder, 'missing.pdf')]);
+  await win.evaluate(() => { void window.__inkleaf.run('open'); });
+  await win.waitForFunction(() => window.__inkleaf.allDocs().length === 2, null, { timeout: 10000 }).catch(() => {});
+  const names = await win.evaluate(() => window.__inkleaf.allDocs().map((d) => d.name));
+  check('several files picked in the Open dialog each open in a tab', names.length === 2 && names.join() === 'first.pdf,second.pdf', JSON.stringify(names));
+  check('the dialog lets you pick more than one', (await asked(app)).properties.includes('multiSelections'));
+  const told = await win.waitForSelector('.modal:has-text("missing.pdf")', { timeout: 3000 }).then(() => true).catch(() => false);
+  check('one that can\'t be read is named, and the others still open', told);
+  await win.keyboard.press('Escape');
+
+  await pickNext(app, []);
+  await win.evaluate(() => { void window.__inkleaf.run('open'); });
+  await win.waitForTimeout(300);
+  check('next time the dialog starts in that folder', (await asked(app)).defaultPath === folder, String((await asked(app)).defaultPath));
+  await quit(app, win);
+
+  ({ app, win, errors } = await launch(null, { profile }));
+  await pickNext(app, []);
+  await win.evaluate(() => { void window.__inkleaf.run('open'); });
+  await win.waitForTimeout(300);
+  check('and after a restart too', (await asked(app)).defaultPath === folder, String((await asked(app)).defaultPath));
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
+/** A PDF of `pages` pages, each with `lines` lines reading "Page 3 line 7", made with pikepdf. */
+function linesPdf(file, pages = 12, lines = 30) {
+  py(`
+import pikepdf, sys
+pages, lines = int(sys.argv[2]), int(sys.argv[3])
+pdf = pikepdf.new()
+font = pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name.Helvetica))
+for p in range(1, pages + 1):
+    body = 'BT /F1 14 Tf 16 TL 60 780 Td ' + ' '.join(f'(Page {p} line {n}) Tj T*' for n in range(1, lines + 1)) + ' ET'
+    page = pikepdf.Page(pikepdf.Dictionary(Type=pikepdf.Name.Page, MediaBox=[0, 0, 595, 842],
+        Resources=pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font)), Contents=pdf.make_stream(body.encode())))
+    pdf.pages.append(page)
+pdf.save(sys.argv[1])
+`, file, String(pages), String(lines));
+}
+
+/** Ctrl+F gets the search box ready again (#54); Ctrl+A picks every page's words (#50); a drag carries on across pages (#49). */
+async function selectAcrossTest() {
+  console.log('\nSearching again, selecting everything, and selecting across pages');
+  const file = path.join(out, 'lines.pdf');
+  linesPdf(file);
+  const { app, win, errors } = await launch(file);
+  await waitForPages(win);
+  const clip = () => app.evaluate(({ clipboard }) => clipboard.readText());
+  const setClip = (text) => app.evaluate(({ clipboard }, t) => clipboard.writeText(t), text);
+  const findBox = () => win.evaluate(() => {
+    const input = document.querySelector('.find-input');
+    return { focused: document.activeElement === input, value: input.value, picked: input.value.slice(input.selectionStart, input.selectionEnd) };
+  });
+
+  // #54: Ctrl+F with the search box already open (and the cursor still in it)
+  await win.keyboard.press('Control+f');
+  await win.keyboard.type('line 7');
+  await win.waitForTimeout(400);
+  await win.keyboard.press('Control+f');
+  let box = await findBox();
+  check('Ctrl+F again selects what\'s in the search box', box.focused && box.picked === 'line 7', JSON.stringify(box));
+  await win.keyboard.type('line 9');
+  box = await findBox();
+  check('so typing replaces the old search', box.value === 'line 9', JSON.stringify(box));
+  // and from somewhere else in the window
+  await win.evaluate(() => document.querySelector('.find-input').blur());
+  await win.keyboard.press('Control+f');
+  box = await findBox();
+  check('Ctrl+F from elsewhere puts the cursor back in it, ready to type', box.focused && box.picked === 'line 9', JSON.stringify(box));
+  // Ctrl+A in the search box is just its own text
+  await win.keyboard.press('Control+a');
+  box = await findBox();
+  check('Ctrl+A in the search box selects only its text', box.picked === 'line 9', JSON.stringify(box));
+  await win.keyboard.press('Escape');
+
+  // #50: Ctrl+A then Ctrl+C copies all twelve pages, even ones never shown
+  await setClip('');
+  await win.click('.page', { position: { x: 30, y: 30 } });
+  await win.keyboard.press('Control+a');
+  await win.keyboard.press('Control+c');
+  await win.waitForFunction(() => true);
+  let text = '';
+  for (let i = 0; i < 20 && !text; i++) { text = await clip(); if (!text) await win.waitForTimeout(150); }
+  const lines = text.split('\n').filter(Boolean);
+  check('Ctrl+A and Ctrl+C copy the words of every page', text.includes('Page 1 line 1') && text.includes('Page 12 line 30') && text.includes('Page 6 line 15'), text.slice(0, 80) + ' … ' + text.slice(-80));
+  check('one line each, in order', lines.length === 360 && lines[0] === 'Page 1 line 1' && lines[359] === 'Page 12 line 30', `${lines.length} lines`);
+  check('nothing from the rest of the window comes with them', !/Find in document|Bookmarks|Open/.test(text), text.slice(0, 200));
+
+  // #49: press on page 1, drag past the bottom, hold until page 3 is in view, let go on it
+  await win.evaluate(() => window.getSelection().removeAllRanges());
+  await win.evaluate(() => { const { viewer, getDoc } = window.__inkleaf; viewer.scrollToPage(getDoc().pages[0].id, false); });
+  await win.waitForTimeout(600);
+  const lineBox = (page, n) => win.evaluate(([p, n]) => {
+    const span = [...document.querySelectorAll(`.page[data-page-id="${window.__inkleaf.getDoc().pages[p].id}"] .page-text-layer span`)]
+      .find((s) => s.textContent === `Page ${p + 1} line ${n}`);
+    const r = span?.getBoundingClientRect();
+    return r && r.height ? { x: r.left + 2, y: r.top + r.height / 2 } : null;
+  }, [page, n]);
+  let start = null;
+  for (let i = 0; i < 20 && !start; i++) { start = await lineBox(0, 20); if (!start) await win.waitForTimeout(200); }
+  const viewport = await win.evaluate(() => { const r = document.querySelector('#viewport').getBoundingClientRect(); return { x: r.left + r.width / 2, bottom: r.bottom }; });
+  await win.mouse.move(start.x, start.y);
+  await win.mouse.down();
+  await win.mouse.move(start.x + 40, start.y + 5, { steps: 3 });
+  // held below the pages, they scroll on until page 3's words come by
+  let target = null;
+  for (let i = 0; i < 80 && !target; i++) {
+    await win.mouse.move(viewport.x, viewport.bottom + 6 + (i % 2));
+    await win.waitForTimeout(60);
+    const t5 = await lineBox(2, 5);
+    if (t5 && t5.y < viewport.bottom - 40 && t5.y > 0) target = t5;
+  }
+  if (target) await win.mouse.move(target.x + 30, target.y, { steps: 4 });
+  await win.mouse.up();
+  check('dragging past the bottom of the page scrolls on to the next ones', !!target);
+  await setClip('');
+  await win.keyboard.press('Control+c');
+  text = '';
+  for (let i = 0; i < 20 && !text; i++) { text = await clip(); if (!text) await win.waitForTimeout(150); }
+  check('the selection runs on from page 1 through page 2 into page 3',
+    text.startsWith('Page 1 line 20') && text.includes('Page 1 line 30\n\nPage 2 line 1') && text.includes('Page 2 line 30') && /Page 3 line 4\n[^\n]*$/.test(text.trim()) && !text.includes('Page 1 line 19'),
+    text.slice(0, 60).replace(/\n/g, '|') + ' … ' + text.slice(-60).replace(/\n/g, '|'));
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
 /** Bookmarks open where they point on the page, and a file reopens where it was left, not at the top of the page (#55). */
 async function placeInPageTest() {
   console.log('\nBookmarks and reopening land at the spot on the page');
@@ -4959,10 +5449,10 @@ async function recoveryRaceTest() {
   await quit(app, win);
 }
 
-// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, scaninsert, recoveryrace) runs just that part
+// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }

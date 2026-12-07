@@ -172,7 +172,11 @@ export class PageView {
     release(this.marks);
     this.renderedKey = '';
     this.bakedHighlights = [];
-    this.clearText();
+    // the words where a selection starts or ends stay, or the selection would
+    // shrink to nothing as you scroll on through a long passage
+    const selection = window.getSelection();
+    const holds = (node: Node | null | undefined) => !!node && this.text.contains(node);
+    if (!holds(selection?.anchorNode) && !holds(selection?.focusNode)) this.clearText();
   }
 
   /** Drops the blurry preview too, for a page that's been out of view a long while. */
@@ -587,6 +591,17 @@ export class Viewer extends EventTarget {
       const view = this.views.get(id);
       if (view?.viewport && view.renderedKey) view.layOutText(view.viewport);
     }
+  }
+
+  /**
+   * Lays out a page's words now, without waiting for its sharp render: a
+   * selection dragged on through the pages needs them while they scroll by.
+   */
+  async layOutTextNow(id: string) {
+    const view = this.views.get(id);
+    if (!view || !this.textSelectable || !this.doc) return;
+    const viewport = await this.ensurePage(view);
+    if (this.views.get(id) === view && this.textSelectable) view.layOutText(viewport);
   }
 
   private ensurePage(view: PageView): PageViewport | Promise<PageViewport> {

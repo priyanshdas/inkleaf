@@ -50,6 +50,14 @@ export async function desktopSettingsDialog(): Promise<void> {
       layoutRow('ribbon', t('Ribbon'), t('Tabs of labelled buttons along the top, like Word. Ctrl+F1 folds it away.')),
       layoutRow('classic', t('Classic'), t('Tools down the left side and a slim bar along the top.')),
     ),
+    section(t('Keyboard'),
+      h('p', { class: 'field-hint' }, t('Give tools and commands the keys you like, and make shortcuts that mark selected words in a colour.')),
+      (() => {
+        const b = h('button', { type: 'button', class: 'btn small desktop-keys' }, t('Keyboard shortcuts…'));
+        b.addEventListener('click', () => window.dispatchEvent(new CustomEvent('inkleaf-shortcuts')));
+        return b;
+      })(),
+    ),
     section(t('Starting up'),
       row('startAtLogin',
         windows ? t('Start InkLeaf PDF when I sign in to Windows') : t('Start InkLeaf PDF when I sign in'),

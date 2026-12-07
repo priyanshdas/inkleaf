@@ -49,7 +49,11 @@ export class FindBar {
     });
     this.input.addEventListener('keydown', (e) => {
       e.stopPropagation();
-      if (e.key === 'Enter') {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+        // Ctrl+F again: ready for a new search, like a browser
+        e.preventDefault();
+        this.input.select();
+      } else if (e.key === 'Enter') {
         e.preventDefault();
         this.step(e.shiftKey ? -1 : 1);
       } else if (e.key === 'Escape') {
@@ -71,12 +75,21 @@ export class FindBar {
     return !this.el.hidden;
   }
 
+  /**
+   * Shows the bar with the cursor in the search box and what's there selected,
+   * so typing starts a new search (Ctrl+F does this whether or not it's open).
+   * `initial` is text selected on the page, to search for that instead.
+   */
   open(initial?: string) {
     this.el.hidden = false;
-    if (initial) this.input.value = initial;
+    if (initial && initial !== this.input.value) {
+      this.input.value = initial;
+      this.search();
+    }
     this.input.focus();
     this.input.select();
-    if (this.input.value) this.search();
+    // opening it again doesn't search again (that would jump back to the first match)
+    if (this.input.value && !this.matches.length) this.search();
   }
 
   close() {

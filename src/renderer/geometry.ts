@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { measureText } from './fonts';
-import type { Annot, Box, ImageAnnot, ReplaceAnnot, TextAnnot } from './types';
+import type { Annot, Box, ImageAnnot, InkAnnot, InkStroke, ReplaceAnnot, TextAnnot } from './types';
 
 export type Point = [number, number];
 
@@ -132,7 +132,7 @@ export function tints(a: Annot): boolean {
 export function annotBounds(a: Annot): Box {
   switch (a.type) {
     case 'ink':
-      return unionBox(a.points, a.width / 2);
+      return unionBox(inkStrokes(a).flatMap((s) => s.points), (a.width * MAX_PRESS) / 2);
     case 'line':
     case 'arrow': {
       const pad = a.type === 'arrow' ? Math.max(a.width * 3, 8) : a.width / 2;
@@ -157,15 +157,8 @@ function distToSegment(px: number, py: number, x1: number, y1: number, x2: numbe
 /** Does a click at (x, y) user space land on this annotation? `tol` is in points. */
 export function hitTest(a: Annot, x: number, y: number, tol: number): boolean {
   switch (a.type) {
-    case 'ink': {
-      const reach = a.width / 2 + tol;
-      if (a.points.length === 1) return Math.hypot(x - a.points[0][0], y - a.points[0][1]) <= reach;
-      for (let i = 1; i < a.points.length; i++) {
-        const [x1, y1] = a.points[i - 1], [x2, y2] = a.points[i];
-        if (distToSegment(x, y, x1, y1, x2, y2) <= reach) return true;
-      }
-      return false;
-    }
+    case 'ink':
+      return strokeAt(a, x, y, tol) >= 0;
     case 'line':
     case 'arrow':
       return distToSegment(x, y, a.x1, a.y1, a.x2, a.y2) <= a.width / 2 + tol;
@@ -227,7 +220,7 @@ export function markupStroke(line: Box, kind: 'underline' | 'strike', angle: num
 export function moveAnnot<T extends Annot>(a: T, dx: number, dy: number): T {
   switch (a.type) {
     case 'ink':
-      return { ...a, points: a.points.map(([x, y]) => [x + dx, y + dy]) };
+      return mapInk(a, ([x, y]) => [x + dx, y + dy]) as T;
     case 'line':
     case 'arrow':
       return { ...a, x1: a.x1 + dx, y1: a.y1 + dy, x2: a.x2 + dx, y2: a.y2 + dy };
@@ -240,7 +233,100 @@ export function moveAnnot<T extends Annot>(a: T, dx: number, dy: number): T {
   }
 }
 
-/** Corner handles for box-like annotations, endpoints for lines. */
+/**
+ * How far a line of text starting at (x, y) and running at `angle` can go
+ * before it leaves the page (`box`, the part that shows), in points.
+ */
+export function roomAlong(box: Box, x: number, y: number, angle: number): number {
+  const [dx, dy] = rotateVec(1, 0, angle);
+  let room = Infinity;
+  if (dx > 1e-6) room = Math.min(room, (box.x + box.w - x) / dx);
+  if (dx < -1e-6) room = Math.min(room, (box.x - x) / dx);
+  if (dy > 1e-6) room = Math.min(room, (box.y + box.h - y) / dy);
+  if (dy < -1e-6) room = Math.min(room, (box.y - y) / dy);
+  return Math.max(0, room);
+}
+
+/** The narrowest a wrapping text box can be made, in points. */
+export const MIN_TEXT_WIDTH = 24;
+
+// --- handwriting ---------------------------------------------------------------
+
+/** A pen stroke is drawn this many times its set width where pressed hardest, and down to MIN_PRESS times where barely touching. */
+export const MAX_PRESS = 1.6;
+export const MIN_PRESS = 0.4;
+
+/** How wide a stroke is where the pen pressed this hard (0–1); without pressure, its set width. */
+export function pressedWidth(width: number, pressure: number | undefined): number {
+  if (pressure === undefined) return width;
+  return width * (MIN_PRESS + (MAX_PRESS - MIN_PRESS) * Math.min(1, Math.max(0, pressure)));
+}
+
+/** A handwriting mark's strokes, however it was stored. */
+export function inkStrokes(a: InkAnnot): InkStroke[] {
+  return a.strokes?.length ? a.strokes : [{ points: a.points, pressure: a.pressure }];
+}
+
+/** A handwriting mark with these strokes (none: null, so it can be removed). */
+export function withStrokes(a: InkAnnot, strokes: InkStroke[]): InkAnnot | null {
+  const kept = strokes.filter((s) => s.points.length);
+  if (!kept.length) return null;
+  const next: InkAnnot = { ...a, points: kept[0].points, pressure: kept[0].pressure, strokes: kept.length > 1 ? kept : undefined };
+  if (!next.pressure) delete next.pressure;
+  if (!next.strokes) delete next.strokes;
+  return next;
+}
+
+/** Moves or resizes every point of a handwriting mark. */
+function mapInk(a: InkAnnot, fn: (p: Point) => Point): InkAnnot {
+  return withStrokes(a, inkStrokes(a).map((s) => ({ ...s, points: s.points.map((p) => fn(p)) })))!;
+}
+
+/** Which stroke of a handwriting mark is at (x, y), or -1. */
+export function strokeAt(a: InkAnnot, x: number, y: number, tol: number): number {
+  const strokes = inkStrokes(a);
+  for (let k = strokes.length - 1; k >= 0; k--) {
+    const { points, pressure } = strokes[k];
+    const reach = (i: number) => pressedWidth(a.width, pressure?.[i]) / 2 + tol;
+    if (points.length === 1 && Math.hypot(x - points[0][0], y - points[0][1]) <= reach(0)) return k;
+    for (let i = 1; i < points.length; i++) {
+      const [x1, y1] = points[i - 1], [x2, y2] = points[i];
+      if (distToSegment(x, y, x1, y1, x2, y2) <= reach(i)) return k;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Rubs out the part of a handwriting mark within `radius` of (x, y): a
+ * stroke crossed by the eraser becomes two strokes. Null when nothing's left;
+ * the same mark when the eraser missed it.
+ */
+export function rubOut(a: InkAnnot, x: number, y: number, radius: number): InkAnnot | null {
+  let touched = false;
+  const out: InkStroke[] = [];
+  for (const stroke of inkStrokes(a)) {
+    const reach = (i: number) => radius + pressedWidth(a.width, stroke.pressure?.[i]) / 2;
+    let piece: InkStroke = { points: [], pressure: stroke.pressure ? [] : undefined };
+    const flush = () => {
+      if (piece.points.length) out.push(piece);
+      piece = { points: [], pressure: stroke.pressure ? [] : undefined };
+    };
+    stroke.points.forEach(([px, py], i) => {
+      if (Math.hypot(px - x, py - y) <= reach(i)) {
+        touched = true;
+        flush();
+        return;
+      }
+      piece.points.push([px, py]);
+      piece.pressure?.push(stroke.pressure![i]);
+    });
+    flush();
+  }
+  return touched ? withStrokes(a, out) : a;
+}
+
+/** Corner handles for box-like annotations, endpoints for lines, and the two ends of a text box (to set its width). */
 export function handlesFor(a: Annot): Point[] {
   switch (a.type) {
     case 'line':
@@ -255,6 +341,16 @@ export function handlesFor(a: Annot): Point[] {
     case 'stamp':
     case 'field':
       return [[a.x, a.y], [a.x + a.w, a.y], [a.x, a.y + a.h], [a.x + a.w, a.y + a.h]];
+    case 'ink': {
+      // the corners of the writing itself, to make it bigger or smaller
+      const b = unionBox(inkStrokes(a).flatMap((s) => s.points));
+      return [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]];
+    }
+    case 'text': {
+      // halfway down the start and the end of the lines
+      const { width, height } = measureText(a);
+      return [frameToUser(a, 0, height / 2), frameToUser(a, width, height / 2)];
+    }
     default:
       return [];
   }
@@ -264,6 +360,30 @@ export function handlesFor(a: Annot): Point[] {
 export function dragHandle<T extends Annot>(a: T, index: number, x: number, y: number, keepRatio: boolean): T {
   if (a.type === 'line' || a.type === 'arrow') {
     return index === 0 ? { ...a, x1: x, y1: y } : { ...a, x2: x, y2: y };
+  }
+  if (a.type === 'ink') {
+    // handwriting grows or shrinks from the opposite corner, keeping its shape unless asked not to
+    const corners = handlesFor(a);
+    const [fx, fy] = corners[3 - index];
+    const [ox, oy] = corners[index];
+    const w0 = ox - fx, h0 = oy - fy;
+    let sx = Math.abs(w0) > 0.5 ? (x - fx) / w0 : 1;
+    let sy = Math.abs(h0) > 0.5 ? (y - fy) / h0 : 1;
+    if (keepRatio) sx = sy = Math.max(Math.abs(w0) > 0.5 ? sx : sy, Math.abs(h0) > 0.5 ? sy : sx);
+    // never turned inside out, or squashed to nothing
+    sx = Math.max(0.05, sx);
+    sy = Math.max(0.05, sy);
+    return mapInk(a, ([px, py]) => [fx + (px - fx) * sx, fy + (py - fy) * sy]) as T;
+  }
+  if (a.type === 'text') {
+    // the ends of a text box set how wide it is, and the words wrap to fit;
+    // dragging the start end moves the box too, so the other end stays put
+    const width = measureText(a).width;
+    const [lx] = userToFrame(a, x, y);
+    if (index === 1) return { ...a, wrap: Math.max(MIN_TEXT_WIDTH, lx) };
+    const start = Math.min(lx, width - MIN_TEXT_WIDTH);
+    const [nx, ny] = frameToUser(a, start, 0);
+    return { ...a, x: nx, y: ny, wrap: width - start };
   }
   if (!('w' in a)) return a;
 
@@ -279,6 +399,29 @@ export function dragHandle<T extends Annot>(a: T, index: number, x: number, y: n
   }
   const min = 2;
   return { ...a, ...box, w: Math.max(box.w, min), h: Math.max(box.h, min) };
+}
+
+/**
+ * Tidies a finished pen stroke: evens out the tiny wobbles between samples
+ * (each point moves a quarter of the way towards its neighbours' middle,
+ * which keeps curves round and corners where they are), then drops points
+ * closer than `minDist`, keeping the pressure in step.
+ */
+export function tidyStroke(stroke: InkStroke, minDist: number): InkStroke {
+  const { points, pressure } = stroke;
+  if (points.length < 3) return stroke;
+  const smooth: Point[] = points.map((p, i) => {
+    if (i === 0 || i === points.length - 1) return p;
+    const [ax, ay] = points[i - 1], [bx, by] = points[i + 1];
+    return [p[0] * 0.5 + (ax + bx) * 0.25, p[1] * 0.5 + (ay + by) * 0.25];
+  });
+  const keep: number[] = [0];
+  for (let i = 1; i < smooth.length - 1; i++) {
+    const [lx, ly] = smooth[keep[keep.length - 1]];
+    if (Math.hypot(smooth[i][0] - lx, smooth[i][1] - ly) >= minDist) keep.push(i);
+  }
+  keep.push(smooth.length - 1);
+  return { points: keep.map((i) => smooth[i]), ...(pressure ? { pressure: keep.map((i) => pressure[i]) } : {}) };
 }
 
 /** Drops points closer than `minDist` to keep pen strokes light. */

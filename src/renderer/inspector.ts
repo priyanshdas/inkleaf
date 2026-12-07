@@ -6,8 +6,9 @@ import type { EditorDoc } from './document';
 import { Editor, styleGroupFor } from './editor';
 import { canRepeat, repeatMark } from './repeat-mark';
 import { HIGHLIGHT_COLORS, INK_COLORS, LINE_COLOUR, NOTE_COLORS, STAMP_COLORS, STAMPS, ToolStyles } from './styles';
-import type { Annot, FieldAnnot, FieldKind, FontFamily, ImageAnnot, MarkupKind, Tool } from './types';
-import { clockwiseDegrees, turnImage } from './geometry';
+import type { Annot, FieldAnnot, FieldKind, FontFamily, ImageAnnot, MarkupKind, TextAnnot, Tool } from './types';
+import { clockwiseDegrees, MIN_TEXT_WIDTH, turnImage } from './geometry';
+import { measureText } from './fonts';
 import { h, icon, toast } from './ui';
 
 // The properties panel on the right. It describes whatever you're about to
@@ -92,6 +93,7 @@ function groupForTool(tool: Tool): keyof ToolStyles | null {
     case 'note': return 'note';
     case 'stamp': return 'stamp';
     case 'field': return 'field';
+    case 'eraser': return 'eraser';
     default: return null;
   }
 }
@@ -169,6 +171,7 @@ export class Inspector {
       this.actionButton('files', msg('Remove crop from all pages'), () => this.run('uncrop-all')),
     )));
     if (active?.annot.type === 'image') parts.push(this.imageAngle(active.pageId, active.annot));
+    if (active?.annot.type === 'text') parts.push(this.textWidth(active.pageId, active.annot));
     if (active && !editor.text.active) parts.push(this.section(msg('Actions'), this.actions(active.annot)));
     if (!active && (tool === 'select' || tool === 'hand')) parts.push(...this.documentPanel(doc));
 
@@ -285,6 +288,20 @@ export class Inspector {
         ];
       case 'text':
         return this.textControls(v);
+      case 'eraser': {
+        const part = v.mode === 'part';
+        return [
+          this.section(msg('Erase'), this.segmented(
+            [{ label: t('Whole strokes'), value: 'stroke' }, { label: t('Only what I rub over'), value: 'part' }],
+            v.mode as 'stroke' | 'part', (mode) => this.apply('eraser', { mode }))),
+          h('p', { class: 'field-hint' }, part
+            ? t('Rubs out just the bits of handwriting the eraser passes over. Other marks are left alone.')
+            : t('Takes away each pen stroke you touch, or any other mark.')),
+          part ? this.section(msg('Eraser size'), this.segmented(
+            [{ label: t('Small'), value: 6 }, { label: t('Medium'), value: 12 }, { label: t('Large'), value: 24 }],
+            v.size as number, (size) => this.apply('eraser', { size }))) : null,
+        ].filter((x): x is HTMLElement => !!x);
+      }
       case 'whiteout':
         return [this.section(msg('Colour'), this.swatches(['#ffffff', '#f8f8f4', '#000000'], v.color as string, (color) => this.apply('whiteout', { color })))];
       case 'redact':
@@ -384,6 +401,37 @@ export class Inspector {
         h('div', { class: 'segmented compact' }, toggle('bold', t('Bold')), toggle('italic', t('Italic')), toggle('underline', t('Underline'))))),
       this.section(msg('Colour'), this.swatches(INK_COLORS, v.color as string, (color) => this.apply('text', { color }))),
     ];
+  }
+
+  /**
+   * How wide a text box is: as wide as its longest line (it grows as you
+   * type), or a set width that the words wrap to. Dragging the box's ends
+   * sets a width too.
+   */
+  private textWidth(pageId: string, a: TextAnnot) {
+    const doc = this.getDoc();
+    const update = (wrap: number | undefined) => {
+      const now = doc?.annots(pageId).find((x) => x.id === a.id);
+      if (!doc || now?.type !== 'text') return;
+      const next: TextAnnot = { ...now, wrap };
+      if (wrap === undefined) delete next.wrap;
+      doc.updateAnnot(pageId, next);
+      doc.commit();
+    };
+    const box = h('input', {
+      class: 'number', type: 'number', min: String(MIN_TEXT_WIDTH), max: '2000', step: '1',
+      value: a.wrap ? String(Math.round(a.wrap)) : '', placeholder: t('Auto'), title: t('Width in points'),
+    });
+    box.addEventListener('change', () => {
+      const n = Number(box.value);
+      update(box.value.trim() && n > 0 ? Math.max(MIN_TEXT_WIDTH, n) : undefined);
+    });
+    const fit = this.segmented(
+      [{ label: t('Fit the text'), value: 'auto' }, { label: t('Wrap'), value: 'wrap' }],
+      a.wrap ? 'wrap' : 'auto',
+      (mode) => update(mode === 'auto' ? undefined : a.wrap ?? Math.max(MIN_TEXT_WIDTH, Math.round(measureText(a).width))),
+    );
+    return this.section(msg('Width'), fit, a.wrap ? h('div', { class: 'insp-row' }, box, h('span', { class: 'insp-unit' }, t('pt'))) : null);
   }
 
   private actionButton(iconName: string, label: string, fn: () => void, options: { danger?: boolean; hint?: string } = {}) {

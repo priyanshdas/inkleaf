@@ -173,6 +173,19 @@ function applyTheme(setting: ThemeSetting) {
 
 const MAX_RECENT = 12;
 
+/**
+ * Where the Open dialog starts: the folder the last file was picked from in
+ * it, or else the folder of the last file opened any way, if it's still there.
+ */
+function openFolder(): string | undefined {
+  const saved = readJson<{ openFolder?: unknown }>(settingsFile(), {}).openFolder;
+  const recent = recentList()[0]?.path;
+  for (const folder of [saved, recent && path.dirname(recent)]) {
+    if (typeof folder === 'string' && folder && existsSync(folder)) return folder;
+  }
+  return undefined;
+}
+
 function recentList(): RecentFile[] {
   return readJson<RecentFile[]>(recentFile(), []).filter((r) => r && typeof r.path === 'string');
 }
@@ -665,16 +678,29 @@ function registerIpc() {
     const ctx = contextFor(event.sender);
     const result = await dialog.showOpenDialog(ctx.win, {
       title: t('Open'),
-      properties: ['openFile'],
+      // Ctrl-click or Shift-click picks several, and each opens in its own tab
+      properties: ['openFile', 'multiSelections'],
+      defaultPath: openFolder(),
       filters: [
         { name: t('PDFs and files InkLeaf PDF can convert'), extensions: ['pdf', ...CONVERTIBLE] },
         { name: t('PDF documents'), extensions: ['pdf'] },
       ],
     });
-    if (result.canceled || !result.filePaths[0]) return null;
-    const file = await readPdf(result.filePaths[0]);
-    if (file.path) ctx.allowedPaths.add(file.path);
-    return file;
+    const files: OpenedFile[] = [];
+    const failed: { name: string; message: string }[] = [];
+    if (result.canceled || !result.filePaths.length) return { files, failed };
+    // next time, the dialog starts here (even after a restart)
+    writeJson(settingsFile(), { ...readJson(settingsFile(), {}), openFolder: path.dirname(result.filePaths[0]) });
+    for (const filePath of result.filePaths) {
+      try {
+        const file = await readPdf(filePath);
+        if (file.path) ctx.allowedPaths.add(file.path);
+        files.push(file);
+      } catch (err) {
+        failed.push({ name: path.basename(filePath), message: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    return { files, failed };
   });
 
   ipcMain.handle('file:open-path', async (event, filePath: string) => {
@@ -1126,6 +1152,18 @@ function registerIpc() {
     else if (command === 'copy') wc.copy();
     else if (command === 'cut') wc.cut();
     else if (command === 'paste') wc.paste();
+    else if (command === 'selectAll') wc.selectAll();
+  });
+
+  // keys you've changed, for the Mac's menu bar (elsewhere there's no menu bar)
+  ipcMain.on('menu:shortcuts', (_event, keys: unknown) => {
+    if (process.platform !== 'darwin' || !keys || typeof keys !== 'object') return;
+    const clean: Record<string, string | null> = {};
+    for (const [command, key] of Object.entries(keys as Record<string, unknown>)) {
+      if (typeof command !== 'string' || command.length > 40) continue;
+      if (key === null || (typeof key === 'string' && key.length < 40 && /^[\w+=\-,./\\;'`[\]]+$/.test(key))) clean[command] = key as string | null;
+    }
+    buildMenu((command, win) => runWindowCommand(command, win), clean);
   });
 
   ipcMain.on('window:ready', (event) => {

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { clearPageText, holdToSelect, onTextMarks, selectedLines, selectWordAt, startTextSelect } from './text-select';
 import type { EditorDoc } from './document';
-import { annotBounds, clockwiseDegrees, dragHandle, handlesFor, hitTest, moveAnnot, newId, normBox, Point, simplifyStroke, turnHandle, turnImage } from './geometry';
+import { annotBounds, clockwiseDegrees, dragHandle, handlesFor, hitTest, inkStrokes, moveAnnot, newId, normBox, Point, rubOut, strokeAt, tidyStroke, turnHandle, turnImage, withStrokes } from './geometry';
 import { turnGuide } from './render';
 import { DEFAULT_STYLES, LINE_COLOUR, loadStyles, saveStyles, ToolStyles } from './styles';
 import { TextEditor } from './text-editor';
 import { originalFamily, replacementFor, runAt, runBox, textRuns, within } from './text-finder';
 import { lineWidth } from './fonts';
-import type { Annot, Box, FieldAnnot, FieldKind, ImageAnnot, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool } from './types';
+import type { Annot, Box, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool } from './types';
 import { isModalOpen } from './ui';
 import type { PageView, Viewer } from './viewer';
 
@@ -16,7 +16,7 @@ type Drag =
   | { kind: 'move'; view: PageView; original: Annot; start: Point; moved: boolean; editOnClick?: boolean }
   | { kind: 'handle'; view: PageView; original: Annot; index: number }
   | { kind: 'turn'; view: PageView; original: ImageAnnot; centre: Point; start: number }
-  | { kind: 'ink'; view: PageView; id: string; points: Point[] }
+  | { kind: 'ink'; view: PageView; id: string; points: Point[]; pressure: number[] | null; base: InkAnnot | null }
   | { kind: 'box'; view: PageView; id: string; start: Point }
   | { kind: 'line'; view: PageView; id: string; start: Point }
   | { kind: 'erase'; view: PageView; erased: number }
@@ -48,6 +48,8 @@ export interface Placement {
 }
 
 const BOX_TOOLS = new Set<Tool>(['highlight', 'rect', 'ellipse', 'whiteout', 'redact', 'field']);
+/** A pen stroke started within this long (ms) of the last one, close to it, joins it as one mark. */
+const JOIN_MS = 1500;
 
 export interface Selection {
   pageId: string;
@@ -75,6 +77,10 @@ export class Editor extends EventTarget {
 
   private drag: Drag | null = null;
   private spaceDown = false;
+  /** The last handwriting mark and when its last stroke ended, so the next stroke close by can join it. */
+  private lastInk: { pageId: string; id: string; at: number } | null = null;
+  /** Set once a pen (stylus) is used: from then on a finger on the page moves it instead of drawing. */
+  private penSeen = false;
   private toolBeforeSpace: Tool | null = null;
   private clipboard: { annot: Annot; pasteCount: number } | null = null;
   private hoverOutline: HTMLDivElement | null = null;
@@ -106,10 +112,11 @@ export class Editor extends EventTarget {
    * Marks the selected words of the PDF: a highlight over each line of them,
    * or a line under or through them. One mark for each page they're on.
    */
-  markSelectedText(kind: MarkupKind): boolean {
+  markSelectedText(kind: MarkupKind, colour?: string): boolean {
     const doc = this.doc;
     if (!doc || !this.canUseTool('highlight')) return false;
-    const color = kind === 'highlight' ? this.styles.highlight.color : LINE_COLOUR;
+    // a style shortcut brings its own colour; otherwise the Highlight tool's, or the usual line colour
+    const color = colour ?? (kind === 'highlight' ? this.styles.highlight.color : LINE_COLOUR);
     let last: { pageId: string; id: string } | null = null;
     for (const { page, lines } of selectedLines()) {
       const view = this.viewer.viewAt(page);
@@ -510,7 +517,9 @@ export class Editor extends EventTarget {
       if (doc) this.startPan(e);
       return;
     }
-    if (e.button !== 0) return;
+    // the eraser end of a pen rubs out, whatever the tool
+    const penEraser = e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) !== 0);
+    if (e.button !== 0 && !penEraser) return;
     if ((e.target as HTMLElement).closest(TYPED_INTO)) return;
 
     const view = this.viewer.viewAt(e.target);
@@ -527,7 +536,8 @@ export class Editor extends EventTarget {
     const pageId = view.ref.id;
     const capture = () => this.viewer.container.setPointerCapture(e.pointerId);
 
-    switch (this.tool) {
+    const tool: Tool = penEraser ? 'eraser' : this.tool;
+    switch (tool) {
       case 'hand':
         this.startPan(e);
         return;
@@ -583,12 +593,30 @@ export class Editor extends EventTarget {
       }
 
       case 'pen': {
+        if (e.pointerType === 'pen') this.penSeen = true;
+        // once a pen is in use, a hand resting on the screen moves the page instead of drawing
+        if (e.pointerType === 'touch' && this.penSeen) {
+          this.startPan(e);
+          return;
+        }
         const s = this.styles.pen;
-        const id = newId('ink');
-        doc.addAnnot(pageId, { id, type: 'ink', points: [[ux, uy]], color: s.color, width: s.width, opacity: s.opacity });
-        this.drag = { kind: 'ink', view, id, points: [[ux, uy]] };
+        const points: Point[] = [[ux, uy]];
+        // a pen says how hard it's pressed; a mouse or finger doesn't
+        const pressure = e.pointerType === 'pen' ? [e.pressure || 0.5] : null;
+        // a stroke started soon after the last one, close to it, joins it as one mark
+        const base = this.joinableInk(view, ux, uy);
+        let id: string;
+        if (base) {
+          id = base.id;
+        } else {
+          id = newId('ink');
+          doc.addAnnot(pageId, { id, type: 'ink', points, ...(pressure ? { pressure } : {}), color: s.color, width: s.width, opacity: s.opacity });
+        }
+        this.drag = { kind: 'ink', view, id, points, pressure, base };
         this.viewer.beginLive(pageId, id);
+        if (base) this.showStroke(this.drag, { points, ...(pressure ? { pressure } : {}) }, true);
         capture();
+        e.preventDefault();
         return;
       }
 
@@ -596,7 +624,7 @@ export class Editor extends EventTarget {
       case 'arrow': {
         const s = this.styles.line;
         const id = newId('ln');
-        doc.addAnnot(pageId, { id, type: this.tool, x1: ux, y1: uy, x2: ux, y2: uy, color: s.color, width: s.width });
+        doc.addAnnot(pageId, { id, type: tool, x1: ux, y1: uy, x2: ux, y2: uy, color: s.color, width: s.width });
         this.drag = { kind: 'line', view, id, start: [ux, uy] };
         this.viewer.beginLive(pageId, id);
         capture();
@@ -604,6 +632,14 @@ export class Editor extends EventTarget {
       }
 
       case 'text': {
+        // the selected box's ends make it wider or narrower
+        const handle = this.handleAt(view, e.clientX, e.clientY);
+        if (handle >= 0) {
+          this.drag = { kind: 'handle', view, original: this.selectedAnnot()!, index: handle };
+          this.viewer.beginLive(pageId, this.selection!.id);
+          capture();
+          return;
+        }
         // press on a text box: drag moves it, a plain click types in it
         const existing = this.topmostAt(view, ux, uy, (a) => a.type === 'text' || a.type === 'replace');
         if (existing) {
@@ -615,13 +651,7 @@ export class Editor extends EventTarget {
           this.select(null);
           return; // first click away from a selected box just lets go of it
         }
-        const s = this.styles.text;
-        const angle = doc.displayRotation(view.ref);
-        // put the caret where the click was, roughly centred on the line
-        const [ox, oy] = this.viewer.toUser(view, e.clientX - 2, e.clientY - s.size * this.viewer.scale * 0.6);
-        const annot: TextAnnot = { id: newId('txt'), type: 'text', x: ox, y: oy, angle, text: '', ...s };
-        doc.addAnnot(pageId, annot);
-        this.text.start(view, annot, { isNew: true });
+        this.newTextAt(view, e.clientX, e.clientY);
         e.preventDefault();
         return;
       }
@@ -781,12 +811,75 @@ export class Editor extends EventTarget {
     e.preventDefault();
   }
 
+  /**
+   * The Eraser: takes away the stroke of handwriting it touches (not the
+   * whole word it's part of), or any other mark it touches. Set to rub out
+   * only part, it takes away just the bits of handwriting it passes over.
+   */
   private eraseAt(view: PageView, ux: number, uy: number) {
-    const hit = this.topmostAt(view, ux, uy);
-    if (hit && this.drag?.kind === 'erase') {
-      this.doc!.removeAnnot(view.ref.id, hit.id);
-      this.drag.erased++;
+    const doc = this.doc;
+    if (!doc || this.drag?.kind !== 'erase') return;
+    const pageId = view.ref.id;
+    const { mode, size } = this.styles.eraser;
+    if (mode === 'part') {
+      for (const a of doc.annots(pageId)) {
+        if (a.type !== 'ink') continue;
+        const rest = rubOut(a, ux, uy, size / 2);
+        if (rest === a) continue;
+        if (rest) doc.updateAnnot(pageId, rest);
+        else doc.removeAnnot(pageId, a.id);
+        this.drag.erased++;
+      }
+      return;
     }
+    const hit = this.topmostAt(view, ux, uy);
+    if (!hit) return;
+    if (hit.type === 'ink') {
+      const k = strokeAt(hit, ux, uy, this.tolerance());
+      const rest = withStrokes(hit, inkStrokes(hit).filter((_, i) => i !== k));
+      if (rest) doc.updateAnnot(pageId, rest);
+      else doc.removeAnnot(pageId, hit.id);
+    } else {
+      doc.removeAnnot(pageId, hit.id);
+    }
+    this.drag.erased++;
+  }
+
+  /** Puts the stroke being drawn into its mark, as it is so far; `quiet` while drawing, so only the page repaints. */
+  private showStroke(drag: Extract<Drag, { kind: 'ink' }>, stroke: InkStroke, quiet: boolean) {
+    const doc = this.doc;
+    const pageId = drag.view.ref.id;
+    const a = doc?.annots(pageId).find((x) => x.id === drag.id);
+    if (!doc || a?.type !== 'ink') return;
+    const next = withStrokes(a, drag.base ? [...inkStrokes(drag.base), stroke] : [stroke]);
+    if (!next) return;
+    doc.updateAnnot(pageId, next, { quiet });
+    if (quiet) this.viewer.redraw([pageId]);
+  }
+
+  /** The pen is lifted: the stroke is tidied up and kept (one undo step each). */
+  private finishInk(drag: Extract<Drag, { kind: 'ink' }>) {
+    const doc = this.doc;
+    if (!doc) return;
+    this.showStroke(drag, tidyStroke({ points: drag.points, ...(drag.pressure ? { pressure: drag.pressure } : {}) }, 0.35), false);
+    doc.commit();
+    this.lastInk = { pageId: drag.view.ref.id, id: drag.id, at: performance.now() };
+  }
+
+  /**
+   * The handwriting mark a new stroke here would join: the last one written,
+   * if it was moments ago, near here, and in the same pen. So a word or a sum
+   * is one mark, not one for every lift of the pen.
+   */
+  private joinableInk(view: PageView, ux: number, uy: number): InkAnnot | null {
+    const last = this.lastInk;
+    if (!last || last.pageId !== view.ref.id || performance.now() - last.at > JOIN_MS) return null;
+    const a = this.doc?.annots(last.pageId).find((x) => x.id === last.id);
+    const s = this.styles.pen;
+    if (a?.type !== 'ink' || a.color !== s.color || a.width !== s.width || a.opacity !== s.opacity) return null;
+    const b = annotBounds(a);
+    const reach = Math.max(36, s.width * 15);
+    return ux > b.x - reach && ux < b.x + b.w + reach && uy > b.y - reach && uy < b.y + b.h + reach ? a : null;
   }
 
   private onPointerMove(e: PointerEvent) {
@@ -841,17 +934,24 @@ export class Editor extends EventTarget {
         break;
       }
       case 'handle':
-        doc.updateAnnot(pageId, dragHandle(drag.original, drag.index, ux, uy, drag.original.type === 'image' ? !e.shiftKey : e.shiftKey));
+        // pictures and handwriting keep their shape unless Shift is held; boxes the other way round
+        doc.updateAnnot(pageId, dragHandle(drag.original, drag.index, ux, uy, drag.original.type === 'image' || drag.original.type === 'ink' ? !e.shiftKey : e.shiftKey));
         break;
       case 'ink': {
-        // coalesced events give a smoother line on fast strokes
+        // every sample since the last event (fast writing has many), so letters stay joined and curves stay round
         const events = e.getCoalescedEvents?.() ?? [e];
         for (const ev of events.length ? events : [e]) {
           drag.points.push(this.viewer.toUser(view, ev.clientX, ev.clientY));
+          drag.pressure?.push(ev.pressure || 0.5);
         }
-        const a = doc.annots(pageId).find((x) => x.id === drag.id);
-        // the same array grows during the stroke; it is replaced by a simplified copy on release
-        if (a?.type === 'ink') doc.updateAnnot(pageId, { ...a, points: drag.points });
+        // and a little of where the pen is about to go, drawn now and
+        // replaced by where it really goes, so the ink keeps up with the tip
+        const ahead = (e.getPredictedEvents?.() ?? []).slice(0, 2).map((ev) => this.viewer.toUser(view, ev.clientX, ev.clientY));
+        const lastPress = drag.pressure?.[drag.pressure.length - 1] ?? 0.5;
+        this.showStroke(drag, {
+          points: [...drag.points, ...ahead],
+          ...(drag.pressure ? { pressure: [...drag.pressure, ...ahead.map(() => lastPress)] } : {}),
+        }, true);
         break;
       }
       case 'box': {
@@ -881,7 +981,8 @@ export class Editor extends EventTarget {
         break;
       }
       case 'erase':
-        this.eraseAt(view, ux, uy);
+        // every sample, so a quick rub doesn't skip over strokes
+        for (const ev of e.getCoalescedEvents?.() ?? [e]) this.eraseAt(view, ...this.viewer.toUser(view, ev.clientX, ev.clientY));
         break;
       case 'crop': {
         const [ax, ay] = this.viewer.toLocal(view, drag.start[0], drag.start[1]);
@@ -937,14 +1038,9 @@ export class Editor extends EventTarget {
       case 'erase':
         doc.commit();
         break;
-      case 'ink': {
-        const a = doc.annots(pageId).find((x) => x.id === drag.id);
-        if (a?.type === 'ink') {
-          doc.updateAnnot(pageId, { ...a, points: simplifyStroke(drag.points, 0.35) });
-          doc.commit();
-        }
+      case 'ink':
+        this.finishInk(drag);
         break;
-      }
       case 'box': {
         const a = doc.annots(pageId).find((x) => x.id === drag.id);
         const tooSmall = !a || !('w' in a) || a.w * this.viewer.scale < 4 || a.h * this.viewer.scale < 4;
@@ -980,14 +1076,28 @@ export class Editor extends EventTarget {
   cancelDrag() {
     turnGuide.active = false;
     if (this.drag?.kind === 'crop') this.drag.el.remove();
+    // a stroke the system interrupted keeps what was written so far
+    else if (this.drag?.kind === 'ink') this.finishInk(this.drag);
     else if (this.drag && this.drag.kind !== 'pan') this.doc?.revert();
     this.drag = null;
     this.viewer.endLive();
     this.viewer.container.classList.remove('panning');
   }
 
+  /** Opens a new, empty text box with the caret where the pointer is, in the Text tool's style. */
+  private newTextAt(view: PageView, clientX: number, clientY: number) {
+    const doc = this.doc!;
+    const s = this.styles.text;
+    const angle = doc.displayRotation(view.ref);
+    // put the caret where the click was, roughly centred on the line
+    const [ox, oy] = this.viewer.toUser(view, clientX - 2, clientY - s.size * this.viewer.scale * 0.6);
+    const annot: TextAnnot = { id: newId('txt'), type: 'text', x: ox, y: oy, angle, text: '', ...s };
+    doc.addAnnot(view.ref.id, annot);
+    this.text.start(view, annot, { isNew: true });
+  }
+
   private onDoubleClick(e: MouseEvent) {
-    if (this.tool !== 'select' || !this.doc) return;
+    if (this.tool !== 'select' || !this.doc || (e.target as HTMLElement).closest(TYPED_INTO)) return;
     const view = this.viewer.viewAt(e.target);
     if (!view?.viewport) return;
     const [ux, uy] = this.viewer.toUser(view, e.clientX, e.clientY);
@@ -997,8 +1107,20 @@ export class Editor extends EventTarget {
       this.text.start(view, hit);
       return;
     }
-    // a double-click on the page's own words picks the whole word
-    if (!this.topmostAt(view, ux, uy)) selectWordAt(e);
+    if (this.topmostAt(view, ux, uy)) return;
+    // a double-click on the page's own words picks the whole word; on an
+    // empty part of the page it starts a text box there, and once you've
+    // typed you're back to selecting (the tool never changed)
+    if (selectWordAt(e) || this.onPageWords(e)) return;
+    window.getSelection()?.removeAllRanges();
+    this.newTextAt(view, e.clientX, e.clientY);
+    e.preventDefault();
+  }
+
+  /** Whether a point is on the page's own words (between two of them counts). */
+  private onPageWords(e: MouseEvent): boolean {
+    const under = document.elementsFromPoint(e.clientX, e.clientY);
+    return under.some((el) => el.matches('.page-text-layer span') && el.textContent?.trim());
   }
 
   // --- hover feedback -------------------------------------------------------------
@@ -1027,13 +1149,16 @@ export class Editor extends EventTarget {
       const onTurn = !!this.turnHandleAt(view, e.clientX, e.clientY);
       const onHandle = !onTurn && this.handleAt(view, e.clientX, e.clientY) >= 0;
       const onAnnot = !onTurn && !onHandle && !!this.topmostAt(view, ux, uy);
-      container.dataset.hover = onTurn ? 'turn' : onHandle ? 'handle' : onAnnot ? 'annot' : '';
+      // a text box's handles only make it wider or narrower
+      const sideways = onHandle && this.selectedAnnot()?.type === 'text';
+      container.dataset.hover = onTurn ? 'turn' : sideways ? 'side' : onHandle ? 'handle' : onAnnot ? 'annot' : '';
       return;
     }
 
     if (this.tool === 'text' || this.tool === 'edit-text') {
       const onText = !this.text.active && !!this.topmostAt(view, ux, uy, (a) => a.type === 'text' || a.type === 'replace');
-      container.dataset.hover = onText ? 'annot' : '';
+      const onEnd = this.tool === 'text' && !this.text.active && this.handleAt(view, e.clientX, e.clientY) >= 0;
+      container.dataset.hover = onEnd ? 'side' : onText ? 'annot' : '';
       if (this.tool === 'text') return;
     }
 
@@ -1108,20 +1233,8 @@ export class Editor extends EventTarget {
       return;
     }
 
-    // copy/cut/paste/undo arrive through the menu (see app.ts) so they work
-    // the same whether or not the menu swallows the keystroke
-    if (mod) return;
-
-    if (e.altKey || !this.doc) return;
-    const tools: Record<string, Tool> = {
-      v: 'select', h: 'hand', t: 'text', e: 'edit-text', p: 'pen', m: 'highlight',
-      r: 'rect', o: 'ellipse', l: 'line', a: 'arrow', w: 'whiteout', b: 'redact', x: 'eraser', n: 'note', k: 'stamp',
-    };
-    const tool = tools[e.key.toLowerCase()];
-    if (tool) {
-      e.preventDefault();
-      this.setTool(tool);
-    }
+    // copy/cut/paste/undo arrive through the menu, and the tools' letters
+    // through the shortcuts (see app.ts), so they can be changed
   }
 
   private onKeyUp(e: KeyboardEvent) {

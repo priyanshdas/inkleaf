@@ -41,13 +41,13 @@ import type { EditorDoc } from './document';
 import { getFamily } from './custom-fonts';
 import {
   activeFace, BASELINE, fitsStandardFont, LINE_HEIGHT, lineOffsets, lineRuns, lineWidth, loadFontMetrics, measureText,
-  needsShaping, prepareFonts, runWidth, shape, standardFontName, textLines, TextRun,
+  needsShaping, prepareFonts, runWidth, shape, standardFontName, boxLines, TextRun,
 } from './fonts';
 import type { Face } from './custom-fonts';
-import { annotBounds, frameToUser, imageLocalSize, markupStroke, rotateVec, spotOnPage, tints } from './geometry';
+import { annotBounds, frameToUser, imageLocalSize, inkStrokes, markupStroke, Point, pressedWidth, rotateVec, spotOnPage, tints } from './geometry';
 import { decorTexts } from './decor';
 import { arrowHead, STAMP_BASELINE, stampLayout, TEXT_PAD, UNDERLINE_OFFSET, UNDERLINE_THICKNESS } from './render';
-import type { Annot, Box, FieldAnnot, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
+import type { Annot, Box, FieldAnnot, InkStroke, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
 import { PDF_LIB_STEP } from './pdf';
 import { saveXfa, xfaOf, xfaUnsaveable } from './xfa';
 
@@ -102,24 +102,41 @@ const n3 = (v: number) => String(Math.round(v * 1000) / 1000);
  * Writing the commands directly is several times faster than handing pdf-lib
  * an SVG path to parse.
  */
-function inkOperators(points: [number, number][], c: RGB, width: number): PDFOperator {
-  let out = `q ${n3(c.red)} ${n3(c.green)} ${n3(c.blue)} RG ${n3(width)} w 1 J 1 j ${n1(points[0][0])} ${n1(points[0][1])} m`;
-  if (points.length === 1) {
-    out += ` ${n1(points[0][0] + 0.01)} ${n1(points[0][1])} l`;
-  } else {
-    let [px, py] = points[0];
-    for (let i = 1; i < points.length - 1; i++) {
-      const [cx, cy] = points[i];
-      const ex = (cx + points[i + 1][0]) / 2, ey = (cy + points[i + 1][1]) / 2;
-      // quadratic (p, c, e) as a cubic: control points 2/3 of the way to c
-      out += `\n${n1(px + (2 / 3) * (cx - px))} ${n1(py + (2 / 3) * (cy - py))} ${n1(ex + (2 / 3) * (cx - ex))} ${n1(ey + (2 / 3) * (cy - ey))} ${n1(ex)} ${n1(ey)} c`;
-      px = ex;
-      py = ey;
+function inkOperators(strokes: InkStroke[], c: RGB, width: number): PDFOperator {
+  let out = `q ${n3(c.red)} ${n3(c.green)} ${n3(c.blue)} RG ${n3(width)} w 1 J 1 j`;
+  // quadratic (p, q, e) as a cubic: control points 2/3 of the way to q
+  const curve = ([px, py]: Point, [qx, qy]: Point, [ex, ey]: Point) =>
+    `${n1(px + (2 / 3) * (qx - px))} ${n1(py + (2 / 3) * (qy - py))} ${n1(ex + (2 / 3) * (qx - ex))} ${n1(ey + (2 / 3) * (qy - ey))} ${n1(ex)} ${n1(ey)} c`;
+  for (const { points, pressure } of strokes) {
+    if (!points.length) continue;
+    const start = `${n1(points[0][0])} ${n1(points[0][1])} m`;
+    if (points.length === 1) {
+      out += `\n${pressure ? `${n3(pressedWidth(width, pressure[0]))} w ` : ''}${start} ${n1(points[0][0] + 0.01)} ${n1(points[0][1])} l S`;
+      continue;
     }
+    const mid = (i: number): Point => [(points[i][0] + points[i + 1][0]) / 2, (points[i][1] + points[i + 1][1]) / 2];
     const last = points[points.length - 1];
-    out += `\n${n1(last[0])} ${n1(last[1])} l`;
+    if (pressure) {
+      // each piece stroked on its own, as wide as the pressure at its middle
+      let from = points[0];
+      for (let i = 1; i < points.length - 1; i++) {
+        const to = mid(i);
+        out += `\n${n3(pressedWidth(width, pressure[i]))} w ${n1(from[0])} ${n1(from[1])} m ${curve(from, points[i], to)} S`;
+        from = to;
+      }
+      out += `\n${n3(pressedWidth(width, pressure[points.length - 1]))} w ${n1(from[0])} ${n1(from[1])} m ${n1(last[0])} ${n1(last[1])} l S`;
+      continue;
+    }
+    out += `\n${start}`;
+    let from = points[0];
+    for (let i = 1; i < points.length - 1; i++) {
+      const to = mid(i);
+      out += `\n${curve(from, points[i], to)}`;
+      from = to;
+    }
+    out += `\n${n1(last[0])} ${n1(last[1])} l S`;
   }
-  return rawOperators(`${out} S Q`);
+  return rawOperators(`${out} Q`);
 }
 
 /** Pen strokes as an SVG path in pdf-lib's flipped-y convention. */
@@ -210,7 +227,7 @@ class Writer {
    * scripts shaped glyph by glyph.
    */
   private async drawMixedText(page: PDFPage, a: Annot & TextStyle & { x: number; y: number; angle: number }) {
-    const lines = textLines(a.text);
+    const lines = boxLines(a);
     const { width, height } = measureText(a);
     const offsets = lineOffsets(a, width);
     const opacity = a.opacity ?? 1;
@@ -379,7 +396,7 @@ class Writer {
       return this.drawMixedText(page, a);
     }
     const { font, fakeBold, fakeItalic } = await this.font(a);
-    const lines = textLines(a.text);
+    const lines = boxLines(a);
     const { width, height } = measureText(a);
     const offsets = lineOffsets(a, width);
     const opacity = a.opacity ?? 1;
@@ -428,20 +445,23 @@ class Writer {
   async draw(page: PDFPage, a: Annot) {
     switch (a.type) {
       case 'ink':
+        // all of a mark's strokes go in one run of drawing commands
         if (a.opacity >= 1) {
-          page.pushOperators(inkOperators(a.points, color(a.color), a.width));
+          page.pushOperators(inkOperators(inkStrokes(a), color(a.color), a.width));
           break;
         }
         // see-through ink needs a graphics state, which pdf-lib's path
-        // drawing sets up for us
-        page.drawSvgPath(strokePath(a.points), {
-          x: 0,
-          y: 0,
-          borderColor: color(a.color),
-          borderWidth: a.width,
-          borderOpacity: a.opacity,
-          borderLineCap: LineCapStyle.Round,
-        });
+        // drawing sets up for us (and keeps one width, as on screen)
+        for (const stroke of inkStrokes(a)) {
+          page.drawSvgPath(strokePath(stroke.points), {
+            x: 0,
+            y: 0,
+            borderColor: color(a.color),
+            borderWidth: a.width,
+            borderOpacity: a.opacity,
+            borderLineCap: LineCapStyle.Round,
+          });
+        }
         break;
       case 'line':
         page.drawLine({
