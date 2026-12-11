@@ -3,3 +3,4 @@
 *.ppm
 /android/jniLibs/
 /build/
+/Claude outputs/

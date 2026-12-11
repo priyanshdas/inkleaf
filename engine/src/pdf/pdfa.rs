@@ -528,6 +528,7 @@ pub fn to_pdfa(bytes: &[u8], title: &str, liberation: &Path) -> CoreResult<PdfA>
     // a plain cross-reference table, the most widely readable form
     doc.version = "1.7".into();
     let mut bytes = Vec::new();
+    crate::pdf::clean_trailer(&mut doc);
     doc.save_to(&mut bytes).map_err(|e| format!("Couldn't write the PDF/A file: {e}"))?;
     Ok(PdfA { bytes, warnings: warnings.into_iter().collect(), fonts_embedded })
 }

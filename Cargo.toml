@@ -1,6 +1,10 @@
 [workspace]
 resolver = "2"
-members = ["engine", "android"]
+members = ["engine", "android", "desktop"]
+# A plain `cargo build`, `test` or `clippy` covers the engine and Android's
+# layer; the desktop app (GPUI, with its own system needs) is built by name:
+# cargo run -p inkleaf-desktop
+default-members = ["engine", "android"]
 
 [workspace.package]
 edition = "2021"
@@ -12,3 +16,12 @@ opt-level = 3
 lto = true
 codegen-units = 1
 strip = true
+
+# Debug builds: little debug info (it's most of the disk a build takes), and
+# other people's crates built optimised so pages still draw quickly.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false

@@ -1,68 +1,54 @@
 # InkLeaf PDF desktop app
 
-The Windows and Linux app, in C++ with Qt Widgets (Qt 6.12 LTS), on top of
-the engine in `../engine`. It looks like 3.x: the green title bar with a tab
-for each PDF, the ribbon or the classic toolbar and rail, the sidebar and
-the properties panel, in Instrument Sans with 3.x's Lucide icons.
+The Windows and Linux app, in Rust on [GPUI](https://gpui.rs) (the UI
+framework from the Zed editor), calling the engine in `../engine`
+directly. It looks like 3.x: the green title bar with a tab for each PDF,
+the ribbon, the pages, the status bar, in Instrument Sans with 3.x's
+Lucide icons. The buttons and boxes are InkLeaf's own, drawn with GPUI.
 
 ## Building on Windows
 
-You need Qt 6.12 (the "MSVC 2022 64-bit" part), Visual Studio 2022 or its
-Build Tools with "Desktop development with C++", Rust, and Node. In
-PowerShell, from the repo folder:
+You need Rust (the version in `rust-toolchain.toml` installs itself),
+Visual Studio 2022 or its Build Tools with "Desktop development with C++"
+(for the linker and the Windows SDK), and Node. In PowerShell, from the
+repo folder:
 
 ```powershell
-node tools/fetch-pdfium.mjs        # once; skip it if third_party\pdfium\win-x64 is there
-$env:Path = "C:\Qt\Tools\CMake_64\bin;" + $env:Path
-cmake -S desktop -B build\desktop -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="C:\Qt\6.12.1\msvc2022_64"
-cmake --build build\desktop --config Release
-& "build\desktop\Release\InkLeaf PDF.exe"
+node tools/fetch-pdfium.mjs
+cargo run -p inkleaf-desktop
 ```
 
-Run them one at a time. The `$env:Path` line puts the CMake that came with
-Qt within reach; it lasts for that PowerShell window only. Write the Qt
-folder out in full (with its exact version): with two Qt versions
-installed, a pattern like `6.12.*` matches both and CMake finds neither.
-If a set-up step fails, delete `build\desktop` before trying again.
+Run them one at a time. Skip the first if `third_party\pdfium\win-x64` is
+there already. The first build takes a while (GPUI is big); later ones
+only rebuild what changed. A PDF to open can go on the end:
+`cargo run -p inkleaf-desktop -- "C:\path\to\file.pdf"`.
 
-The build also builds the engine (with cargo) and puts the engine,
-pdfium.dll and Qt's own DLLs next to the program, so it starts from a
-double click too. The first build takes a few minutes; later ones only
-rebuild what changed.
+The program ends up in `target\debug\inkleaf-pdf.exe`, with `pdfium.dll`
+next to it, so it also starts from a double click. For the small, fast
+build to hand out, use `cargo build -p inkleaf-desktop --release` (much
+slower to build) and find it in `target\release`.
 
 ## Building on Linux
 
-With Qt 6.12 from the Qt installer (or 6.8 or newer from your packages):
-
 ```sh
+sudo apt install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev libx11-xcb-dev libxcb-xkb-dev libxcb-randr0-dev
 node tools/fetch-pdfium.mjs
-cmake -S desktop -B build/desktop -G Ninja -DCMAKE_PREFIX_PATH=$HOME/Qt/6.12.1/gcc_64
-cmake --build build/desktop
-build/desktop/inkleaf-pdf
+cargo run -p inkleaf-desktop
 ```
 
 ## How it's put together
 
 | File | What it does |
 |---|---|
-| `main.cpp` | Starts Qt, loads the font and pdfium, opens the window |
-| `engine.*` | A thin C++ face for the engine's C interface |
-| `renderer.*` | Draws pages in the background, the visible ones first |
-| `theme.*` | 3.x's colours (light and dark), the stylesheet, tinted icons |
-| `commands.*` | Every command by name, as 3.x's `data-command`; all buttons point at these |
-| `titlebar.*` | The green bar and the folder-style document tabs |
-| `ribbon.*` | The ribbon, with 3.x's tabs and groups |
-| `toolbars.*` | The classic command bar and rail, the status bar, the page and zoom boxes |
-| `pageview.*` | The pages of one document: layout, zoom, tiles, scrolling |
-| `thumbnails.*` | The sidebar's page thumbnails |
-| `welcome.*` | The start screen and the recent files list |
-| `mainwindow.*` | Puts it all together and wires the commands |
-
-Buttons for things that aren't built yet are there but greyed out, so the
-window has its full shape while the rest is filled in.
-
-## Licences
-
-Instrument Sans (`assets/fonts`) is under the SIL Open Font License
-(`assets/fonts/OFL.txt`). The Lucide icons (`assets/icons`) are under the
-ISC licence (`assets/icons/LICENSE`).
+| `main.rs` | Starts PDFium, loads the font and settings, opens the window |
+| `workspace.rs` | The window: tabs, ribbon, pages, status bar; runs every command |
+| `titlebar.rs` | The green bar, the folder-style document tabs, the window buttons |
+| `ribbon.rs` | The ribbon, with 3.x's tabs and groups |
+| `welcome.rs` | The start screen and the recent files |
+| `pageview.rs` | The pages of one document: layout, zoom, scrolling, drawing them in the background |
+| `document.rs` | One open PDF: the engine's editor and its page list |
+| `commands.rs` | Every command by name, as 3.x's `data-command`; all buttons point at these |
+| `theme.rs` | 3.x's colours, light and dark |
+| `settings.rs` | What's remembered between runs (theme, ribbon tab, recent files) |
+| `ui.rs` | Icons, tooltips, the built-in files and the font |
+| `build.rs` | Builds the icons and fonts in, puts PDFium next to the program, adds the Windows icon |

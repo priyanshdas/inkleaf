@@ -33,15 +33,77 @@ pub struct Inspection {
 }
 
 pub(crate) fn load(bytes: &[u8], password: Option<&str>) -> CoreResult<Document> {
-    let options = LoadOptions { password: password.map(str::to_string), ..Default::default() };
-    Document::load_mem_with_options(bytes, options).map_err(|e| format!("Couldn't read this PDF: {e}"))
+    let options = || LoadOptions { password: password.map(str::to_string), ..Default::default() };
+    match Document::load_mem_with_options(bytes, options()) {
+        Ok(doc) => Ok(doc),
+        Err(first) => {
+            // Some files point back to an earlier index that isn't there (InkLeaf
+            // 4.0 before 7 Dec 2026 wrote "/Prev 0"). Other readers skip such a
+            // pointer; so do we, then try again.
+            match without_dangling_prev(bytes) {
+                Some(fixed) => Document::load_mem_with_options(&fixed, options()),
+                None => Err(first),
+            }
+            .map_err(|e| format!("Couldn't read this PDF: {e}"))
+        }
+    }
+}
+
+/// The file with every /Prev that doesn't lead to an index blanked out
+/// (same length, so nothing else moves), or None if there were none.
+fn without_dangling_prev(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut out = bytes.to_vec();
+    let mut changed = false;
+    let mut i = 0;
+    while let Some(at) = bytes[i..].windows(5).position(|w| w == b"/Prev").map(|p| p + i) {
+        i = at + 5;
+        let mut j = i;
+        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        let digits = bytes[j..].iter().take_while(|b| b.is_ascii_digit()).count();
+        let Some(offset) = std::str::from_utf8(&bytes[j..j + digits]).ok().and_then(|t| t.parse::<usize>().ok()) else {
+            continue;
+        };
+        if !index_at(bytes, offset) {
+            out[at..j + digits].fill(b' ');
+            changed = true;
+        }
+    }
+    changed.then_some(out)
+}
+
+/// True when a cross-reference table ("xref") or stream ("12 0 obj") starts at `offset`.
+fn index_at(bytes: &[u8], offset: usize) -> bool {
+    let Some(rest) = bytes.get(offset..) else { return false };
+    let rest = &rest[rest.iter().take_while(|b| b.is_ascii_whitespace()).count()..];
+    if rest.starts_with(b"xref") {
+        return true;
+    }
+    let number = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+    number > 0 && rest[number..].iter().take(16).copied().collect::<Vec<u8>>().windows(3).any(|w| w == b"obj")
+}
+
+/// A file saved in steps (an "incremental update") points back to its
+/// earlier index with /Prev. Written out whole, that pointer is stale; a
+/// reader that follows it (lopdf does) finds nothing there and gives up.
+/// Every whole-file write goes through this first.
+pub(crate) fn clean_trailer(doc: &mut Document) {
+    for key in [&b"Prev"[..], b"XRefStm"] {
+        doc.trailer.remove(key);
+    }
 }
 
 pub(crate) fn save(doc: &mut Document) -> CoreResult<Vec<u8>> {
+    clean_trailer(doc);
     let mut out = Vec::new();
     let options = SaveOptions::builder().use_object_streams(true).use_xref_streams(true).build();
     doc.save_with_options(&mut out, options)
         .map_err(|e| format!("Couldn't write the PDF: {e}"))?;
+    // Never hand back a file InkLeaf itself couldn't open again.
+    if let Err(why) = Document::load_mem(&out) {
+        return Err(format!("The PDF came out unreadable, so it wasn't saved ({why}). Please report this with the file."));
+    }
     Ok(out)
 }
 
@@ -259,6 +321,7 @@ pub fn protect_with_seed(bytes: &[u8], request: &ProtectRequest, seed: &[u8; 32]
     // classic cross-reference table: object streams would hide objects from
     // the per-object encryption some readers expect
     let mut out = Vec::new();
+    clean_trailer(&mut doc);
     doc.save_to(&mut out).map_err(|e| format!("Couldn't write the PDF: {e}"))?;
     Ok(out)
 }

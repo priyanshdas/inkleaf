@@ -324,6 +324,7 @@ pub fn wrap_locked(data: &[u8]) -> Result<Vec<u8>, String> {
     doc.trailer.set("Info", info);
     // a plain save, without object streams: the mark must be readable in the raw file
     let mut out = Vec::new();
+    crate::pdf::clean_trailer(&mut doc);
     doc.save_to(&mut out).map_err(|e| format!("Couldn't write the PDF: {e}"))?;
     Ok(out)
 }

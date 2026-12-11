@@ -1,0 +1,36 @@
+[package]
+name = "inkleaf-desktop"
+version = "4.0.0-dev"
+edition = "2024"
+license.workspace = true
+repository.workspace = true
+description = "InkLeaf PDF for Windows and Linux: the engine's pages and tools in a GPUI window."
+publish = false
+
+[[bin]]
+name = "inkleaf-pdf"
+path = "src/main.rs"
+
+[dependencies]
+inkleaf-engine = { path = "../engine" }
+gpui = "=0.3.0"
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false }
+smallvec = "1"
+futures = "0.3"
+unicode-segmentation = "1.10"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["x11", "wayland"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Storage_Xps", "Win32_System_Memory", "Win32_UI_Controls_Dialogs"] }
+raw-window-handle = "0.6"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+gpui_platform = { version = "=0.3.0", default-features = false }
+
+[build-dependencies]
+winresource = "0.1"

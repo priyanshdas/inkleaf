@@ -1,7 +1,7 @@
 # InkLeaf Native
 
-InkLeaf PDF 4.0, rebuilt as native apps: Qt Widgets on Windows and Linux,
-Jetpack Compose on Android, both on one shared engine. The rest of the
+InkLeaf PDF 4.0, rebuilt as native apps: Rust with GPUI on Windows and
+Linux, Jetpack Compose on Android, both on one shared engine. The rest of the
 InkLeaf Suite (Docs, then spreadsheets, slides and notes) will follow on
 the same engine.
 
@@ -35,14 +35,15 @@ tools/             fetch-pdfium.mjs, build-android.mjs, and the script behind ba
 PROGRESS.md        what's done and what's left, with tick boxes
 ```
 
-Still to come: `desktop/` (Qt), and the Compose app itself.
+`desktop/` is the Windows and Linux app (see its README). Still to come:
+the Compose app itself.
 
 ## How the engine fits together
 
 PDFium (the PDF engine in Chrome) draws pages. Our own code, built on
-lopdf, does everything that changes a file. Rust owns both and gives the
-apps one C interface, so the desktop app calls it directly and the Android
-app goes through a thin JNI layer. Both get the same behaviour.
+lopdf, does everything that changes a file. Rust owns both. The desktop
+app (Rust too) calls the engine directly; the Android app goes through its
+C interface and a thin JNI layer. Both get the same behaviour.
 
 PDFium isn't thread-safe, so the engine gives it a thread of its own and
 queues every call there. The apps can ask for pages from any thread. A
@@ -117,7 +118,7 @@ INKLEAF_PDFIUM=third_party/pdfium/linux-x64/lib/libpdfium.so \
 Step 1 is the shared engine. Done so far:
 
 - drawing with PDFium: any page, any zoom, InkLeaf's own crop and turns,
-  tiles for deep zoom, BGRA for Qt or RGBA for Android, cancelling, and
+  tiles for deep zoom, BGRA for the desktop or RGBA for Android, cancelling, and
   form fields (which PDFium leaves out unless asked)
 - page text with positions and fonts, for selecting, searching and editing
 - the edit model and undo, ported from 3.x's document.ts
@@ -141,7 +142,7 @@ reusing a document's own fonts for edited text, then the rest of 3.x's PDF
 logic still in TypeScript (search, compare, PDF/A, secure share, OCR text
 layer, conversion), and the Android build with its JNI layer.
 
-Then: the Qt desktop app, then the Android app.
+Then: the desktop app (GPUI), then the Android app.
 
 ## Licence
 
