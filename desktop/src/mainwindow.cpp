@@ -28,6 +28,7 @@
 
 #include "commands.h"
 #include "findbar.h"
+#include "inspector.h"
 #include "printing.h"
 #include "pageview.h"
 #include "ribbon.h"
@@ -66,7 +67,7 @@ MainWindow::MainWindow() {
     pager = new Pager(*commands, this);
     zoomBox = new ZoomBox(*commands, this);
     sidebar = makeSidebar();
-    inspector = makeInspector();
+    inspector = new Inspector(*commands, this);
     views = new QStackedWidget(this);
     welcome = new Welcome(*commands, this);
     views->addWidget(welcome);
@@ -219,13 +220,28 @@ void MainWindow::wireCommands() {
     c["mode-continuous"]->setChecked(true);
     connect(c["mode-continuous"], &QAction::triggered, this, [&c] { c["mode-continuous"]->setChecked(true); });
 
-    // the two tools that work already
-    for (const char *tool : {"tool:select", "tool:hand"}) c.ready(tool);
+    // the tools that work so far
+    for (const char *tool : {"tool:select", "tool:hand", "tool:text", "tool:pen", "tool:highlight", "tool:rect",
+                             "tool:ellipse", "tool:line", "tool:arrow", "tool:whiteout", "tool:redact", "tool:eraser"})
+        c.ready(tool);
     c["tool:select"]->setChecked(true);
     connect(c.tools(), &QActionGroup::triggered, this, [this] {
-        for (const Tab &t : tabs) t.view->setPanning(commands->currentTool() == "hand");
-        updateInspector();
+        for (const Tab &t : tabs) t.view->setTool(commands->currentTool());
+        inspector->showTool(commands->currentTool());
     });
+
+    // the properties panel restyles or deletes the selected mark
+    connect(inspector, &Inspector::restyle, this, [this](const QJsonObject &values) {
+        if (view()) view()->restyleSelected(values);
+    });
+    connect(inspector, &Inspector::deleteMark, this, [this] {
+        if (view()) view()->deleteSelected();
+    });
+
+    on("undo", [this] { undoRedo(false); });
+    on("redo", [this] { undoRedo(true); });
+    on("save", [this] { save(titleBar->tabs()->current(), false); });
+    on("save-as", [this] { save(titleBar->tabs()->current(), true); });
 }
 
 void MainWindow::updateCommands() {
@@ -238,6 +254,8 @@ void MainWindow::updateCommands() {
             if (name == "prev-page") enabled = view()->currentPage() > 0;
             if (name == "next-page") enabled = view()->currentPage() + 1 < view()->document()->pages().size();
             if (name == "copy") enabled = view()->hasSelection();
+            if (name == "undo") enabled = view()->document()->canUndo();
+            if (name == "redo") enabled = view()->document()->canRedo();
         }
         a->setEnabled(enabled);
     }
@@ -288,7 +306,18 @@ void MainWindow::openFile(const QString &path) {
     Tab tab{doc, new PageView(doc, views), new Thumbnails(doc, thumbStack)};
     views->addWidget(tab.view);
     thumbStack->addWidget(tab.thumbs);
-    tab.view->setPanning(commands->currentTool() == "hand");
+    tab.view->setTool(commands->currentTool());
+    connect(tab.view, &PageView::edited, tab.thumbs, &Thumbnails::marksChanged);
+    connect(tab.view, &PageView::edited, this, [this, doc = tab.doc.get()] {
+        for (int i = 0; i < tabs.size(); ++i)
+            if (tabs[i].doc.get() == doc) titleBar->tabs()->setDirty(i, doc->isDirty());
+        updateCommands();
+    });
+    connect(tab.view, &PageView::markSelected, this, [this, view = tab.view](const QJsonObject &mark) {
+        if (view != this->view()) return;
+        if (mark.isEmpty()) inspector->showTool(commands->currentTool());
+        else inspector->showMark(mark);
+    });
 
     connect(tab.view, &PageView::pageChanged, this, [this, view = tab.view, thumbs = tab.thumbs](int index, int count) {
         thumbs->setCurrent(index);
@@ -329,6 +358,7 @@ void MainWindow::openFile(const QString &path) {
 
 void MainWindow::closeTab(int index) {
     if (index < 0 || index >= tabs.size()) return;
+    if (!settle(index)) return;
     Tab tab = tabs.takeAt(index);
     titleBar->tabs()->remove(index);
     views->removeWidget(tab.view);
@@ -473,37 +503,98 @@ QWidget *MainWindow::makeSidebar() {
     return panel;
 }
 
-QWidget *MainWindow::makeInspector() {
-    auto *panel = new QWidget(this);
-    panel->setObjectName("inspector");
-    panel->setAttribute(Qt::WA_StyledBackground);
-    panel->setFixedWidth(264);
-    auto *column = new QVBoxLayout(panel);
-    column->setContentsMargins(16, 16, 16, 16);
-    column->setSpacing(6);
-    inspectorTitle = new QLabel(panel);
-    inspectorTitle->setObjectName("inspectorTitle");
-    inspectorHint = new QLabel(panel);
-    inspectorHint->setObjectName("inspectorHint");
-    inspectorHint->setWordWrap(true);
-    column->addWidget(inspectorTitle);
-    column->addWidget(inspectorHint);
-    column->addStretch(1);
-    return panel;
-}
-
 void MainWindow::updateInspector() {
-    // until the tools' own settings are in, the panel says what the tool does
-    const CommandInfo info = commands->info("tool:" + commands->currentTool());
-    inspectorTitle->setText(info.label);
-    inspectorHint->setText(info.tip);
+    // the selected mark if there is one, otherwise what the tool will do
+    if (view() && view()->hasSelectedMark()) inspector->showMark(view()->selectedMark());
+    else inspector->showTool(commands->currentTool());
 }
 
 // --- the window -----------------------------------------------------------------------------------------------
 
 void MainWindow::closeEvent(QCloseEvent *e) {
+    for (int i = 0; i < tabs.size(); ++i) {
+        if (!tabs[i].doc->isDirty()) continue;
+        titleBar->tabs()->setCurrent(i);
+        if (!settle(i)) {
+            e->ignore();
+            return;
+        }
+    }
     QSettings().setValue("window/geometry", saveGeometry());
     e->accept();
+}
+
+// --- undo and saving ----------------------------------------------------------------------------------------------
+
+void MainWindow::undoRedo(bool redo) {
+    PageView *v = view();
+    if (!v) return;
+    v->finishTyping();
+    const bool did = redo ? v->document()->redo() : v->document()->undo();
+    if (!did) return;
+    v->documentChanged();
+    tabs[titleBar->tabs()->current()].thumbs->marksChanged();
+    titleBar->tabs()->setDirty(titleBar->tabs()->current(), v->document()->isDirty());
+    updateCommands();
+}
+
+bool MainWindow::settle(int index) {
+    const Tab &tab = tabs[index];
+    tab.view->finishTyping();
+    if (!tab.doc->isDirty()) return true;
+    QMessageBox ask(this);
+    ask.setWindowTitle("Unsaved changes");
+    ask.setText(QString("Save the changes to “%1” before closing?").arg(tab.doc->name()));
+    ask.setInformativeText("If you don’t, they’ll be lost.");
+    QPushButton *saveButton = ask.addButton("Save", QMessageBox::AcceptRole);
+    QPushButton *dropButton = ask.addButton("Don’t save", QMessageBox::DestructiveRole);
+    ask.addButton(QMessageBox::Cancel);
+    ask.setDefaultButton(saveButton);
+    ask.exec();
+    if (ask.clickedButton() == saveButton) return save(index, false);
+    return ask.clickedButton() == dropButton;
+}
+
+bool MainWindow::save(int index, bool choose) {
+    if (index < 0 || index >= tabs.size()) return false;
+    Tab &tab = tabs[index];
+    tab.view->finishTyping();
+    ik::Document &doc = *tab.doc;
+
+    // a file that had a password is saved without one; say so first
+    if (doc.wasProtected() && !doc.protectionWarned()) {
+        const auto answer = QMessageBox::question(
+            this, "Save without the password?",
+            QString("“%1” was protected with a password. It will be saved without one, so anyone can open the saved copy.")
+                .arg(doc.name()),
+            QMessageBox::Save | QMessageBox::Cancel, QMessageBox::Cancel);
+        if (answer != QMessageBox::Save) return false;
+        doc.setProtectionWarned();
+    }
+
+    QString path = doc.path();
+    if (choose || path.isEmpty() || !QFileInfo(path).isWritable()) {
+        QString suggested = path.isEmpty() ? QDir(QSettings().value("lastFolder").toString()).filePath(doc.name()) : path;
+        path = QFileDialog::getSaveFileName(this, "Save as", suggested, "PDF files (*.pdf)");
+        if (path.isEmpty()) return false;
+        if (!path.endsWith(".pdf", Qt::CaseInsensitive)) path += ".pdf";
+    }
+
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QString error;
+    const bool saved = doc.saveTo(path, &error);
+    QApplication::restoreOverrideCursor();
+    if (!saved) {
+        QMessageBox::warning(this, "Couldn’t save", QString("%1\n\n%2").arg(QDir::toNativeSeparators(path), error));
+        return false;
+    }
+    titleBar->tabs()->setName(index, doc.name(), QDir::toNativeSeparators(doc.path()));
+    titleBar->tabs()->setDirty(index, doc.isDirty());
+    if (index == titleBar->tabs()->current()) setWindowTitle(doc.name() + " – InkLeaf PDF");
+    recent::add(doc.path());
+    savePicture(tab);
+    updateCommands();
+    return true;
 }
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event) {

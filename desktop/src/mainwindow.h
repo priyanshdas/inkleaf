@@ -14,6 +14,7 @@
 
 class Commands;
 class FindBar;
+class Inspector;
 class CommandBar;
 class Pager;
 class PageView;
@@ -56,10 +57,14 @@ private:
     void updateCommands();
     void updateChrome();
     void updateInspector();
+    // Saves the tab's document; asks where when it's new or `choose` is set.
+    bool save(int index, bool choose);
+    // Asks what to do with unsaved changes; false if the person cancelled.
+    bool settle(int index);
+    void undoRedo(bool redo);
     void fillRecentMenu(QMenu *menu);
     void savePicture(const Tab &tab);
     QWidget *makeSidebar();
-    QWidget *makeInspector();
     PageView *view() const;
 
     Commands *commands;
@@ -69,9 +74,7 @@ private:
     StatusBar *statusBar;
     Rail *rail;
     QWidget *sidebar;
-    QWidget *inspector;
-    QLabel *inspectorTitle;
-    QLabel *inspectorHint;
+    Inspector *inspector;
     QStackedWidget *views;
     QStackedWidget *thumbStack;
     Welcome *welcome;

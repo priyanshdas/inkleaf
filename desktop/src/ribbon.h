@@ -19,7 +19,7 @@ class Ribbon : public QWidget {
     Q_OBJECT
 
 public:
-    Ribbon(Commands &commands, QWidget *parent = nullptr);
+    Ribbon(Commands &app, QWidget *parent = nullptr);
 
     // where the buttons at the end of the tab row go
     QHBoxLayout *tabEnd() const { return endRow; }

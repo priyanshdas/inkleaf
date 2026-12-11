@@ -276,6 +276,16 @@ QToolButton[sideTab="true"]:checked { background: @panel2; color: @ink; }
 #inspector { background: @panel; border-left: 1px solid @line; }
 #inspectorTitle { font-weight: 650; color: @ink; }
 #inspectorHint { color: @ink3; }
+#inspectorLabel { color: @ink2; font-size: 11.5px; font-weight: 600; padding-top: 4px; }
+QToolButton[pick="true"] { background: transparent; border: 1px solid transparent; border-radius: 6px; color: @ink; font-weight: 560; }
+QToolButton[pick="true"]:hover { background: @panel2; }
+QToolButton[pick="true"]:checked { background: @accentSoft; border-color: @accent; }
+QComboBox, QSpinBox { background: @panel; border: 1px solid @lineStrong; border-radius: 6px; padding: 3px 6px; color: @ink; min-height: 22px; }
+QComboBox:focus, QSpinBox:focus { border-color: @accent; }
+QComboBox QAbstractItemView { background: @panel; color: @ink; border: 1px solid @line; selection-background-color: @panel2; selection-color: @ink; }
+QSlider::groove:horizontal { height: 4px; background: @line; border-radius: 2px; }
+QSlider::sub-page:horizontal { background: @accent; border-radius: 2px; }
+QSlider::handle:horizontal { background: @panel; border: 2px solid @accent; width: 12px; height: 12px; margin: -6px 0; border-radius: 8px; }
 
 /* --- scroll bars --------------------------------------------------------------------------------- */
 QScrollBar:vertical { background: transparent; width: 10px; margin: 0; }

@@ -8,6 +8,7 @@
 #include <QAbstractScrollArea>
 #include <QHash>
 #include <QImage>
+#include <QJsonArray>
 #include <QTimer>
 #include <QVector>
 
@@ -23,6 +24,8 @@ public:
     ~Thumbnails() override;
 
     void setCurrent(int index);
+    // Marks were added, changed or removed: draw them again.
+    void marksChanged();
 
 signals:
     void chosen(int index);
@@ -48,5 +51,6 @@ private:
     int current = 0;
     int hover = -1;
     QHash<QString, QImage> pictures;
+    QHash<QString, QJsonArray> marks;  // each page's marks, drawn over its picture
     QTimer requestSoon;
 };

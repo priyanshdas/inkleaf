@@ -81,6 +81,10 @@ qt_add_executable(inkleaf WIN32
     src/welcome.cpp src/welcome.h
     src/findbar.cpp src/findbar.h
     src/printing.cpp src/printing.h
+    src/marks.cpp src/marks.h
+    src/editing.cpp
+    src/styles.cpp src/styles.h
+    src/inspector.cpp src/inspector.h
     src/mainwindow.cpp src/mainwindow.h
 )
 

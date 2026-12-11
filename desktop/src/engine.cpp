@@ -10,6 +10,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMutexLocker>
+#include <QSaveFile>
+#include <QUuid>
 
 namespace ik {
 
@@ -122,6 +124,7 @@ std::shared_ptr<Document> Document::open(const QString &path, const AskPassword 
     doc->editor = editor;
     doc->name_ = info.fileName();
     doc->path_ = info.absoluteFilePath();
+    doc->protected_ = inspection.encrypted;
     doc->readPages();
     return doc;
 }
@@ -281,6 +284,102 @@ QByteArray Document::save(QString *error) {
     QByteArray out(reinterpret_cast<const char *>(bytes.data), qsizetype(bytes.len));
     ik_bytes_free(bytes);
     return out;
+}
+
+bool Document::saveTo(const QString &target, QString *error) {
+    IkBytes bytes{};
+    IkSavePoint *point = nullptr;
+    {
+        QMutexLocker hold(&lock);
+        point = ik_editor_save_point(editor);
+        if (ik_editor_save(editor, nullptr, &bytes, nullptr) != IK_OK) {
+            if (error) *error = lastError();
+            ik_save_point_free(point);
+            return false;
+        }
+    }
+    // the new file is written beside the old one and swapped in only when complete
+    QSaveFile file(target);
+    const bool written = file.open(QIODevice::WriteOnly)
+                         && file.write(reinterpret_cast<const char *>(bytes.data), qint64(bytes.len)) == qint64(bytes.len)
+                         && file.commit();
+    ik_bytes_free(bytes);
+    if (!written) {
+        if (error) *error = file.errorString();
+        ik_save_point_free(point);
+        return false;
+    }
+    const QFileInfo info(target);
+    {
+        QMutexLocker hold(&lock);
+        const QByteArray name = info.fileName().toUtf8();
+        const QByteArray where = QDir::toNativeSeparators(info.absoluteFilePath()).toUtf8();
+        ik_editor_mark_saved(editor, name.constData(), where.constData(), point);
+    }
+    ik_save_point_free(point);
+    name_ = info.fileName();
+    path_ = info.absoluteFilePath();
+    return true;
+}
+
+QJsonArray Document::marks(const QString &pageId) {
+    const QByteArray id = pageId.toUtf8();
+    QMutexLocker hold(&lock);
+    return takeJson(ik_editor_marks(editor, id.constData())).toArray();
+}
+
+namespace {
+QByteArray compact(const QJsonObject &o) { return QJsonDocument(o).toJson(QJsonDocument::Compact); }
+}  // namespace
+
+bool Document::addMark(const QString &pageId, const QJsonObject &mark) {
+    const QByteArray id = pageId.toUtf8(), json = compact(mark);
+    QMutexLocker hold(&lock);
+    return ik_editor_add_mark(editor, id.constData(), json.constData()) > 0;
+}
+
+bool Document::updateMark(const QString &pageId, const QJsonObject &mark) {
+    const QByteArray id = pageId.toUtf8(), json = compact(mark);
+    QMutexLocker hold(&lock);
+    return ik_editor_update_mark(editor, id.constData(), json.constData()) > 0;
+}
+
+bool Document::removeMark(const QString &pageId, const QString &markId) {
+    const QByteArray id = pageId.toUtf8(), mark = markId.toUtf8();
+    QMutexLocker hold(&lock);
+    return ik_editor_remove_mark(editor, id.constData(), mark.constData()) > 0;
+}
+
+void Document::commit() {
+    QMutexLocker hold(&lock);
+    ik_editor_commit(editor);
+}
+
+void Document::revert() {
+    QMutexLocker hold(&lock);
+    ik_editor_revert(editor);
+}
+
+bool Document::undo() {
+    QMutexLocker hold(&lock);
+    return ik_editor_undo(editor) > 0;
+}
+
+bool Document::redo() {
+    QMutexLocker hold(&lock);
+    return ik_editor_redo(editor) > 0;
+}
+
+QSizeF Document::measureText(const QJsonObject &style) {
+    const QByteArray json = compact(style);
+    double w = 0, h = 0;
+    if (ik_text_measure(json.constData(), &w, &h) != IK_OK) return {};
+    return {w, h};
+}
+
+QString Document::newMarkId() {
+    // unique within the document and across sessions, short enough to read in a file
+    return "m" + QUuid::createUuid().toString(QUuid::Id128).left(12);
 }
 
 bool Document::canUndo() {

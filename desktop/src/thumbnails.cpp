@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "marks.h"
 #include "renderer.h"
 #include "theme.h"
 
@@ -72,6 +73,11 @@ void Thumbnails::setCurrent(int index) {
     const int top = verticalScrollBar()->value(), bottom = top + viewport()->height();
     if (r.top() < top) verticalScrollBar()->setValue(r.top() - LIST_TOP);
     else if (r.bottom() > bottom) verticalScrollBar()->setValue(r.bottom() - viewport()->height() + LIST_BOTTOM);
+    viewport()->update();
+}
+
+void Thumbnails::marksChanged() {
+    marks.clear();
     viewport()->update();
 }
 
@@ -161,6 +167,19 @@ void Thumbnails::paintEvent(QPaintEvent *e) {
         p.fillRect(frame, Qt::white);
         const auto picture = pictures.constFind(pages[i].id);
         if (picture != pictures.cend()) p.drawImage(frame, *picture);
+
+        // what's been added to the page, small
+        const ik::Page &page = pages[i];
+        auto list = marks.constFind(page.id);
+        if (list == marks.cend()) list = marks.insert(page.id, doc->marks(page.id));
+        if (!list->isEmpty()) {
+            const double k = frame.width() / std::max(1.0, page.size.width());
+            const QTransform toFrame = page.toShown * QTransform::fromScale(k, k) * QTransform::fromTranslate(frame.left(), frame.top());
+            p.save();
+            p.setClipRect(frame);
+            for (const QJsonValue &m : *list) marks::paint(p, m.toObject(), toFrame, k);
+            p.restore();
+        }
 
         QFont f = font();
         f.setPixelSize(12);

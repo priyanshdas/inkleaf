@@ -9,6 +9,7 @@
 #include <QJsonArray>
 #include <QJsonValue>
 #include <QHash>
+#include <QJsonObject>
 #include <QMutex>
 #include <QPolygonF>
 #include <QRectF>
@@ -79,6 +80,10 @@ public:
     Document &operator=(const Document &) = delete;
 
     QString name() const { return name_; }
+    // The file had a password; saving writes it without one.
+    bool wasProtected() const { return protected_; }
+    bool protectionWarned() const { return warned; }
+    void setProtectionWarned() { warned = true; }
     QString path() const { return path_; }
 
     const QVector<Page> &pages() const { return pages_; }
@@ -105,7 +110,24 @@ public:
 
     // The whole document as a PDF, with every edit in it (for printing and saving).
     QByteArray save(QString *error);
+    // Writes the document to `path` (safely: the old file stays until the new
+    // one is complete) and remembers it as saved there. False on failure.
+    bool saveTo(const QString &path, QString *error);
 
+    // --- marks (text, drawings, shapes…), in the page's user space --------------
+    QJsonArray marks(const QString &pageId);
+    // Each change shows at once; commit() makes the gesture one undo step.
+    bool addMark(const QString &pageId, const QJsonObject &mark);
+    bool updateMark(const QString &pageId, const QJsonObject &mark);
+    bool removeMark(const QString &pageId, const QString &markId);
+    void commit();
+    void revert();
+    bool undo();
+    bool redo();
+    // A text block's size in points, laid out as the saved file will have it.
+    static QSizeF measureText(const QJsonObject &style);
+
+    QString newMarkId();
     bool canUndo();
     bool canRedo();
     bool isDirty();
@@ -118,6 +140,8 @@ private:
     QString name_;
     QString path_;
     QVector<Page> pages_;
+    bool protected_ = false;
+    bool warned = false;
     // each page's character boxes, read once
     QHash<QString, QVector<QRectF>> charCache;
     QMutex lock;

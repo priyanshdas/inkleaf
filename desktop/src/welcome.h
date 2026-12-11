@@ -31,7 +31,7 @@ class Welcome : public QScrollArea {
     Q_OBJECT
 
 public:
-    Welcome(Commands &commands, QWidget *parent = nullptr);
+    Welcome(Commands &app, QWidget *parent = nullptr);
     void refresh();
 
 signals:

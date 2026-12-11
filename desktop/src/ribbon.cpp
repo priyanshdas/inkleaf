@@ -98,7 +98,7 @@ const char *FOLDED_KEY = "ribbon/collapsed";
 
 }  // namespace
 
-Ribbon::Ribbon(Commands &commands, QWidget *parent) : QWidget(parent), commands(commands) {
+Ribbon::Ribbon(Commands &app, QWidget *parent) : QWidget(parent), commands(app) {
     setObjectName("ribbon");
     setAttribute(Qt::WA_StyledBackground);
 

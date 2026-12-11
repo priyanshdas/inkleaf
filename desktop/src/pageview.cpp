@@ -130,8 +130,9 @@ void PageView::zoomBy(int direction) {
     setZoom(next);
 }
 
-void PageView::zoomAround(double zoom, const QPointF &anchor, Fit fit) {
+void PageView::zoomAround(double zoom, const QPointF &fixedPoint, Fit fit) {
     zoom = std::clamp(zoom, MIN_ZOOM, MAX_ZOOM);
+    finishTyping();
     fitMode = fit;
     if (rects.isEmpty()) {
         scale = zoom;
@@ -140,8 +141,8 @@ void PageView::zoomAround(double zoom, const QPointF &anchor, Fit fit) {
         return;
     }
 
-    // the spot under the anchor stays put: remember it in page points
-    const QPointF at = anchor - origin();
+    // the spot under the fixedPoint stays put: remember it in page points
+    const QPointF at = fixedPoint - origin();
     int page = 0;
     double best = 1e18;
     for (int i = 0; i < rects.size(); ++i) {
@@ -163,7 +164,7 @@ void PageView::zoomAround(double zoom, const QPointF &anchor, Fit fit) {
     }
     scale = zoom;
     layoutPages();
-    const QPointF now = rects[page].topLeft() + inPage * scale - anchor;
+    const QPointF now = rects[page].topLeft() + inPage * scale - fixedPoint;
     horizontalScrollBar()->setValue(qRound(now.x()));
     verticalScrollBar()->setValue(qRound(now.y()));
     viewport()->update();
@@ -198,6 +199,7 @@ void PageView::updateCurrent() {
 }
 
 void PageView::scrollContentsBy(int, int) {
+    placeTyping();
     viewport()->update();
     requestSoon.start();
     updateCurrent();
@@ -218,7 +220,8 @@ void PageView::resizeEvent(QResizeEvent *e) {
 
 void PageView::setPanning(bool on) {
     panning = on;
-    viewport()->setCursor(panning || spaceHeld ? Qt::OpenHandCursor : Qt::ArrowCursor);
+    const bool drawing = currentTool != "select" && currentTool != "hand";
+    viewport()->setCursor(panning || spaceHeld ? Qt::OpenHandCursor : drawing ? Qt::CrossCursor : Qt::ArrowCursor);
 }
 
 // --- input ----------------------------------------------------------------------------------------------
@@ -254,6 +257,7 @@ void PageView::mousePressEvent(QMouseEvent *e) {
         viewport()->setCursor(Qt::ClosedHandCursor);
         return;
     }
+    if (editPress(e)) return;
     if (e->button() == Qt::LeftButton) {
         setFocus();
         const Spot spot = spotAt(e->position(), false);
@@ -272,6 +276,7 @@ void PageView::mousePressEvent(QMouseEvent *e) {
 
 void PageView::mouseDoubleClickEvent(QMouseEvent *e) {
     if (panning || spaceHeld || e->button() != Qt::LeftButton) return;
+    if (editDoubleClick(e)) return;
     const int page = pageAt(e->position(), false);
     if (page < 0) return;
     int start = 0, end = 0;
@@ -290,6 +295,7 @@ void PageView::mouseMoveEvent(QMouseEvent *e) {
         verticalScrollBar()->setValue(scrollFrom.y() - moved.y());
         return;
     }
+    if (editMove(e)) return;
     if (selecting) {
         // past the top or bottom edge, the pages scroll along
         const int y = int(e->position().y());
@@ -299,7 +305,7 @@ void PageView::mouseMoveEvent(QMouseEvent *e) {
         if (spot.page >= 0 && !(spot == focus)) setSelection(anchor, spot);
         return;
     }
-    if (!panning && !spaceHeld)
+    if (!panning && !spaceHeld && currentTool == "select")
         viewport()->setCursor(overText(e->position()) ? Qt::IBeamCursor : Qt::ArrowCursor);
     QAbstractScrollArea::mouseMoveEvent(e);
 }
@@ -310,6 +316,7 @@ void PageView::mouseReleaseEvent(QMouseEvent *e) {
         setPanning(panning);
         return;
     }
+    if (editRelease(e)) return;
     selecting = false;
     QAbstractScrollArea::mouseReleaseEvent(e);
 }
@@ -321,6 +328,7 @@ void PageView::keyPressEvent(QKeyEvent *e) {
         return;
     }
     if (e->key() == Qt::Key_Space && e->isAutoRepeat()) return;
+    if (editKey(e)) return;
     if (e->matches(QKeySequence::SelectAll)) {
         selectAll();
         return;
@@ -503,7 +511,8 @@ void PageView::paintEvent(QPaintEvent *e) {
                 if (target.intersects(dirty)) p.drawImage(target, *tile);
             }
         }
-        paintMarks(p, i, dirty);
+        paintEditing(p, i);
+        paintHighlights(p, i, dirty);
         p.restore();
     }
 }
@@ -607,9 +616,9 @@ QVector<QPolygonF> PageView::selectionOn(int page) {
     return quads;
 }
 
-void PageView::setMatches(const QVector<ik::Match> &found, int current) {
+void PageView::setMatches(const QVector<ik::Match> &found, int showing) {
     matches = found;
-    currentMatch = current;
+    currentMatch = showing;
     viewport()->update();
 }
 
@@ -633,7 +642,7 @@ void PageView::revealMatch(int index) {
     viewport()->update();
 }
 
-void PageView::paintMarks(QPainter &p, int page, const QRectF &dirty) {
+void PageView::paintHighlights(QPainter &p, int page, const QRectF &dirty) {
     const QString &id = doc->pages()[page].id;
     auto outline = [&](const QPolygonF &quad) {
         QPolygonF shown;
@@ -643,17 +652,17 @@ void PageView::paintMarks(QPainter &p, int page, const QRectF &dirty) {
 
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
-    // search hits, as 3.x: soft yellow, the current one orange with a ring
+    // search hits, as 3.x: soft yellow, the isCurrent one orange with a ring
     if (!matches.isEmpty()) {
         p.setCompositionMode(QPainter::CompositionMode_Multiply);
         for (int m = 0; m < matches.size(); ++m) {
             if (matches[m].pageId != id) continue;
-            const bool current = m == currentMatch;
+            const bool isCurrent = m == currentMatch;
             for (const QPolygonF &quad : matches[m].quads) {
                 const QPolygonF shown = outline(quad);
                 if (!shown.boundingRect().intersects(dirty)) continue;
                 p.setPen(Qt::NoPen);
-                p.setBrush(current ? QColor(255, 120, 0, 128) : QColor(255, 200, 0, 90));
+                p.setBrush(isCurrent ? QColor(255, 120, 0, 128) : QColor(255, 200, 0, 90));
                 p.drawPolygon(shown);
             }
         }

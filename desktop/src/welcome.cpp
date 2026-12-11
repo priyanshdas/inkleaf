@@ -134,7 +134,7 @@ QPushButton *startAction(Commands &commands, const QString &command, const QStri
 
 }  // namespace
 
-Welcome::Welcome(Commands &commands, QWidget *parent) : QScrollArea(parent), commands(commands) {
+Welcome::Welcome(Commands &app, QWidget *parent) : QScrollArea(parent), commands(app) {
     setObjectName("welcome");
     setFrameShape(QFrame::NoFrame);
     setWidgetResizable(true);
