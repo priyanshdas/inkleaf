@@ -27,25 +27,14 @@ Electron 3.x stays the released version until 4.0 matches it.
   couldn't read back. Saves now drop it and check the new file opens
   before writing it; files already saved that way open again. To check
   once the GPUI app can save (part C)
-- [ ] The print preview's Layout and Save toner settings, as 3.x has them
-  (11 Dec): paper (Usual is A4, or Letter in the US and nearby), orientation,
-  pages per sheet (1 to 16) and their order, a border around each page,
-  booklets, scale (fit, shrink oversized, actual size, custom %, for all
-  pages or only some), margins (default, none, minimum, custom in mm or
-  inches), and Save toner (lighter colours, or text and lines only). The
-  preview shows the sheets as they'll print and follows every change;
-  Reset goes back to the usual way. The settings are remembered for each
-  document, the toner choice for all. Windows' print dialog starts on the
-  paper picked. Try 2 and 4 per sheet, a booklet, and Text and lines only
-  with "Microsoft Print to PDF"
 
 ## Working on now
 
 Step 2 on GPUI. Part A (the window and the pages) is done and checked on
 your PC (11 Dec). Part B is done too (thumbnails, find, selecting and
 copying text, the page box, the zoom menu, sharp pages at any zoom, and
-printing with InkLeaf's own preview). The preview's Layout and Save
-toner settings are built and waiting for your check. Then part
+printing with InkLeaf's own preview, with its Layout and Save toner
+settings, checked 12 Dec). Next is part
 C: the editing tools, InkLeaf's own text box (passwords too), the
 properties panel, undo and save. The Qt app had all of parts A to C
 working; its code is in git history (before 11 Dec) if it's ever wanted.
@@ -81,7 +70,7 @@ Ticks here are for the GPUI app.
 - [x] Select and copy text, across pages too (3.x's #49)
 - [x] Find (Ctrl+F)
 - [x] Print (Ctrl+P), with InkLeaf's own preview and Windows' print dialog (on Linux it goes to the default printer through CUPS)
-- [ ] The preview's Layout and Save toner settings, as 3.x has them now *(waiting for a check)*
+- [x] The preview's Layout and Save toner settings, as 3.x has them now
 - [ ] Password-protected files (asking for the password)
 
 ### Editing
@@ -191,8 +180,8 @@ barcodes) from 3.x.
       (header and footer bands, logos, borders) and hide, lighten or recolour
       it everywhere at once
 - [ ] Put a mark on other pages (all, or the ones picked)
-- [ ] Toner-saving printing: lighter solid areas, or text only *(waiting for a check)*
-- [ ] Print settings (issue #45), with the preview following each change *(waiting for a check)*:
+- [x] Toner-saving printing: lighter solid areas, or text only
+- [x] Print settings (issue #45), with the preview following each change:
       scale, pages per sheet (1 to 16, across or down, border), booklets,
       margins, paper and orientation, remembered per document
 - [ ] Microsoft Store version: ask once for a rating after a few saves, with
