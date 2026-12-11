@@ -4,6 +4,8 @@
 // measured against the page *before* any rotation is applied. That way an
 // annotation stays glued to the content when someone rotates the page.
 
+import type { PlacedWatermark } from './watermark';
+
 export type FontFamily = 'sans' | 'serif' | 'mono';
 
 export interface Box {
@@ -157,6 +159,14 @@ export interface ImageAnnot extends Base, Box {
    */
   ratio?: number;
   asset: string;
+  /** A watermark drawn into this picture alone (watermark.ts), with when it was put on. */
+  watermark?: PlacedWatermark;
+  /**
+   * The picture before its watermark, while the file is open, so the
+   * watermark can still be changed. Never saved: in a saved file the
+   * watermark is part of the picture for good.
+   */
+  clean?: string;
 }
 
 /** A sticky note: an icon on the page with a comment behind it. */

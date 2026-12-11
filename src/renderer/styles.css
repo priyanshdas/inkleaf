@@ -2930,3 +2930,19 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .keys-colour::-webkit-color-swatch-wrapper { padding: 0; }
 .keys-colour::-webkit-color-swatch { border: 0; border-radius: 4px; }
 .keys-mark { width: auto; }
+
+/* A watermark on one picture or signature (#56) */
+.wm { display: flex; flex-direction: column; gap: 6px; }
+.wm-settings { display: flex; flex-direction: column; gap: 6px; }
+.wm-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.wm-row > .field-input, .wm-row > .field-select { flex: 1; min-width: 0; }
+.wm-row input.number { flex: 0 0 60px; width: 60px; border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; }
+.wm-row .insp-range { flex: 1; min-width: 80px; }
+.wm-label { min-width: 58px; font-size: 12px; color: var(--ink-2); }
+.wm-tokens .field-hint { margin: 0; }
+.wm-details { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.wm-details > summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
+.wm-details[open] > summary { margin-bottom: 6px; }
+.wm-preview-box { margin-top: 8px; padding: 8px; border-radius: 6px; display: flex; justify-content: center;
+  background: repeating-conic-gradient(#e9ecea 0 25%, #fff 0 50%) 0 0 / 16px 16px; }
+.wm-preview { max-width: 100%; max-height: 120px; object-fit: contain; }

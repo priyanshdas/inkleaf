@@ -143,10 +143,17 @@ export function describeMarks(page: PDFPage, before: Set<string>, marks: Annot[]
 
 /**
  * What's kept of a mark. Edited text forgets the words it replaced: those
- * were taken out of the file on purpose, and must not come back with it.
+ * were taken out of the file on purpose, and must not come back with it. A
+ * watermarked picture forgets the clean picture it was drawn from: the
+ * point of the watermark is that the file never has the picture without it.
  */
 function withoutHistory(a: Annot): Annot {
-  return a.type === 'replace' ? { ...a, original: '' } : a;
+  if (a.type === 'replace') return { ...a, original: '' };
+  if (a.type === 'image' && a.clean) {
+    const { clean: _clean, ...kept } = a;
+    return kept;
+  }
+  return a;
 }
 
 /** A quick note in the file's Info that it has InkLeaf marks to read back. */

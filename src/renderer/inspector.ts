@@ -9,6 +9,7 @@ import { HIGHLIGHT_COLORS, INK_COLORS, LINE_COLOUR, NOTE_COLORS, STAMP_COLORS, S
 import type { Annot, FieldAnnot, FieldKind, FontFamily, ImageAnnot, MarkupKind, TextAnnot, Tool } from './types';
 import { clockwiseDegrees, MIN_TEXT_WIDTH, turnImage } from './geometry';
 import { measureText } from './fonts';
+import { canChangeWatermark, rememberWatermark, setWatermark, Watermark, watermarkControls } from './watermark';
 import { h, icon, toast } from './ui';
 
 // The properties panel on the right. It describes whatever you're about to
@@ -170,7 +171,7 @@ export class Inspector {
       this.actionButton('maximize-2', msg('Remove crop from this page'), () => this.run('uncrop-page')),
       this.actionButton('files', msg('Remove crop from all pages'), () => this.run('uncrop-all')),
     )));
-    if (active?.annot.type === 'image') parts.push(this.imageAngle(active.pageId, active.annot));
+    if (active?.annot.type === 'image') parts.push(this.imageAngle(active.pageId, active.annot), this.imageWatermark(active.pageId, active.annot));
     if (active?.annot.type === 'text') parts.push(this.textWidth(active.pageId, active.annot));
     if (active && !editor.text.active) parts.push(this.section(msg('Actions'), this.actions(active.annot)));
     if (!active && (tool === 'select' || tool === 'hand')) parts.push(...this.documentPanel(doc));
@@ -449,6 +450,38 @@ export class Inspector {
    * Shown clockwise, the way people describe turning something; PDF counts
    * the other way round.
    */
+  /**
+   * A watermark on just this picture or signature (#56). The picture on the
+   * page shows each change as it's made, so it is the preview.
+   */
+  private imageWatermark(pageId: string, a: ImageAnnot) {
+    const doc = this.getDoc();
+    if (!canChangeWatermark(a)) {
+      return this.section(msg('Watermark'), h('p', { class: 'field-hint' }, t('This picture’s watermark was saved into it, so it can’t be changed or taken off.')));
+    }
+    // each change draws the picture again; only the newest drawing counts
+    let turn = 0;
+    let timer = 0;
+    const apply = async (wm: Watermark | null, done: boolean) => {
+      const mine = ++turn;
+      const now = doc?.annots(pageId).find((x) => x.id === a.id);
+      if (!doc || now?.type !== 'image') return;
+      await setWatermark(doc, pageId, now, wm, () => mine === turn);
+      if (mine !== turn) return;
+      if (done) {
+        doc.commit();
+        if (wm) rememberWatermark(wm);
+      }
+    };
+    const controls = watermarkControls(a.watermark ?? null, (wm, done) => {
+      clearTimeout(timer);
+      // while a slider moves, draw at most every so often
+      if (done) void apply(wm, true);
+      else timer = window.setTimeout(() => void apply(wm, false), 90);
+    });
+    return this.section(msg('Watermark'), controls);
+  }
+
   private imageAngle(pageId: string, a: ImageAnnot) {
     const doc = this.getDoc();
     const start = String(Math.round(clockwiseDegrees(a.angle)));

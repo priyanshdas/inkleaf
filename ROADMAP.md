@@ -130,24 +130,24 @@ writing on PDFs quicker.
 
 ## Next
 
-- [ ] **A watermark on just a picture or signature** ([#56](https://github.com/priyanshdas/inkleaf/issues/56)), so an
+- [x] **A watermark on just a picture or signature** ([#56](https://github.com/priyanshdas/inkleaf/issues/56)), so an
       ID photo or a signature placed in a PDF always shows what it was for
       and can't easily be reused. The rest of the page stays as it is.
-  - [ ] An optional Watermark section when inserting a picture or signing
-        (drawn, typed or uploaded), off unless you switch it on
-  - [ ] Text, size, colour, angle (with a quick diagonal), how faint or
+  - [x] An optional Watermark section for a picture (in its properties) and
+        when signing (drawn, typed or uploaded), off unless you switch it on
+  - [x] Text, size, colour, angle (with a quick diagonal), how faint or
         strong, and the gap between the repeated lines
-  - [ ] `{date}` in the text fills in the day it's placed, with the time
+  - [x] `{date}` in the text fills in the day it's placed, with the time
         if you want it
-  - [ ] A live preview of the picture with its watermark before placing it
-  - [ ] The watermark goes with the picture: moved, resized, turned, copied
+  - [x] A live preview of the picture with its watermark before placing it
+  - [x] The watermark goes with the picture: moved, resized, turned, copied
         and deleted together. On top by default, or behind on a busy picture
-  - [ ] When saved, the watermark is baked into the picture itself, so no
+  - [x] When saved, the watermark is baked into the picture itself, so no
         other editor can take it off
-  - [ ] Recent watermark texts to pick from, and named presets ("ID
+  - [x] Recent watermark texts to pick from, and named presets ("ID
         verification", "Rental application") kept only on your computer
-  - [ ] A saved signature remembers its watermark
-  - [ ] The same on the desktop app and on Android
+  - [x] A saved signature remembers its watermark
+  - [x] The same on the desktop app and on Android
 - [ ] **Flathub.** InkLeaf PDF has been submitted; the reviewers asked to look
       at it again once the app has been out a little longer. Until then the
       Flatpak on the website keeps itself up to date.

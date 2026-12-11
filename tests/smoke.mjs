@@ -4795,6 +4795,154 @@ async function readingPlaceTest() {
   await quit(app, win);
 }
 
+/** A watermark on just one picture or signature, drawn into it for good when saved (#56). */
+async function pictureWatermarkTest() {
+  console.log('\nA watermark on one picture or signature');
+  const profile = fs.mkdtempSync(path.join(out, 'profile-wm-'));
+  const file = path.join(out, 'wm-blank.pdf');
+  py(`
+import pikepdf, sys
+pdf = pikepdf.new()
+pdf.add_blank_page(page_size=(595, 842))
+pdf.save(sys.argv[1])
+`, file);
+  let { app, win, errors } = await launch(file, { profile });
+  await waitForPages(win);
+  // a stand-in "ID photo": plain green, as a JPEG like a phone photo
+  const id = await win.evaluate(async () => {
+    const doc = window.__inkleaf.getDoc();
+    const c = document.createElement('canvas');
+    c.width = 600; c.height = 380;
+    const g = c.getContext('2d');
+    g.fillStyle = '#009600'; g.fillRect(0, 0, 600, 380);
+    const asset = await doc.addAsset(c.toDataURL('image/jpeg', 0.95));
+    const pageId = doc.pages[0].id;
+    doc.addAnnot(pageId, { id: 'idcard', type: 'image', x: 150, y: 500, w: 240, h: 152, angle: 0, asset: asset.id });
+    doc.commit();
+    window.__inkleaf.editor.setTool('select');
+    window.__inkleaf.editor.select({ pageId, id: 'idcard' });
+    return asset.id;
+  });
+  const picture = () => win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).find((a) => a.id === 'idcard'); });
+  await win.evaluate(() => { if (!document.querySelector('#inspector:not([hidden])')) void window.__inkleaf.run('toggle-inspector'); });
+  const section = '#inspector .insp-section:has(h3:text-is("Watermark"))';
+  await win.waitForSelector(section);
+  check('a selected picture has a Watermark section, off to start with', !(await win.isChecked(`${section} .wm-on`)));
+
+  await win.check(`${section} .wm-on`);
+  await win.fill(`${section} .wm-text`, 'For rental application only, {date}');
+  await win.press(`${section} .wm-text`, 'Tab');
+  await win.waitForFunction((clean) => { const d = window.__inkleaf.getDoc(); const a = d.annots(d.pages[0].id).find((x) => x.id === 'idcard'); return a.asset !== clean && a.watermark?.text.includes('rental'); }, id, { timeout: 5000 }).catch(() => {});
+  let a = await picture();
+  check('switched on, the watermark is drawn on the picture straight away', a.asset !== id && a.clean === id && a.watermark?.text === 'For rental application only, {date}', JSON.stringify({ asset: a.asset, clean: a.clean, wm: a.watermark?.text }));
+  const pixels = (assetId) => win.evaluate(async (assetId) => {
+    const asset = window.__inkleaf.getDoc().assets.get(assetId);
+    const c = document.createElement('canvas'); c.width = asset.width; c.height = asset.height;
+    const g = c.getContext('2d'); g.drawImage(asset.image, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    let red = 0;
+    // the picture is plain green (0, 150, 0): any red in it is the watermark
+    for (let i = 0; i < d.length; i += 4) if (d[i] > 40) red++;
+    return red / (d.length / 4);
+  }, assetId);
+  const covered = await pixels(a.asset);
+  check('the red writing is spread across the whole picture', covered > 0.04 && covered < 0.6, covered.toFixed(3));
+  check('the clean picture is kept to one side, unchanged', (await pixels(id)) === 0);
+
+  // it goes with the picture
+  await win.evaluate(() => { const d = window.__inkleaf.getDoc(); const a = d.annots(d.pages[0].id).find((x) => x.id === 'idcard'); d.updateAnnot(d.pages[0].id, { ...a, x: a.x + 30, w: a.w * 1.5, h: a.h * 1.5 }); d.commit(); });
+  check('moved and resized, the picture still has its watermark', (await picture()).asset === a.asset);
+  if (shots) await win.screenshot({ path: path.join(shots, 'picture-watermark.png') });
+
+  // stronger and diagonal, then saved as a preset
+  await win.click(`${section} button:has-text("Diagonal")`);
+  await win.waitForFunction(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).find((x) => x.id === 'idcard').watermark?.angle === -45; }, null, { timeout: 5000 }).catch(() => {});
+  check('Diagonal tilts it to −45°', (await picture()).watermark?.angle === -45);
+  await win.click(`${section} button:has-text("Save")`);
+  await win.fill(`${section} .wm-preset-name`, 'Rental');
+  await win.press(`${section} .wm-preset-name`, 'Enter');
+  const kept = await win.evaluate(() => JSON.parse(localStorage.getItem('inkleaf.watermarks.v1') ?? '{}'));
+  check('the settings can be saved as a named preset, on this computer', kept.presets?.[0]?.name === 'Rental' && kept.presets[0].watermark.angle === -45, JSON.stringify(kept.presets));
+  check('and the text is remembered for next time', kept.recent?.[0] === 'For rental application only, {date}', JSON.stringify(kept.recent));
+
+  // one undo takes back one change; switched off, the clean picture is back
+  await win.keyboard.press('Escape');
+  // let the last drawing settle into its undo step first
+  await win.waitForTimeout(500);
+  await win.evaluate(() => window.__inkleaf.run('undo'));
+  check('undo takes back the last watermark change', (await picture()).watermark?.angle === -30, String((await picture()).watermark?.angle));
+  await win.evaluate(() => window.__inkleaf.run('redo'));
+  await win.evaluate(() => { const d = window.__inkleaf.getDoc(); window.__inkleaf.editor.select({ pageId: d.pages[0].id, id: 'idcard' }); });
+  await win.waitForSelector(section);
+  await win.uncheck(`${section} .wm-on`);
+  a = await picture();
+  check('switched off, the picture is back as it was', a.asset === id && !a.watermark && !a.clean);
+  await win.check(`${section} .wm-on`);
+  await win.waitForFunction((clean) => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).find((x) => x.id === 'idcard').asset !== clean; }, id, { timeout: 5000 }).catch(() => {});
+
+  // saved: only the watermarked picture is in the file
+  const saved = path.join(out, 'wm-saved.pdf');
+  await save(win, saved);
+  const inFile = JSON.parse(py(`
+import pikepdf, sys, json, zlib
+pdf = pikepdf.open(sys.argv[1])
+found = []
+for obj in pdf.objects:
+    if isinstance(obj, pikepdf.Stream) and obj.get('/Subtype') == '/Image':
+        img = pikepdf.PdfImage(obj).as_pil_image().convert('RGB')
+        px = list(img.getdata())
+        found.append(sum(1 for r, g, b in px if r > 40) / len(px))
+marks = ''
+for page in pdf.pages:
+    info = page.obj.get('/PieceInfo')
+    if info is not None:
+        marks += info.InkLeaf.Private.read_bytes().decode()
+print(json.dumps({'images': found, 'clean': '"clean"' in marks, 'watermark': '"watermark"' in marks}))
+`, saved));
+  check('the saved file has just one picture, and it has the watermark in it', inFile.images.length === 1 && inFile.images[0] > 0.04, JSON.stringify(inFile.images));
+  check('and nothing that points back to the clean picture', !inFile.clean && inFile.watermark);
+  await win.evaluate(async (p) => window.__inkleaf.openFile(await window.inkleaf.openPath(p)), saved);
+  await win.waitForFunction(() => window.__inkleaf.allDocs().length === 2);
+  await waitForPages(win);
+  await win.evaluate(() => { const d = window.__inkleaf.getDoc(); const a = d.annots(d.pages[0].id).find((x) => x.type === 'image'); window.__inkleaf.editor.select({ pageId: d.pages[0].id, id: a.id }); });
+  await win.waitForSelector(section);
+  check('opened again, the watermark is part of the picture and can\'t be taken off', /can’t be changed or taken off/.test(await win.textContent(section)));
+
+  // a signature with a watermark, previewed in the dialog, and remembered with it
+  await win.click('[data-tool="sign"]');
+  await win.click('.sign-menu .menu-item:has-text("New signature")');
+  await win.waitForSelector('.sig-canvas');
+  const pad = await win.locator('.sig-canvas').boundingBox();
+  await win.mouse.move(pad.x + 60, pad.y + 120);
+  await win.mouse.down();
+  for (let i = 0; i <= 30; i++) await win.mouse.move(pad.x + 60 + i * 12, pad.y + 110 + Math.sin(i / 2.5) * 35);
+  await win.mouse.up();
+  await win.click('.wm-details > summary');
+  await win.check('.wm-details .wm-on');
+  await win.selectOption('.wm-details .wm-presets', 'Rental');
+  const previewed = await win.waitForFunction(() => document.querySelector('.wm-preview')?.src?.startsWith('data:image'), null, { timeout: 5000 }).then(() => true).catch(() => false);
+  check('the signature dialog shows a preview with the watermark', previewed);
+  if (shots) await win.screenshot({ path: path.join(shots, 'signature-watermark.png') });
+  await win.click('.modal .btn-primary');
+  await win.waitForFunction(() => !!window.__inkleaf.editor.placement);
+  const p = await at(win, 0, 300, 200);
+  await win.mouse.click(p.x, p.y);
+  await win.waitForFunction(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).some((a) => a.type === 'image' && a.watermark?.angle === -45); }, null, { timeout: 5000 }).catch(() => {});
+  const signed = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).find((a) => a.type === 'image' && a.clean); });
+  check('the signature goes on with its watermark, from the preset', !!signed && signed.watermark.angle === -45 && signed.watermark.text.includes('rental'));
+  // the saved signature brings it back next time
+  await win.click('[data-tool="sign"]');
+  await win.click('.sign-menu .sign-tile');
+  await win.waitForFunction(() => !!window.__inkleaf.editor.placement);
+  const q = await at(win, 0, 300, 120);
+  await win.mouse.click(q.x, q.y);
+  await win.waitForFunction(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'image' && a.clean).length === 2; }, null, { timeout: 5000 }).catch(() => {});
+  const both = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'image' && a.clean).length; });
+  check('a saved signature goes on again with the watermark it was kept with', both === 2, String(both));
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
 /** Handwriting: ink shows while drawing, strokes written together are one mark, pen pressure, two erasers (#51). */
 async function handwritingTest() {
   console.log('\nHandwriting with a pen');
@@ -5456,10 +5604,10 @@ async function recoveryRaceTest() {
   await quit(app, win);
 }
 
-// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace) runs just that part
+// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, picturewatermark, scaninsert, recoveryrace) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, picturewatermark: pictureWatermarkTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }

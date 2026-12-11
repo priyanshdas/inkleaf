@@ -3,11 +3,52 @@ import { t, msg } from '../shared/i18n';
 import { isMobile } from '../shared/platform';
 import { tracePath } from './render';
 import { h, icon, imageFileToDataUrl, modal } from './ui';
+import { bakeWatermark, rememberWatermark, Watermark, watermarkControls } from './watermark';
 
 export type SignKind = 'signature' | 'initials';
 
 const SAVED_KEYS: Record<SignKind, string> = { signature: 'inkleaf.signatures.v1', initials: 'inkleaf.initials.v1' };
 const MAX_SAVED = 4;
+/** The watermark each saved signature goes on with, by the signature (#56). */
+const WATERMARKS_KEY = 'inkleaf.signature-watermarks.v1';
+
+/** How wide a signature, and initials, go on the page, in points. */
+export const SIGN_WIDTH: Record<SignKind, number> = { signature: 150, initials: 60 };
+
+/** A signature or initials to place, with the watermark to put on it, if any. */
+export interface Signed {
+  dataUrl: string;
+  kind: SignKind;
+  watermark: Watermark | null;
+}
+
+function savedWatermarks(): Record<string, Watermark> {
+  try {
+    const found = JSON.parse(localStorage.getItem(WATERMARKS_KEY) ?? '{}');
+    return found && typeof found === 'object' ? found : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The watermark a saved signature was kept with, if any. */
+export function savedWatermark(dataUrl: string): Watermark | null {
+  return savedWatermarks()[dataUrl] ?? null;
+}
+
+function keepWatermark(dataUrl: string, wm: Watermark | null) {
+  const all = savedWatermarks();
+  if (wm) all[dataUrl] = wm;
+  else delete all[dataUrl];
+  // only for signatures still saved
+  const still = new Set([...savedSignatures('signature'), ...savedSignatures('initials')]);
+  for (const key of Object.keys(all)) if (!still.has(key)) delete all[key];
+  try {
+    localStorage.setItem(WATERMARKS_KEY, JSON.stringify(all));
+  } catch {
+    // not kept for next time
+  }
+}
 
 const SCRIPT_FONTS = [
   { label: msg('Flowing'), css: '"Segoe Script", "Snell Roundhand", "URW Chancery L", "Apple Chancery", cursive' },
@@ -40,6 +81,7 @@ export function forgetSignature(dataUrl: string, kind: SignKind) {
   } catch {
     // nothing to do
   }
+  keepWatermark(dataUrl, null);
 }
 
 /** Crops a canvas to its non-transparent pixels, with a little breathing room. */
@@ -231,8 +273,11 @@ function uploadPad(): { el: HTMLElement; result: () => Promise<string | null> } 
   };
 }
 
-/** Shows the signature dialog. Resolves with a transparent PNG data URL. */
-export async function chooseSignature(kind: SignKind = 'signature'): Promise<string | null> {
+/**
+ * Shows the signature dialog. Resolves with a transparent PNG data URL, and
+ * the watermark to put on it (if one was switched on), or null.
+ */
+export async function chooseSignature(kind: SignKind = 'signature'): Promise<Signed | null> {
   const saved = savedSignatures(kind);
   let picked: string | null = null;
 
@@ -278,6 +323,45 @@ export async function chooseSignature(kind: SignKind = 'signature'): Promise<str
       )
     : null;
 
+  // a watermark on just this signature, with a preview of the two together
+  let watermark: Watermark | null = null;
+  const preview = h('img', { class: 'wm-preview', alt: t('Preview of the signature with its watermark') });
+  const previewBox = h('div', { class: 'wm-preview-box' }, preview);
+  previewBox.hidden = true;
+  let previewTurn = 0;
+  let previewTimer = 0;
+  const showPreview = () => {
+    clearTimeout(previewTimer);
+    previewTimer = window.setTimeout(async () => {
+      const mine = ++previewTurn;
+      const now = watermark;
+      const drawn = now ? await panes[tab].result() : null;
+      if (mine !== previewTurn) return;
+      previewBox.hidden = !now;
+      if (!now) return;
+      if (!drawn) {
+        preview.removeAttribute('src');
+        return;
+      }
+      const image = new Image();
+      image.src = drawn;
+      await image.decode();
+      const baked = await bakeWatermark(image, { ...now, at: Date.now() }, image.naturalWidth / SIGN_WIDTH[kind], false);
+      if (mine === previewTurn) preview.src = baked;
+    }, 120);
+  };
+  const marking = h('details', { class: 'wm-details' },
+    h('summary', {}, t('Watermark')),
+    watermarkControls(null, (wm) => {
+      watermark = wm;
+      showPreview();
+    }),
+    previewBox,
+  );
+  // drawing, typing or picking a file changes the signature, so the preview too
+  for (const event of ['pointerup', 'input', 'change']) body.addEventListener(event, showPreview);
+  tabs.addEventListener('click', showPreview);
+
   let result: string | null = null;
   const choice = await modal({
     title: kind === 'initials' ? t('Add your initials') : t('Add your signature'),
@@ -286,6 +370,7 @@ export async function chooseSignature(kind: SignKind = 'signature'): Promise<str
       savedRow,
       tabs,
       body,
+      marking,
       h('label', { class: 'check' }, keepIt, kind === 'initials'
         ? (isMobile() ? t(' Remember these initials on this phone') : t(' Remember these initials on this computer'))
         : (isMobile() ? t(' Remember this signature on this phone') : t(' Remember this signature on this computer'))),
@@ -303,20 +388,27 @@ export async function chooseSignature(kind: SignKind = 'signature'): Promise<str
     },
   });
 
+  clearTimeout(previewTimer);
   if (choice !== 'ok' || !result) return null;
-  if (keepIt.checked && !picked) remember(result, kind);
-  return result;
+  // a saved one goes on with the watermark it was kept with
+  if (picked) return { dataUrl: result, kind, watermark: savedWatermark(result) };
+  if (keepIt.checked) {
+    remember(result, kind);
+    keepWatermark(result, watermark);
+  }
+  if (watermark) rememberWatermark(watermark);
+  return { dataUrl: result, kind, watermark };
 }
 
 /**
  * The menu under the Sign button: saved signatures and initials go on in
  * one click, or make a new one. Resolves with what to place, or null.
  */
-export function signMenu(anchor: HTMLElement): Promise<{ dataUrl: string; kind: SignKind } | null> {
+export function signMenu(anchor: HTMLElement): Promise<Signed | null> {
   return new Promise((resolve) => {
     const menu = h('div', { class: 'menu sign-menu', role: 'menu' });
     let settled = false;
-    const finish = (value: { dataUrl: string; kind: SignKind } | null) => {
+    const finish = (value: Signed | null) => {
       if (settled) return;
       settled = true;
       menu.remove();
@@ -337,7 +429,7 @@ export function signMenu(anchor: HTMLElement): Promise<{ dataUrl: string; kind: 
       const saved = savedSignatures(kind);
       const tiles = saved.map((s) => {
         const b = h('button', { class: 'sign-tile', title: kind === 'initials' ? t('Place these initials') : t('Place this signature') }, h('img', { src: s, alt: '' }));
-        b.addEventListener('click', () => finish({ dataUrl: s, kind }));
+        b.addEventListener('click', () => finish({ dataUrl: s, kind, watermark: savedWatermark(s) }));
         return b;
       });
       const create = h('button', { class: 'menu-item' }, icon('pen-tool'), h('span', { class: 'menu-label' }, kind === 'initials' ? t('New initials…') : t('New signature…')));
@@ -346,8 +438,7 @@ export function signMenu(anchor: HTMLElement): Promise<{ dataUrl: string; kind: 
         menu.remove();
         document.removeEventListener('pointerdown', outside, true);
         document.removeEventListener('keydown', onKey, true);
-        const dataUrl = await chooseSignature(kind);
-        finish(dataUrl ? { dataUrl, kind } : null);
+        finish(await chooseSignature(kind));
       });
       return [h('div', { class: 'menu-heading' }, title), tiles.length ? h('div', { class: 'sign-tiles' }, ...tiles) : null, create];
     };

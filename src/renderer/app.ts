@@ -33,7 +33,8 @@ import { Inspector } from './inspector';
 import {
   blankPdf, extractPages, insertBlankPage, insertPdfFiles, showWarnings, splitDocument, withUnlocked,
 } from './page-tools';
-import { chooseSignature, signMenu } from './signature';
+import { chooseSignature, SIGN_WIDTH, signMenu } from './signature';
+import { setWatermark } from './watermark';
 import { Thumbnails } from './thumbnails';
 import type { ImageAnnot, TextAnnot, Tool } from './types';
 import { LockedError, receiveCodeDialog, receiveFileDialog, secureShareDialog } from './secure-share';
@@ -1137,7 +1138,7 @@ async function startSign() {
   const picked = await signMenu(api.engine ? engineAnchor() : $('#rail [data-tool="sign"]'));
   if (!picked || !doc) return;
   const asset = await doc.addAsset(picked.dataUrl);
-  editor.startPlacement({ assetId: asset.id, width: picked.kind === 'initials' ? 60 : 150, then: 'sign' });
+  editor.startPlacement({ assetId: asset.id, width: SIGN_WIDTH[picked.kind], then: 'sign', watermark: picked.watermark });
 }
 
 /** A picture from the system clipboard, read the way this platform allows. */
@@ -1213,10 +1214,11 @@ async function startImage() {
 
 forms.addEventListener('sign-field', async (event) => {
   const { pageId, rect } = (event as CustomEvent<SignFieldRequest>).detail;
-  const dataUrl = await chooseSignature();
-  if (!dataUrl || !doc) return;
-  const asset = await doc.addAsset(dataUrl);
-  const page = doc.page(pageId)!;
+  const signed = await chooseSignature();
+  if (!signed || !doc) return;
+  const target = doc;
+  const asset = await target.addAsset(signed.dataUrl);
+  const page = target.page(pageId)!;
   const angle = doc.displayRotation(page);
   const sideways = angle % 180 !== 0;
   // fit the signature inside the field, keeping its proportions
@@ -1232,8 +1234,11 @@ forms.addEventListener('sign-field', async (event) => {
     id: newId('img'), type: 'image', angle, asset: asset.id,
     x: rect.x + (rect.w - w) / 2, y: rect.y + (rect.h - h) / 2, w, h,
   };
-  doc.addAnnot(pageId, annot);
-  doc.commit();
+  target.addAnnot(pageId, annot);
+  // signed and watermarked in one step, so one undo takes both away
+  if (signed.watermark) await setWatermark(target, pageId, annot, signed.watermark);
+  target.commit();
+  if (target !== doc) return;
   editor.setTool('select');
   editor.select({ pageId, id: annot.id });
 });

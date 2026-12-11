@@ -10,6 +10,7 @@ import { lineWidth } from './fonts';
 import type { Annot, Box, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool } from './types';
 import { isModalOpen } from './ui';
 import type { PageView, Viewer } from './viewer';
+import { setWatermark, Watermark } from './watermark';
 
 type Drag =
   | { kind: 'pan'; x: number; y: number; left: number; top: number }
@@ -41,6 +42,8 @@ const FIELD_NAMES: Record<FieldKind, string> = {
 
 export interface Placement {
   assetId: string;
+  /** A watermark to put on it as it's placed (a saved signature's, #56). */
+  watermark?: Watermark | null;
   /** Default width in points when dropped. */
   width: number;
   /** Tool to return to afterwards. */
@@ -286,7 +289,9 @@ export class Editor extends EventTarget {
     const w = sideways ? lh : lw, h = sideways ? lw : lh;
     const annot: ImageAnnot = { id: newId('img'), type: 'image', x: ux - w / 2, y: uy - h / 2, w, h, angle, asset: asset.id };
     doc.addAnnot(view.ref.id, annot);
-    doc.commit();
+    // placed with its watermark as one step, so one undo takes both away
+    if (placement.watermark) void setWatermark(doc, view.ref.id, annot, placement.watermark).then(() => doc.commit());
+    else doc.commit();
     this.cancelPlacement();
     this.setTool('select');
     this.select({ pageId: view.ref.id, id: annot.id });
