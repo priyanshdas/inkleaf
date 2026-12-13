@@ -136,7 +136,7 @@
       "icon": "build/icon.png",
       "artifactName": "${productName}-${version}-${arch}.${ext}"
     },
-    "snap": {
+    "snapcraft": {
       "base": "core22",
       "core22": {
         "confinement": "strict",
