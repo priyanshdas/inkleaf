@@ -19,8 +19,6 @@ every tool is free. Built by Priyansh Das.**
 ## Download URLs
 [![Github](https://img.shields.io/badge/GITHUB-InkLeaf_Releases-0078D4?style=flat-square&logo=github&logoColor=white)](https://www.github.com/priyanshdas/inkleaf-releases/releases)
 [![Microsoft Store](https://img.shields.io/badge/Microsoft_Store-Download-0078D4?style=flat-square&logo=microsoftstore&logoColor=white)](https://apps.microsoft.com/detail/9NKC5ZQ6P2JR)
-[![Discord](https:/A/img.shields.io/badge/Discord-Join_Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/ewnF24GaZg)
-<br>
 ## Project Information
 [![CI](https://img.shields.io/github/actions/workflow/status/priyanshdas/inkleaf/.github/workflows/ci.yml?style=flat-square&label=CI)](https://github.com/priyanshdas/inkleaf/actions)
 [![License](https://img.shields.io/badge/License-GPL--3.0--or--later-blue?style=flat-square)](LICENSE)
