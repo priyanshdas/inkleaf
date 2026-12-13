@@ -193,6 +193,8 @@ export class OutlinePanel {
 
   constructor(private root: HTMLElement, private viewer: Viewer, private getDoc: () => EditorDoc | null) {
     viewer.addEventListener('pagechange', () => this.markCurrent(true));
+    // a line under the buttons once the list has slid under them
+    root.addEventListener('scroll', () => root.classList.toggle('scrolled', root.scrollTop > 0), { passive: true });
   }
 
   /**
@@ -325,7 +327,7 @@ export class OutlinePanel {
     });
 
     this.root.replaceChildren(
-      h('div', { class: 'side-actions-row' }, add, items.length ? followBtn : null, items.length ? wrapBtn : null, parents.length ? fold : null),
+      h('div', { class: 'side-actions-row', role: 'toolbar', 'aria-label': t('Bookmarks') }, add, items.length ? followBtn : null, items.length ? wrapBtn : null, parents.length ? fold : null),
       items.length
         ? h('div', { class: `bm-list${this.wrap ? ' wrap' : ''}`, role: 'tree' }, ...tree(items, 0))
         : h('div', { class: 'side-empty' }, icon('bookmark'), h('p', {}, t('This PDF has no bookmarks yet. Add one for the page you’re on, and it’s saved with the file.'))),

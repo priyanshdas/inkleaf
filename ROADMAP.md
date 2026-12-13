@@ -148,6 +148,9 @@ writing on PDFs quicker.
         verification", "Rental application") kept only on your computer
   - [x] A saved signature remembers its watermark
   - [x] The same on the desktop app and on Android
+- [x] **Bookmark buttons stay in view** ([#58](https://github.com/priyanshdas/inkleaf/issues/58)).
+      Add bookmark, Follow the page, Show long names and Collapse all stay at
+      the top of the bookmarks panel while a long list scrolls under them.
 - [ ] **Flathub.** InkLeaf PDF has been submitted; the reviewers asked to look
       at it again once the app has been out a little longer. Until then the
       Flatpak on the website keeps itself up to date.

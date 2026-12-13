@@ -1764,13 +1764,27 @@ kbd {
 #sidebar .side-only[data-for="pages"] { display: none; }
 #sidebar[data-pane="pages"] .side-only[data-for="pages"] { display: inline-flex; gap: 2px; }
 #bookmarks, #comments { padding: 10px 10px 24px; }
+/* so a bookmark scrolled into view isn't hidden under the buttons */
+#bookmarks { scroll-padding-top: 52px; }
 
 .side-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 12px; color: var(--ink-3); text-align: center; font-size: 12.5px; line-height: 1.5; }
 .side-empty .icon { width: 22px; height: 22px; opacity: 0.7; }
 .side-empty p { margin: 0; }
 .side-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; font-size: 12px; }
 .side-field .field-input { height: 30px; font-size: 13px; }
-.side-actions-row { display: flex; margin-bottom: 8px; }
+/* the buttons above a list stay in view however far down the list is scrolled (#58) */
+.side-actions-row {
+  display: flex;
+  gap: 2px;
+  position: sticky;
+  top: -10px;
+  z-index: 2;
+  margin: -10px -10px 8px;
+  padding: 10px 10px 8px;
+  background: var(--panel);
+}
+.sidebar-scroll.scrolled .side-actions-row { box-shadow: 0 1px 0 var(--line); }
+.side-actions-row .btn { white-space: nowrap; }
 .btn.small { height: 30px; padding: 0 10px; font-size: 12.5px; gap: 6px; }
 .btn.small .icon { width: 15px; height: 15px; }
 

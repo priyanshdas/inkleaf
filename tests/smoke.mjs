@@ -4795,6 +4795,42 @@ async function readingPlaceTest() {
   await quit(app, win);
 }
 
+/** The bookmark buttons stay in view while a long list of bookmarks scrolls under them (#58). */
+async function bookmarkButtonsTest() {
+  console.log('\nBookmark buttons stay in view');
+  const file = path.join(out, 'many-bookmarks.pdf');
+  py(`
+import pypdf, sys
+w = pypdf.PdfWriter()
+for i in range(80):
+    w.add_blank_page(595, 842)
+for i in range(80):
+    w.add_outline_item(f'Chapter {i + 1}', i)
+w.write(sys.argv[1])
+`, file);
+  const { app, win, errors } = await launch(file);
+  await waitForPages(win);
+  await win.evaluate(() => { void window.__inkleaf.run('show-bookmarks'); });
+  await win.waitForSelector('#bookmarks .bm-title:has-text("Chapter 80")');
+  await win.evaluate(() => { document.querySelector('#bookmarks').scrollTop = 100000; });
+  await win.waitForTimeout(150);
+  const seen = await win.evaluate(() => {
+    const pane = document.querySelector('#bookmarks').getBoundingClientRect();
+    const add = [...document.querySelectorAll('#bookmarks .side-actions-row button')].find((b) => b.textContent.includes('Add bookmark'));
+    const r = add.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { inView: r.top >= pane.top - 1 && r.bottom <= pane.bottom, onTop: add.contains(top), scrolled: document.querySelector('#bookmarks').scrollTop > 0 };
+  });
+  check('scrolled to the bottom of a long list, Add bookmark is still in view', seen.scrolled && seen.inView, JSON.stringify(seen));
+  check('and nothing covers it, so it can be clicked', seen.onTop, JSON.stringify(seen));
+  await win.click('#bookmarks .side-actions-row button:has-text("Add bookmark")');
+  const asked = await win.waitForSelector('.modal input', { timeout: 3000 }).then(() => true).catch(() => false);
+  check('clicking it there adds a bookmark', asked);
+  await win.keyboard.press('Escape');
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
 /** A watermark on just one picture or signature, drawn into it for good when saved (#56). */
 async function pictureWatermarkTest() {
   console.log('\nA watermark on one picture or signature');
@@ -5604,10 +5640,10 @@ async function recoveryRaceTest() {
   await quit(app, win);
 }
 
-// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, picturewatermark, scaninsert, recoveryrace) runs just that part
+// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, picturewatermark, bookmarkbuttons, scaninsert, recoveryrace) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, picturewatermark: pictureWatermarkTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, picturewatermark: pictureWatermarkTest, bookmarkbuttons: bookmarkButtonsTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }
