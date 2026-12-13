@@ -12,8 +12,8 @@ every tool is free. Built by Priyansh Das.**
 ## Supported Platforms
 ![Windows](https://img.shields.io/badge/WINDOWS-SUPPORTED-00C853?style=for-the-badge&logo=windows&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-Supported-3DDC84?style=for-the-badge&logo=linux&logoColor=black)
-![macOS](https://img.shields.io/badge/macOS-ComingSoon-FF0000?style=for-the-badge&logo=apple&logoColor=white)
-![IOS](https://img.shields.io/badge/IOS-ComingSoon-FF0000?style=for-the-badge&logo=apple&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-Coming_Soon-FF0000?style=for-the-badge&logo=apple&logoColor=white)
+![IOS](https://img.shields.io/badge/IOS-Coming_Soon-FF0000?style=for-the-badge&logo=apple&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-Supported-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 <br>
 ## Download URLs
