@@ -1,0 +1,51 @@
+
+name: inkleaf-pdf
+title: Inkleaf
+base: core24
+version: '3.4.1'
+summary: Free, open-source offline PDF editor
+description: |
+  Inkleaf is a free, open-source, cross-platform PDF editor.
+  Edit text, annotate, sign, fill and create forms, perform OCR,
+  compress, compare and convert PDF documents.
+
+  Built with privacy and offline functionality in mind,
+  Inkleaf keeps your documents under your control.
+
+license: GPL-3.0-or-later
+grade: stable
+confinement: strict
+
+architectures:
+  - build-on: amd64
+  - build-on: arm64
+
+apps:
+  inkleaf-pdf:
+    command: inkleaf --no-sandbox
+    extensions:
+      - gnome
+    plugs:
+      - home
+      - removable-media
+      - network
+      - browser-support
+      - desktop
+      - desktop-legacy
+      - wayland
+      - x11
+      - opengl
+
+parts:
+  inkleaf:
+    plugin: nil
+    source: .
+    build-snaps:
+      - node/22/stable
+    override-build: |
+      npm ci
+      npm run build
+      npx electron-builder --linux dir --publish never
+
+      mkdir -p "$CRAFT_PART_INSTALL"
+      cp -a dist/linux-unpacked/. "$CRAFT_PART_INSTALL/"
