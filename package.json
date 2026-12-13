@@ -31,6 +31,7 @@
     "dist:win:store": "node scripts/build.mjs && electron-builder --win appx --x64 --publish never",
     "dist:mac": "node scripts/build.mjs && electron-builder --mac --publish never",
     "dist:linux": "node scripts/build.mjs && electron-builder --linux --publish never",
+    "dist:snap": "node scripts/build.mjs && electron-builder --linux snap --x64 --publish never",
     "release:win": "node scripts/build.mjs && electron-builder --win --publish always",
     "release": "node scripts/build.mjs && electron-builder --publish always",
     "build:mobile": "node scripts/build-mobile.mjs && cap sync",
@@ -134,6 +135,25 @@
       ],
       "icon": "build/icon.png",
       "artifactName": "${productName}-${version}-${arch}.${ext}"
+    },
+    "snapcraft": {
+      "base": "core22",
+      "core22": {
+        "confinement": "strict",
+        "summary": "Free, open-source PDF editor",
+        "description": "Inkleaf is a free, open-source, offline PDF editor. Edit text, annotate, sign, fill and create forms, perform OCR, compress, compare and convert PDF documents.",
+        "plugs": [
+          "home",
+          "removable-media",
+          "network",
+          "browser-support",
+          "desktop",
+          "desktop-legacy",
+          "wayland",
+          "x11",
+          "opengl"
+        ]
+      }
     },
     "appx": {
       "applicationId": "Inkleaf",
