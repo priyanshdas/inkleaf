@@ -5456,10 +5456,195 @@ async function recoveryRaceTest() {
   await quit(app, win);
 }
 
-// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace) runs just that part
+// --- the Quick Access Toolbar (the strip of pinned buttons in the title bar) ------------
+
+async function qatTest() {
+  console.log('\nQuick Access Toolbar (sample.pdf)');
+  const sample = path.join(fixtures, 'sample.pdf');
+  const USUAL = ['save', 'undo', 'redo', 'print'];
+  // the pinned buttons in order, as the name of the command, tool or menu each carries
+  const pinned = (w) => w.evaluate(() => [...document.querySelectorAll('#qat .qat-btn')]
+    .filter((b) => !b.classList.contains('qat-more') && !b.classList.contains('qat-arrow'))
+    .map((b) => b.dataset.command ?? b.dataset.tool ?? b.dataset.menu));
+  const kept = (w) => w.evaluate(() => localStorage.getItem('inkleaf.qat.v1'));
+  const menuLabels = (w) => w.locator('.menu .menu-label').allTextContents();
+  const pick = (w, label) => w.click(`.menu .menu-item:has-text("${label}")`);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const layout = (w) => w.evaluate(() => (document.getElementById('app').classList.contains('ribbon') ? 'ribbon' : 'classic'));
+  const useLayout = async (w, want) => {
+    if ((await layout(w)) !== want) await w.evaluate(() => { void window.__inkleaf.run('toggle-ribbon'); });
+    await w.waitForFunction((x) => document.getElementById('app').classList.contains('ribbon') === (x === 'ribbon'), want);
+  };
+
+  // pinning from the ribbon
+  let { app, win, errors, profile } = await launch(sample, { ribbon: true });
+  await waitForPages(win);
+  check('a new profile starts in the ribbon', (await layout(win)) === 'ribbon');
+  check('the strip sits in the title bar, between the brand and the tabs',
+    await win.evaluate(() => document.getElementById('brand').nextElementSibling.id === 'qat' && document.getElementById('qat').nextElementSibling.id === 'tabs'));
+  check('it starts with Save, Undo, Redo and Print', same(await pinned(win), USUAL), JSON.stringify(await pinned(win)));
+  check('each has an icon and a tooltip', await win.evaluate(() => [...document.querySelectorAll('#qat [data-command]')].every((b) => b.querySelector('svg.icon') && b.title.length > 0)));
+  check('nothing is saved until the strip changes', (await kept(win)) === null);
+
+  await win.click('#ribbon [data-command="save"]', { button: 'right' });
+  check('right-clicking a pinned button offers Remove', (await menuLabels(win)).includes('Remove from Quick Access Toolbar'), JSON.stringify(await menuLabels(win)));
+  await pick(win, 'Remove from Quick Access Toolbar');
+  check('Remove takes it off the strip at once', same(await pinned(win), ['undo', 'redo', 'print']));
+  await win.click('#ribbon [data-command="save"]', { button: 'right' });
+  check('and then it offers Add', (await menuLabels(win)).includes('Add to Quick Access Toolbar'));
+  await pick(win, 'Add to Quick Access Toolbar');
+  check('Add puts it on the end at once', same(await pinned(win), ['undo', 'redo', 'print', 'save']));
+  check('the choice is kept as kind and id', same(JSON.parse(await kept(win)), ['undo', 'redo', 'print', 'save'].map((id) => ({ kind: 'command', id }))));
+
+  await win.click('.rb-tab[data-tab="pages"]');
+  await win.click('#ribbon [data-command="rotate-right"]', { button: 'right' });
+  await pick(win, 'Add to Quick Access Toolbar');
+  await win.click('.rb-tab[data-tab="review"]');
+  await win.click('#ribbon [data-tool="highlight"]', { button: 'right' });
+  await pick(win, 'Add to Quick Access Toolbar');
+  await win.click('.rb-tab[data-tab="home"]');
+  await win.click('#ribbon [data-menu="open"]', { button: 'right' });
+  await pick(win, 'Add to Quick Access Toolbar');
+  check('commands, tools and menus can all be pinned', same(await pinned(win), ['undo', 'redo', 'print', 'save', 'rotate-right', 'highlight', 'open']), JSON.stringify(await pinned(win)));
+  check('right-clicking the page is left alone', await win.evaluate(() => {
+    let prevented = null;
+    document.addEventListener('contextmenu', (e) => { prevented = e.defaultPrevented; }, { once: true });
+    document.querySelector('#pages .page').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    return prevented === false;
+  }));
+
+  // clicks go through app.ts's handlers
+  check('Undo starts greyed out, like the ribbon’s', await win.evaluate(() => document.querySelector('#qat [data-command="undo"]').disabled));
+  await win.click('#qat [data-command="rotate-right"]');
+  await win.waitForTimeout(200);
+  check('a pinned command runs, even though its tab is not showing', (await win.evaluate(() => window.__inkleaf.getDoc().pages[0].rotation)) === 90);
+  await win.waitForFunction(() => !document.querySelector('#qat [data-command="undo"]').disabled).catch(() => {});
+  await win.click('#qat [data-command="undo"]');
+  await win.waitForTimeout(200);
+  check('Undo wakes up and works from the strip', (await win.evaluate(() => window.__inkleaf.getDoc().pages[0].rotation)) === 0);
+  await win.click('#qat [data-tool="highlight"]');
+  check('a pinned tool picks the tool', (await win.evaluate(() => window.__inkleaf.editor.tool)) === 'highlight');
+  await win.waitForFunction(() => document.querySelector('#qat [data-tool="highlight"]').getAttribute('aria-pressed') === 'true').catch(() => {});
+  check('and shows it as on', (await win.getAttribute('#qat [data-tool="highlight"]', 'aria-pressed')) === 'true');
+  await win.click('#qat [data-menu="open"]');
+  check('a pinned menu opens under its button', (await menuLabels(win)).includes('Combine files into one PDF…'));
+  await win.keyboard.press('Escape');
+  await quit(app, win);
+
+  // it's still there next time, in either layout
+  ({ app, win, errors } = await launch(sample, { profile, ribbon: true }));
+  await waitForPages(win);
+  const all = ['undo', 'redo', 'print', 'save', 'rotate-right', 'highlight', 'open'];
+  check('the strip is still there after a restart', same(await pinned(win), all), JSON.stringify(await pinned(win)));
+  check('a button whose original is not on screen keeps its name and icon', await win.evaluate(() => {
+    const b = document.querySelector('#qat [data-command="rotate-right"]');
+    return b.getAttribute('aria-label') !== 'rotate-right' && !!b.querySelector('svg.icon');
+  }));
+  await useLayout(win, 'classic');
+  check('the classic layout shows the same strip', same(await pinned(win), all) && (await win.isVisible('#qat')));
+  await win.click('#rail [data-tool="pen"]', { button: 'right' });
+  await pick(win, 'Add to Quick Access Toolbar');
+  check('a rail button can be pinned in the classic layout', same(await pinned(win), [...all, 'pen']));
+  await win.click('#qat [data-tool="pen"]');
+  check('and it works from the strip', (await win.evaluate(() => window.__inkleaf.editor.tool)) === 'pen');
+  await useLayout(win, 'ribbon');
+  check('the ribbon layout shows the same strip', same(await pinned(win), [...all, 'pen']));
+
+  // taking things off, and the customize window
+  await win.click('#qat [data-tool="pen"]', { button: 'right' });
+  const onStrip = await menuLabels(win);
+  check('right-clicking a pinned button on the strip offers Remove and Customize', onStrip.includes('Remove from Quick Access Toolbar') && onStrip.includes('Customize Quick Access Toolbar…'), JSON.stringify(onStrip));
+  await pick(win, 'Remove from Quick Access Toolbar');
+  check('Remove works from the strip too', same(await pinned(win), all));
+
+  await win.click('#qat .qat-arrow');
+  await pick(win, 'Customize Quick Access Toolbar…');
+  await win.waitForSelector('.modal .qat-list');
+  const rowCount = await win.locator('.qat-row').count();
+  check('the customize window lists the buttons in the window', rowCount > all.length + 10, String(rowCount));
+  const row = (label) => `.qat-row:has(.qat-row-label:text-is("${label}"))`;
+  await win.uncheck(`${row('Print')} input[type=checkbox]`);
+  await win.click(`${row('Undo')} button[aria-label="Move down"]`);
+  await modalButton(win, 'Save');
+  const want = all.filter((x) => x !== 'print');
+  [want[0], want[1]] = [want[1], want[0]];
+  check('unticking and moving down change the strip', same(await pinned(win), want), JSON.stringify(await pinned(win)));
+
+  await win.click('#qat .qat-arrow');
+  await pick(win, 'Customize Quick Access Toolbar…');
+  await win.waitForSelector('.modal .qat-list');
+  await win.uncheck(`${row('Redo')} input[type=checkbox]`);
+  await modalButton(win, 'Cancel');
+  check('Cancel leaves the strip alone', same(await pinned(win), want));
+
+  await win.click('#qat .qat-arrow');
+  await pick(win, 'Reset to defaults');
+  check('Reset to defaults restores the usual four', same(await pinned(win), USUAL), JSON.stringify(await pinned(win)));
+  check('and forgets the saved choice', (await kept(win)) === null);
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+
+  // a saved choice is read as it's found: bad entries and repeats are dropped
+  ({ app, win, errors, profile } = await launch(null, { ribbon: true }));
+  await win.waitForSelector('#qat .qat-btn');
+  await win.evaluate(() => localStorage.setItem('inkleaf.qat.v1', JSON.stringify([
+    { kind: 'command', id: 'find' }, { kind: 'tool', id: 'hand' }, { kind: 'menu', id: 'open' },
+    { kind: 'bogus', id: 'x' }, { kind: 'command', id: 'find' }, { kind: 'command' }, 7,
+  ])));
+  await quit(app, win);
+  ({ app, win, errors } = await launch(null, { profile, ribbon: true }));
+  await win.waitForSelector('#qat .qat-btn');
+  check('a saved choice is what shows', same(await pinned(win), ['find', 'hand', 'open']), JSON.stringify(await pinned(win)));
+  check('with a button of each kind', await win.evaluate(() => !!document.querySelector('#qat [data-command="find"]') && !!document.querySelector('#qat [data-tool="hand"]') && !!document.querySelector('#qat [data-menu="open"]')));
+  check('Find is greyed out with no document', await win.evaluate(() => document.querySelector('#qat [data-command="find"]').disabled));
+  await stubDialog(app, 'showOpenDialog', [sample]);
+  await win.evaluate(() => { void window.__inkleaf.run('open'); });
+  await waitForPages(win);
+  await win.waitForFunction(() => !document.querySelector('#qat [data-command="find"]').disabled).catch(() => {});
+  check('and wakes up when a document opens', await win.evaluate(() => !document.querySelector('#qat [data-command="find"]').disabled));
+  await win.click('#qat [data-command="find"]');
+  check('so Find runs from the strip', await win.isVisible('.find-input'));
+  await win.keyboard.press('Escape');
+
+  // too many for the room: the last ones move into the » menu
+  const many = ['save', 'save-as', 'print', 'paste', 'cut', 'copy', 'duplicate', 'find', 'undo', 'redo'].map((id) => ({ kind: 'command', id }))
+    .concat(['select', 'edit-text', 'text', 'hand'].map((id) => ({ kind: 'tool', id })));
+  await win.evaluate((list) => localStorage.setItem('inkleaf.qat.v1', JSON.stringify(list)), many);
+  await quit(app, win);
+  ({ app, win, errors } = await launch(sample, { profile, ribbon: true }));
+  await waitForPages(win);
+  await win.setViewportSize({ width: 760, height: 860 });
+  await win.waitForTimeout(300);
+  const fits = () => win.evaluate(() => { const q = document.getElementById('qat'); return q.scrollWidth <= q.clientWidth; });
+  check('a narrow window shows a » button', await win.isVisible('#qat .qat-more'));
+  check('and what is left fits', await fits());
+  await win.click('#qat .qat-more');
+  const overflowing = await menuLabels(win);
+  check('the » menu holds the ones that did not fit', overflowing.length > 0 && overflowing.includes('Pan'), JSON.stringify(overflowing));
+  await pick(win, 'Pan');
+  check('and choosing one runs it', (await win.evaluate(() => window.__inkleaf.editor.tool)) === 'hand');
+  await win.setViewportSize({ width: 1280, height: 860 });
+  await win.waitForTimeout(300);
+  check('a wide window needs no »', !(await win.isVisible('#qat .qat-more')) && (await pinned(win)).length === many.length);
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+
+  // a saved choice that can't be read is no choice at all
+  ({ app, win, errors } = await launch(null, { profile, ribbon: true }));
+  await win.waitForSelector('#qat .qat-btn');
+  await win.evaluate(() => localStorage.setItem('inkleaf.qat.v1', '{not json'));
+  await quit(app, win);
+  ({ app, win, errors } = await launch(null, { profile, ribbon: true }));
+  await win.waitForSelector('#qat .qat-btn');
+  check('a damaged setting falls back to the usual four', same(await pinned(win), USUAL), JSON.stringify(await pinned(win)));
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
+// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace, qat) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest, qat: qatTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }

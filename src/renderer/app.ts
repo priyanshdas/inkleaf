@@ -39,6 +39,7 @@ import type { ImageAnnot, TextAnnot, Tool } from './types';
 import { LockedError, receiveCodeDialog, receiveFileDialog, secureShareDialog } from './secure-share';
 import { setupRail } from './rail';
 import { createRibbon, type Ribbon } from './ribbon';
+import { initQat, qatContextMenu, qatMenu, qatOverflowMenu } from './qat';
 import { confirmDialog, h, hydrateIcons, icon, imageFileToDataUrl, localizeStatic, isModalOpen, liveStatus, modal, pickImage, richText, toast, toastHook } from './ui';
 import { EnhancedView, NEUTRAL, enhancePanel, enhancedCopy, isNeutral, type Enhance } from './enhance';
 import { Viewer } from './viewer';
@@ -2483,6 +2484,8 @@ async function openMenu(): Promise<MenuItems> {
 
 const menus: Record<string, () => MenuItems | Promise<MenuItems>> = {
   open: openMenu,
+  qat: qatMenu,
+  'qat-more': qatOverflowMenu,
   autosave: () => [
     { label: t('Auto-save'), icon: 'refresh-cw', checked: autosave.enabled, command: 'toggle-autosave', action: () => run('toggle-autosave') },
     { label: t('Save now'), icon: 'save', hint: displayShortcut('Mod+S', isMac), command: 'save', action: () => run('save') },
@@ -2594,6 +2597,9 @@ document.addEventListener('click', (e) => {
   const button = target.closest<HTMLElement>('[data-command]');
   if (button && !(button as HTMLButtonElement).disabled) run(button.dataset.command as Command);
 });
+
+// right-click a button to add it to (or take it off) the Quick Access Toolbar
+document.addEventListener('contextmenu', qatContextMenu);
 
 const pageInput = $<HTMLInputElement>('#page-input');
 pageInput.addEventListener('change', () => {
@@ -3013,6 +3019,8 @@ async function start() {
       setTimeout(() => toast(t('New: a ribbon toolbar, like Word’s. Try it from the menu: {path}.', { path: `${t('View')} › ${t('Ribbon Toolbar')}` }), 'info', 9000), 2500);
     }
   }
+  // the Quick Access Toolbar copies buttons, so it comes after the layout has drawn them
+  if (!isMobile() && !api.engine) initQat({ showMenu, chooseTool: (tool) => chooseTool(tool as Tool) });
   // Settings (or another window's choice) can switch layouts
   window.addEventListener('inkleaf-layout', (e) => setLayout((e as CustomEvent<boolean>).detail, true));
   if (!isMobile()) sidebarResizer($('#app'), $('#sidebar'), $('#workspace'));

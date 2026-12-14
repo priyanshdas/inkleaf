@@ -2930,3 +2930,28 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .keys-colour::-webkit-color-swatch-wrapper { padding: 0; }
 .keys-colour::-webkit-color-swatch { border: 0; border-radius: 4px; }
 .keys-mark { width: auto; }
+
+/* Quick Access Toolbar (fork) ------------------------------------------------------------ */
+/* The strip takes the width fit() in qat.ts gives it, shrinks when the title bar is short of room, and adds nothing
+   to the title bar's own minimum width (which would push the page wider than the window). */
+.qat { display: flex; align-items: center; align-self: center; flex: 0 1 auto; contain: inline-size; gap: 1px; min-width: 0; margin-inline-end: 6px; overflow: hidden; }
+.qat [hidden] { display: none !important; }
+.qat-btn { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--frame-ink-2); font: inherit; line-height: 1; }
+.qat-btn .icon { width: 16px; height: 16px; }
+.qat-btn:hover:not(:disabled), .qat-btn[aria-pressed="true"], .qat-btn[aria-expanded="true"] { background: var(--frame-hi); color: var(--frame-ink); }
+.qat-btn:disabled { opacity: 0.35; }
+.qat-btn:focus-visible { outline: 2px solid var(--leaf); outline-offset: -2px; }
+.qat-more { font-size: 15px; font-weight: 700; }
+.qat-arrow { width: 18px; }
+.qat-arrow .icon { width: 12px; height: 12px; }
+html.mobile .qat { display: none; }
+/* an empty spot a menu opens from, and a stand-in for a button that didn't fit */
+.qat-anchor, .qat-proxy { position: fixed; width: 0; height: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.qat-custom { display: grid; gap: 10px; }
+.qat-list { max-height: min(52vh, 460px); overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.qat-heading { position: sticky; top: 0; z-index: 1; padding: 5px 10px; background: var(--panel-2); color: var(--ink-2); font-size: 12px; font-weight: 650; }
+.qat-row { display: flex; align-items: center; gap: 8px; padding: 3px 10px; }
+.qat-row:hover { background: var(--panel-2); }
+.qat-row-icon .icon { width: 16px; height: 16px; color: var(--ink-2); }
+.qat-row-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qat-empty { margin: 0; padding: 8px 10px; color: var(--ink-3); }
