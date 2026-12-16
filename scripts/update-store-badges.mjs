@@ -1,3 +1,4 @@
+
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 
 const required = [
@@ -22,10 +23,16 @@ async function requestJson(url, options = {}) {
   const body = await response.text();
 
   if (!response.ok) {
-    throw new Error(`HTTP ${response.status}: ${body.slice(0, 1000)}`);
+    throw new Error(
+      `HTTP ${response.status}: ${body.slice(0, 1000)}`
+    );
   }
 
-  return JSON.parse(body);
+  try {
+    return JSON.parse(body);
+  } catch {
+    throw new Error("Microsoft returned invalid JSON.");
+  }
 }
 
 async function getAccessToken() {
@@ -58,7 +65,9 @@ async function getAccessToken() {
 
 async function getAnalytics(token) {
   const end = new Date();
-  const start = new Date(end.getTime() - 89 * 24 * 60 * 60 * 1000);
+  const start = new Date(
+    end.getTime() - 89 * 24 * 60 * 60 * 1000
+  );
 
   const url = new URL(
     "https://manage.devcenter.microsoft.com/v1.0/my/analytics/funnel"
@@ -107,10 +116,11 @@ async function saveBadge(filename, label, value) {
   await mkdir("badges", { recursive: true });
 
   let existing = "";
+
   try {
     existing = await readFile(path, "utf8");
   } catch {
-    // Badge doesn't exist yet.
+    // Badge does not exist yet.
   }
 
   if (existing !== content) {
@@ -121,6 +131,12 @@ async function saveBadge(filename, label, value) {
   }
 }
 
+function formatMetric(value) {
+  return value === null
+    ? "N/A"
+    : value.toLocaleString("en-US");
+}
+
 const token = await getAccessToken();
 const result = await getAnalytics(token);
 
@@ -128,45 +144,77 @@ if (!Array.isArray(result.Value)) {
   throw new Error("Unexpected Microsoft analytics response.");
 }
 
-const metrics = {};
+// Preserve missing metrics instead of treating them as zero.
+const metrics = new Map();
 
 for (const row of result.Value) {
-  metrics[String(row.MetricType).toLowerCase()] =
-    Number(row.UserCount) || 0;
+  const metricType = String(row.MetricType ?? "")
+    .trim()
+    .toLowerCase();
+
+  const userCount = Number(row.UserCount);
+
+  console.log(
+    `Received metric: ${row.MetricType} = ${row.UserCount}`
+  );
+
+  if (metricType && Number.isFinite(userCount)) {
+    metrics.set(metricType, userCount);
+  }
 }
 
-const pageViews = metrics.pageview ?? 0;
-const installs = metrics.install ?? 0;
-const acquisitions = metrics.acquisition ?? 0;
+const getMetric = (name) =>
+  metrics.has(name) ? metrics.get(name) : null;
+
+const pageViews = getMetric("pageview");
+const installs = getMetric("install");
+const acquisitions = getMetric("acquisition");
+const usage = getMetric("usage");
 
 const conversion =
+  pageViews !== null &&
+  installs !== null &&
   pageViews > 0
     ? `${((installs / pageViews) * 100).toFixed(2)}%`
     : "N/A";
 
-console.log("Microsoft Store analytics:", {
+console.log("\nMicrosoft Store Analytics (90 days):");
+console.log({
   pageViews,
   installs,
   acquisitions,
+  usage,
   conversion,
 });
+
+if (acquisitions === null) {
+  console.warn(
+    "Acquisition metric was not returned by Microsoft. Badge will show N/A."
+  );
+}
+
+if (usage === null) {
+  console.warn(
+    "Usage metric was not returned by Microsoft."
+  );
+}
 
 await saveBadge(
   "store-page-views.svg",
   "Store page views (90d)",
-  pageViews.toLocaleString("en-US")
+  formatMetric(pageViews)
 );
 
 await saveBadge(
   "store-installs.svg",
   "Store installs (90d)",
-  installs.toLocaleString("en-US")
+  formatMetric(installs)
 );
 
 await saveBadge(
   "store-acquisitions.svg",
   "Store acquisitions (90d)",
-  acquisitions.toLocaleString("en-US")
+  formatMetric(acquisitions)
 );
 
 await saveBadge(
