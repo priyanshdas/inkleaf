@@ -20,6 +20,11 @@ every tool is free. Built by Priyansh Das.**
 [![Github](https://img.shields.io/badge/GITHUB-InkLeaf_Releases-0078D4?style=flat-square&logo=github&logoColor=white)](https://www.github.com/priyanshdas/inkleaf-releases/releases)
 [![Microsoft Store](https://img.shields.io/badge/Microsoft_Store-Download-0078D4?style=flat-square&logo=microsoftstore&logoColor=white)](https://apps.microsoft.com/detail/9NKC5ZQ6P2JR)
 [![Snapcraft](https://img.shields.io/badge/Snapcraft-Install-E95420?style=flat-square&logo=snapcraft&logoColor=white)](https://snapcraft.io/inkleaf)
+## Microsoft Store Analytics
+![Page Views](badges/store-page-views.svg)
+![Installs](badges/store-installs.svg)
+![Acquisitions](badges/store-acquisitions.svg)
+![Conversion](badges/store-conversion.svg)
 ## Project Information
 [![CI](https://img.shields.io/github/actions/workflow/status/priyanshdas/inkleaf/.github/workflows/ci.yml?style=flat-square&label=CI)](https://github.com/priyanshdas/inkleaf/actions)
 [![License](https://img.shields.io/badge/License-GPL--3.0--or--later-blue?style=flat-square)](LICENSE)
