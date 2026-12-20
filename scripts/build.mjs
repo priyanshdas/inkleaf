@@ -8,6 +8,7 @@
 import { build, context } from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -46,9 +47,23 @@ const prebuiltWasm = r('core', 'prebuilt', 'inkleaf_core.wasm');
 
 if (args.has('--core')) {
   console.log('compiling Rust core to WebAssembly…');
-  execFileSync('cargo', ['build', '--release', '--target', 'wasm32-unknown-unknown'], {
+  // The bytes have to come out the same on every machine, or the CI check that
+  // compares them with the committed file can never pass. rustc writes the full
+  // path of every dependency source file into the module (the panic locations),
+  // so a build under /home/runner and a build under /home/sandbox differ by the
+  // length of that prefix alone. Map the cargo registry onto a fixed path, so
+  // what the module contains depends on the code and the pinned toolchain and
+  // on nothing else. The --cfg repeats what core/.cargo/config.toml sets for
+  // this target: an env override replaces that file's flags wholesale.
+  const cargoHome = process.env.CARGO_HOME || path.join(os.homedir(), '.cargo');
+  const coreFlags = [
+    '--cfg', 'getrandom_backend="custom"',
+    `--remap-path-prefix=${path.join(cargoHome, 'registry')}=/cargo-registry`,
+  ].join('\x1f');
+  execFileSync('cargo', ['build', '--release', '--target', 'wasm32-unknown-unknown', '--locked'], {
     cwd: r('core'),
     stdio: 'inherit',
+    env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: coreFlags },
   });
   copy(r('core', 'target', 'wasm32-unknown-unknown', 'release', 'inkleaf_core.wasm'), prebuiltWasm);
 }

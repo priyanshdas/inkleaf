@@ -4,9 +4,14 @@
 //!
 //! The idea is the same one Acrobat's redaction uses: replay the content
 //! stream with a minimal graphics/text state machine, work out where each
-//! glyph lands in user space, and when a glyph's centre lies inside a
-//! redaction box, drop it from the string and put a positioning adjustment in
-//! its place so the glyphs after it don't shift.
+//! glyph lands in user space, and when a redaction box covers any part of a
+//! glyph, drop it from the string and put a positioning adjustment in its
+//! place so the glyphs after it don't shift.
+//!
+//! Touching is enough, not swallowing: a box has to cover part of the glyph,
+//! not its middle. People drag a band over a line by eye and land a little
+//! short of the top or the bottom of it most of the time, and a word left
+//! alive under the black box is the one thing a redaction must never do.
 
 use crate::fonts::FontMetrics;
 use crate::lexer::{parse_ops, Op, Operand};
@@ -20,6 +25,17 @@ pub struct Rect {
     pub x1: f64,
     pub y1: f64,
 }
+
+/// How far above the baseline a glyph can reach, in ems. Caps stop at about
+/// 0.72 and the tallest ascenders just past 0.75.
+const GLYPH_TOP: f64 = 0.75;
+/// How far below the baseline a glyph can reach, in ems: descenders.
+const GLYPH_BOTTOM: f64 = -0.22;
+/// How much of a glyph a box has to cover for the glyph to count as under it.
+/// Glyphs sit edge to edge, so a box that stops exactly on the boundary
+/// between two of them has covered neither, and a hair of slack keeps a
+/// covered glyph's neighbours.
+const EDGE: f64 = 1e-3;
 
 impl Rect {
     fn contains(&self, x: f64, y: f64) -> bool {
@@ -35,8 +51,25 @@ impl Rect {
         area[0] <= hx && area[2] >= lx && area[1] <= hy && area[3] >= ly
     }
 
+    /// Whether `area` lies inside this box, give or take `slack` on every side.
+    pub fn holds(&self, area: [f64; 4], slack: f64) -> bool {
+        let (lx, hx) = (self.x0.min(self.x1), self.x0.max(self.x1));
+        let (ly, hy) = (self.y0.min(self.y1), self.y0.max(self.y1));
+        let a = normalised(area);
+        a[0] >= lx - slack && a[2] <= hx + slack && a[1] >= ly - slack && a[3] <= hy + slack
+    }
+
     pub fn contains_point(&self, x: f64, y: f64) -> bool {
         self.contains(x, y)
+    }
+
+    /// True when the box covers part of `area` (a glyph's own box), by more
+    /// than a hair. Touching an edge alone covers nothing.
+    pub fn covers(&self, area: [f64; 4]) -> bool {
+        let (lx, hx) = (self.x0.min(self.x1), self.x0.max(self.x1));
+        let (ly, hy) = (self.y0.min(self.y1), self.y0.max(self.y1));
+        let (al, ab, ar, at) = (area[0].min(area[2]), area[1].min(area[3]), area[0].max(area[2]), area[1].max(area[3]));
+        (hx.min(ar) - lx.max(al)) > EDGE && (hy.min(at) - ly.max(ab)) > EDGE
     }
 }
 
@@ -99,6 +132,51 @@ pub fn bounds(m: &Matrix, x0: f64, y0: f64, x1: f64, y1: f64) -> [f64; 4] {
     b
 }
 
+/// A picture that should be drawn somewhere else, with its own bytes left
+/// exactly as they are: `box4` is where it sits now (page space, as
+/// `[left, bottom, right, top]`), `matrix` where its unit square should land.
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct Placement {
+    #[serde(rename = "box")]
+    pub box4: [f64; 4],
+    pub matrix: Matrix,
+}
+
+/// `m` undone, so a matrix can be stated in the space it is drawn into.
+pub fn invert(m: &Matrix) -> Option<Matrix> {
+    let det = m[0] * m[3] - m[1] * m[2];
+    if !det.is_finite() || det.abs() < 1e-9 {
+        return None;
+    }
+    let (a, b, c, d) = (m[3] / det, -m[1] / det, -m[2] / det, m[0] / det);
+    Some([a, b, c, d, -(m[4] * a + m[5] * c), -(m[4] * b + m[5] * d)])
+}
+
+/// `[left, bottom, right, top]`, however the corners were given.
+pub fn normalised(b: [f64; 4]) -> [f64; 4] {
+    [b[0].min(b[2]), b[1].min(b[3]), b[0].max(b[2]), b[1].max(b[3])]
+}
+
+/// Two areas describing the same place, give or take rounding.
+fn same_area(a: [f64; 4], b: [f64; 4], tolerance: f64) -> bool {
+    let (a, b) = (normalised(a), normalised(b));
+    (0..4).all(|i| (a[i] - b[i]).abs() <= tolerance)
+}
+
+/// The extra work one pass over a stream can do besides taking text out.
+pub struct StreamEdits<'a> {
+    /// `Do` calls (by their order in the stream) that should draw something else.
+    pub renames: &'a HashMap<usize, Vec<u8>>,
+    /// Resource names that are pictures, so a placement only ever moves one.
+    pub image_names: &'a HashSet<Vec<u8>>,
+    pub placements: &'a [Placement],
+    /// One flag per placement, set when it was applied.
+    pub used: &'a mut Vec<bool>,
+    /// `Do` calls (by their order in the stream) that draw nothing any more: a
+    /// picture that was deleted, or replaced by one drawn on top.
+    pub dropped: &'a HashSet<usize>,
+}
+
 #[derive(Debug, Default, Clone, serde::Serialize)]
 pub struct StreamReport {
     pub removed_glyphs: usize,
@@ -114,6 +192,18 @@ pub struct StreamReport {
     /// Marked-content ids whose text lost glyphs, so their tags' alt text can go too.
     #[serde(skip)]
     pub touched_mcids: Vec<i64>,
+    /// Pictures drawn somewhere else, from a placement.
+    pub placed: usize,
+    /// Pictures taken out of the place they were drawn and left for the page
+    /// to draw again at the top of its content: the `Do`'s order in the stream,
+    /// the resource name to lift and the matrix to draw it through, in page
+    /// space.
+    #[serde(skip)]
+    pub lifted: Vec<(usize, Vec<u8>, Matrix)>,
+    /// `q`s the stream left open. A layer added after the stream has to close
+    /// them, or it inherits whatever clip was in force where the stream ended.
+    #[serde(skip)]
+    pub unclosed_saves: usize,
 }
 
 /// One open marked-content section (BMC/BDC ... EMC).
@@ -141,14 +231,14 @@ struct Redactor<'a> {
     report: StreamReport,
     warned: HashSet<Vec<u8>>,
     marked: Vec<Marked>,
-    /// `Do` calls (by their order in the stream) that should draw something else.
-    renames: &'a HashMap<usize, Vec<u8>>,
+    /// The `Do` calls to rename, the pictures to move, and which of them are done.
+    edits: StreamEdits<'a>,
     /// BDC ops whose copy of the text has to be dropped, with what to write instead.
     rewrite_marks: Vec<(usize, Vec<u8>)>,
 }
 
 impl<'a> Redactor<'a> {
-    fn new(fonts: &'a HashMap<Vec<u8>, FontMetrics>, rects: &'a [Rect], ctm: Matrix, renames: &'a HashMap<usize, Vec<u8>>) -> Self {
+    fn new(fonts: &'a HashMap<Vec<u8>, FontMetrics>, rects: &'a [Rect], ctm: Matrix, edits: StreamEdits<'a>) -> Self {
         let gs = GraphicsState { ctm, ..Default::default() };
         Redactor {
             fonts,
@@ -160,7 +250,7 @@ impl<'a> Redactor<'a> {
             report: StreamReport::default(),
             warned: HashSet::new(),
             marked: Vec::new(),
-            renames,
+            edits,
             rewrite_marks: Vec::new(),
         }
     }
@@ -227,10 +317,10 @@ impl<'a> Redactor<'a> {
                             &[fs * th, 0.0, 0.0, fs, 0.0, self.gs.rise],
                             &mul(&self.tm, &self.gs.ctm),
                         );
-                        // a third of the way up the em box is a fair "centre" for
-                        // Latin text, sitting above the baseline but below caps
-                        let (cx, cy) = apply(&trm, w0 * 0.5, 0.33);
-                        let hit = self.rects.iter().any(|r| r.contains(cx, cy));
+                        // the glyph's own box: its advance across, and the
+                        // ink it can reach above and below the baseline
+                        let area = bounds(&trm, 0.0, GLYPH_BOTTOM, w0, GLYPH_TOP);
+                        let hit = self.rects.iter().any(|r| r.covers(area));
 
                         if hit {
                             removed_any = true;
@@ -323,16 +413,61 @@ impl<'a> Redactor<'a> {
             }
             "T*" => self.move_line(0.0, -self.gs.leading),
             "Do" => {
-                if let Some(Operand::Name(name)) = op.operands.first() {
-                    let nth = self.report.drawn.len();
-                    self.report.drawn.push((name.clone(), self.gs.ctm));
-                    if let Some(other) = self.renames.get(&nth) {
-                        let mut out = vec![b'/'];
-                        out.extend(other.iter().flat_map(|&c| name_byte(c)));
-                        out.extend_from_slice(b" Do");
-                        return Some(out);
+                let Operand::Name(name) = op.operands.first()?.clone() else { return None };
+                let nth = self.report.drawn.len();
+                self.report.drawn.push((name.clone(), self.gs.ctm));
+                // a deleted picture is simply not drawn; what it was over shows
+                if self.edits.dropped.contains(&nth) {
+                    return Some(Vec::new());
+                }
+                let renamed = self.edits.renames.get(&nth).cloned();
+                // A picture the user moved: its bytes stay as they are, but it
+                // is not drawn here any more. The page draws it again at the
+                // top of its own content (see redact_doc::lift_pictures), so
+                // the place it came from keeps nothing of it, and no clip path
+                // or later drawing on the page reaches the moved copy.
+                if self.edits.image_names.contains(&name) {
+                    let area = bounds(&self.gs.ctm, 0.0, 0.0, 1.0, 1.0);
+                    let hit = self
+                        .edits
+                        .placements
+                        .iter()
+                        .enumerate()
+                        .find(|(i, p)| !self.edits.used[*i] && same_area(p.box4, area, 1.5))
+                        .map(|(i, p)| (i, p.matrix));
+                    if let Some((i, matrix)) = hit {
+                        self.edits.used[i] = true;
+                        self.report.placed += 1;
+                        // A picture that is being taken out anyway (a replace,
+                        // a delete: the box round it is blanked) is not lifted:
+                        // the cleaned copy is drawn where the placement puts it,
+                        // which is what a replace has always done, and nothing
+                        // of the old picture is left to draw a second time.
+                        if let Some(fresh) = renamed.clone() {
+                            let mut out = Vec::new();
+                            if let Some(back) = invert(&self.gs.ctm) {
+                                out.extend_from_slice(b"q ");
+                                out.extend_from_slice(fmt_matrix(&mul(&matrix, &back)).as_bytes());
+                                out.extend_from_slice(b" cm ");
+                            }
+                            out.push(b'/');
+                            out.extend(fresh.iter().flat_map(|&c| name_byte(c)));
+                            out.extend_from_slice(b" Do");
+                            if invert(&self.gs.ctm).is_some() {
+                                out.extend_from_slice(b" Q");
+                            }
+                            return Some(out);
+                        }
+                        self.report.lifted.push((nth, name.clone(), matrix));
+                        return Some(Vec::new());
                     }
                 }
+                let fresh = renamed?;
+                let mut out = Vec::new();
+                out.push(b'/');
+                out.extend(fresh.iter().flat_map(|&c| name_byte(c)));
+                out.extend_from_slice(b" Do");
+                return Some(out);
             }
             "BI" => {
                 // an inline picture fills the unit square of the current matrix
@@ -447,6 +582,10 @@ fn push_shift(pieces: &mut Vec<Piece>, amount: f64) {
     }
 }
 
+pub fn fmt_matrix(m: &Matrix) -> String {
+    m.iter().map(|v| fmt_num(*v)).collect::<Vec<_>>().join(" ")
+}
+
 fn fmt_num(n: f64) -> String {
     if n.fract() == 0.0 && n.abs() < 1e9 {
         format!("{}", n as i64)
@@ -501,8 +640,24 @@ pub fn redact_stream_with(
     ctm: Matrix,
     renames: &HashMap<usize, Vec<u8>>,
 ) -> (Vec<u8>, StreamReport) {
+    let images = HashSet::new();
+    let mut used = Vec::new();
+    let none = HashSet::new();
+    let edits = StreamEdits { renames, image_names: &images, placements: &[], used: &mut used, dropped: &none };
+    redact_stream_edits(data, fonts, rects, ctm, edits)
+}
+
+/// One pass over a stream: takes text out of `rects`, points renamed `Do`
+/// calls at their new resource, and draws placed pictures where they belong.
+pub fn redact_stream_edits(
+    data: &[u8],
+    fonts: &HashMap<Vec<u8>, FontMetrics>,
+    rects: &[Rect],
+    ctm: Matrix,
+    edits: StreamEdits,
+) -> (Vec<u8>, StreamReport) {
     let ops = parse_ops(data);
-    let mut redactor = Redactor::new(fonts, rects, ctm, renames);
+    let mut redactor = Redactor::new(fonts, rects, ctm, edits);
     let mut replacements: Vec<Option<Vec<u8>>> = Vec::with_capacity(ops.len());
     for (i, op) in ops.iter().enumerate() {
         replacements.push(redactor.process(i, op, data));
@@ -514,6 +669,9 @@ pub fn redact_stream_with(
     for (i, bytes) in std::mem::take(&mut redactor.rewrite_marks) {
         replacements[i] = Some(bytes);
     }
+    // how many `q`s the stream left open, so a layer drawn after it starts
+    // from the state the page began with rather than inside a clip
+    redactor.report.unclosed_saves = redactor.stack.len();
 
     let mut out = Vec::with_capacity(data.len());
     let mut cursor = 0;
@@ -568,6 +726,68 @@ mod tests {
         let (out, report) = redact_stream(content, &fonts, &[rect], IDENTITY);
         assert_eq!(report.removed_glyphs, 0);
         assert_eq!(out, content);
+    }
+
+    /// Two 10pt Courier lines, 12pt apart: "Total due" at y 700 and
+    /// "Second line" at y 688, both starting at x 100. Each glyph is 6pt
+    /// wide, so glyph boxes run 100, 106, 112, ... and the ink reaches 2.2pt
+    /// below the baseline and 7.5pt above it.
+    const TWO_LINES: &[u8] = b"BT /F1 10 Tf 100 700 Td (Total due) Tj 0 -12 Td (Second line) Tj ET";
+
+    #[test]
+    fn a_box_over_the_top_of_a_line_takes_the_line_out() {
+        let fonts = monospace("F1");
+        // the upper third of the first line: 703 to 708, short of both ends
+        let rect = Rect { x0: 99.0, y0: 703.0, x1: 160.0, y1: 708.0 };
+        let (out, report) = redact_stream(TWO_LINES, &fonts, &[rect], IDENTITY);
+        assert_eq!(report.removed_glyphs, 9, "the whole first line");
+        let text = String::from_utf8(out).unwrap();
+        assert!(!text.contains("Total"), "{text}");
+        assert!(text.contains("(Second line) Tj"), "the second line stays: {text}");
+    }
+
+    #[test]
+    fn a_box_over_the_bottom_of_a_line_takes_the_line_out() {
+        let fonts = monospace("F1");
+        // 696 to 699: only the descender end of the first line, and clear of
+        // the second line's ink, which starts at 695.5
+        let rect = Rect { x0: 99.0, y0: 696.0, x1: 160.0, y1: 699.0 };
+        let (out, report) = redact_stream(TWO_LINES, &fonts, &[rect], IDENTITY);
+        assert_eq!(report.removed_glyphs, 9, "the whole first line");
+        assert!(String::from_utf8(out).unwrap().contains("(Second line) Tj"));
+    }
+
+    #[test]
+    fn a_box_over_one_word_takes_only_that_word() {
+        let fonts = monospace("F1");
+        // "due" is the 7th to 9th glyph: x 136 to 154, clipped at the top
+        let rect = Rect { x0: 136.0, y0: 703.0, x1: 154.0, y1: 708.0 };
+        let (out, report) = redact_stream(TWO_LINES, &fonts, &[rect], IDENTITY);
+        assert_eq!(report.removed_glyphs, 3);
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("<546F74616C20>"), "Total stays: {text}");
+        assert!(!text.contains("647565"), "due is gone: {text}");
+    }
+
+    #[test]
+    fn a_box_in_the_gap_between_two_lines_leaves_both_alone() {
+        let fonts = monospace("F1");
+        // 695.8 to 697.5 sits between the first line's descenders (697.8) and
+        // the second line's ascenders (695.5): it covers no ink at all
+        let rect = Rect { x0: 99.0, y0: 695.8, x1: 160.0, y1: 697.5 };
+        let (out, report) = redact_stream(TWO_LINES, &fonts, &[rect], IDENTITY);
+        assert_eq!(report.removed_glyphs, 0);
+        assert_eq!(out, TWO_LINES);
+    }
+
+    #[test]
+    fn a_box_stopping_on_a_glyph_edge_takes_nothing_from_it() {
+        let fonts = monospace("F1");
+        // ends exactly where the third glyph (x 112..118) begins
+        let rect = Rect { x0: 99.0, y0: 700.0, x1: 112.0, y1: 707.0 };
+        let (out, report) = redact_stream(b"BT /F1 10 Tf 100 700 Td (ABCD) Tj ET", &fonts, &[rect], IDENTITY);
+        assert_eq!(report.removed_glyphs, 2, "A and B, not C");
+        assert!(String::from_utf8(out).unwrap().contains("<4344>"), "C and D stay");
     }
 
     #[test]

@@ -1,0 +1,10 @@
+# Pins the toolchain the wasm core is built with, so the binary committed in
+# core/prebuilt/ can be checked by rebuilding it: two Rust releases do not
+# always emit the same bytes, and the CI check below only means something if
+# both sides use the same compiler. Bumping this is a normal commit, and the
+# rebuilt wasm goes with it.
+[toolchain]
+channel = "1.100.1"
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"
+components = ["clippy"]

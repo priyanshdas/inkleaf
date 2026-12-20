@@ -79,6 +79,17 @@ const TABS: Tab[] = [
         small: [
           { label: msg('Pan'), icon: 'hand', tool: 'hand', key: 'H' },
           { label: msg('Link'), icon: 'link', tool: 'link', key: 'I' },
+          { label: msg('Edit object'), icon: 'layers', tool: 'object', key: 'G' },
+        ],
+      },
+      {
+        label: msg('Edit object'),
+        small: [
+          { label: msg('All'), icon: 'layers', command: 'object-filter-all' },
+          { label: msg('Text'), icon: 'type', command: 'object-filter-text' },
+          { label: msg('Images'), icon: 'image', command: 'object-filter-image' },
+          { label: msg('Shapes'), icon: 'shapes', command: 'object-filter-shape' },
+          { label: msg('Shading'), icon: 'paint-bucket', command: 'object-filter-shading' },
         ],
       },
       {

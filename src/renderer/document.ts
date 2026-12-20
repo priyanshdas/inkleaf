@@ -50,7 +50,7 @@ function shallowEqual(a: object, b: object): boolean {
 export class EditorDoc extends EventTarget {
   readonly sources = new Map<string, Source>();
   readonly assets = new Map<string, Asset>();
-  readonly images = new Map<string, HTMLImageElement>();
+  readonly images = new Map<string, CanvasImageSource>();
 
   name = 'Untitled.pdf';
   path: string | null = null;
@@ -84,6 +84,12 @@ export class EditorDoc extends EventTarget {
   private adoptedLinks = new Set<string>();
   /** The file's own links as they were, by page id, so a deleted one can go on save. */
   private linksFound = new Map<string, LinkAnnot[]>();
+  /**
+   * Display-only copies of sources, with the pictures the marks moved drawn
+   * where they were dropped (projections.ts). The file is never changed: the
+   * save re-applies the same placements to the source's own bytes.
+   */
+  private projections = new Map<string, { key: string; pdf: PDFDocumentProxy }>();
   private savedAt!: Snapshot;
   private openedAt!: Snapshot;
 
@@ -333,9 +339,59 @@ export class EditorDoc extends EventTarget {
     const pages = await readPageInfo(pdf);
     this.sources.set(srcId, { ...old, bytes, pdf, pages });
     old.pdf.loadingTask.destroy();
+    this.clearProjection(srcId);
+    await this.repointPictures(srcId);
     this.sourceEdits++;
     this.emit({ kind: 'all', pageIds: this.state.pages.map((p) => p.id) });
     this.dispatchEvent(new CustomEvent('history'));
+  }
+
+  /**
+   * A moved picture's mark points at the place its picture sits in the source.
+   * New bytes can move that picture or take it away, and the save refuses the
+   * whole file when a picture isn't where it was said to be, so a mark whose
+   * picture has gone goes too, out of the document and out of every undo step.
+   */
+  private async repointPictures(srcId: string) {
+    const source = this.sources.get(srcId);
+    if (!source) return;
+    const pages = this.state.pages.filter((p) => p.src === srcId && this.annots(p.id).some((a) => a.type === 'image' && a.native));
+    if (!pages.length) return;
+    const { scanPageObjects } = await import('./object-scan');
+    const gone = new Map<string, string[]>();
+    for (const page of pages) {
+      const proxy = await source.pdf.getPage(page.index + 1);
+      const pictures = (await scanPageObjects(proxy)).filter((o) => o.kind === 'image' && !o.unavailable);
+      const lost: string[] = [];
+      for (const a of this.annots(page.id)) {
+        if (a.type !== 'image' || !a.native) continue;
+        const at = a.native;
+        if (!pictures.some((o) => samePlace(o.box, at))) lost.push(a.id);
+      }
+      if (lost.length) gone.set(page.id, lost);
+    }
+    if (!gone.size) return;
+    const drop = new Set([...gone.values()].flat());
+    // the same input array always gives back the same output array, so a page
+    // nobody touched keeps sharing its marks with every snapshot
+    const trimmed = new Map<readonly Annot[], Annot[]>();
+    const keep = (list: readonly Annot[]): Annot[] => {
+      let out = trimmed.get(list);
+      if (!out) {
+        out = list.filter((a) => !drop.has(a.id));
+        trimmed.set(list, out);
+      }
+      return out;
+    };
+    const strip = (snapshot: Snapshot): Snapshot => ({
+      ...snapshot,
+      annots: Object.fromEntries(Object.entries(snapshot.annots).map(([pageId, list]) => [pageId, keep(list)])),
+    });
+    this.state = strip(this.state);
+    this.history = this.history.map(strip);
+    this.savedAt = strip(this.savedAt);
+    this.openedAt = strip(this.openedAt);
+    this.emit({ kind: 'annots', pageIds: [...gone.keys()] });
   }
 
   async addSource(bytes: Uint8Array, name: string): Promise<Source> {
@@ -352,6 +408,38 @@ export class EditorDoc extends EventTarget {
       s.pdf.loadingTask.destroy();
     }
     this.sources.clear();
+    for (const p of this.projections.values()) p.pdf.loadingTask.destroy();
+    this.projections.clear();
+  }
+
+  // --- display copies -------------------------------------------------------
+
+  /** What the display copy of a source was made for, or '' if there is none. */
+  projectionKey(srcId: string): string {
+    return this.projections.get(srcId)?.key ?? '';
+  }
+
+  /** The file with its moved pictures drawn where the marks put them, for showing only. */
+  projectionFor(srcId: string): PDFDocumentProxy | null {
+    return this.projections.get(srcId)?.pdf ?? null;
+  }
+
+  /** Installs a display copy; false when it is the one already showing. */
+  setProjection(srcId: string, key: string, pdf: PDFDocumentProxy): boolean {
+    const old = this.projections.get(srcId);
+    if (old?.key === key) return false;
+    old?.pdf.loadingTask.destroy();
+    this.projections.set(srcId, { key, pdf });
+    return true;
+  }
+
+  /** Drops a display copy, so the page is drawn from the source again; false when there was none. */
+  clearProjection(srcId: string): boolean {
+    const old = this.projections.get(srcId);
+    if (!old) return false;
+    this.projections.delete(srcId);
+    old.pdf.loadingTask.destroy();
+    return true;
   }
 
   // --- reading -------------------------------------------------------------
@@ -707,4 +795,10 @@ export function parsePdfDate(text: string | null | undefined): number | null {
   let ms = Date.UTC(+y, +mo - 1, +d, +hh, +mi, +ss);
   if (sign === '+' || sign === '-') ms -= (sign === '+' ? 1 : -1) * (+oh * 60 + +om) * 60000;
   return Number.isFinite(ms) ? ms : null;
+}
+
+/** Where a scan has to find a picture for a moved-picture mark to still mean anything. */
+function samePlace(box: Box, at: { x: number; y: number; w: number; h: number }): boolean {
+  const slack = 2;
+  return Math.abs(box.x - at.x) <= slack && Math.abs(box.y - at.y) <= slack && Math.abs(box.w - at.w) <= slack && Math.abs(box.h - at.h) <= slack;
 }

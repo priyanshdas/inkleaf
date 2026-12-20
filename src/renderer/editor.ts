@@ -12,10 +12,17 @@ import { isModalOpen } from './ui';
 import { isMobile } from '../shared/platform';
 import type { PageView, Viewer } from './viewer';
 import { setWatermark, Watermark } from './watermark';
+import type { HiddenPicture } from './viewer';
+import { movedPicture } from './placement';
+import { scanPageDrawn, scanPageObjects } from './object-scan';
+import type { PDFPageProxy } from './pdf';
+import type { PageObject } from './object-scan';
+import { objectAt, stepObject } from './object-tool';
+import type { ObjectFilter, ObjectSelection } from './object-tool';
 
 type Drag =
   | { kind: 'pan'; x: number; y: number; left: number; top: number }
-  | { kind: 'move'; view: PageView; original: Annot; start: Point; moved: boolean; editOnClick?: boolean }
+  | { kind: 'move'; view: PageView; original: Annot; start: Point; moved: boolean; editOnClick?: boolean; hidden?: HiddenPicture }
   | { kind: 'handle'; view: PageView; original: Annot; index: number }
   | { kind: 'turn'; view: PageView; original: ImageAnnot; centre: Point; start: number }
   | { kind: 'ink'; view: PageView; id: string; points: Point[]; pressure: number[] | null; base: InkAnnot | null }
@@ -56,6 +63,17 @@ export interface Placement {
   then: Tool;
 }
 
+/**
+ * The page's own copy of a picture mark, as the page draws it now: what a drag
+ * of that mark leaves out of the page until it is dropped. A mark made from the
+ * file's picture (ImageAnnot.native) is drawn by the page itself, so there is
+ * nothing else on screen to hide it with.
+ */
+function nativeCover(a: Annot): HiddenPicture | undefined {
+  if (a.type !== 'image' || !a.native) return undefined;
+  return { box: { x: a.x, y: a.y, w: a.w, h: a.h } };
+}
+
 const BOX_TOOLS = new Set<Tool>(['highlight', 'rect', 'ellipse', 'cloud', 'whiteout', 'shade', 'redact', 'field']);
 /** A pen stroke started within this long (ms) of the last one, close to it, joins it as one mark. */
 const JOIN_MS = 1500;
@@ -75,6 +93,10 @@ const TYPED_INTO = '.text-editor, .form-field, .xfaLayer :is(input, textarea, se
 export class Editor extends EventTarget {
   tool: Tool = 'select';
   selection: Selection | null = null;
+  /** What the Edit object tool has picked, of the page's own PDF objects. */
+  objectSelection: ObjectSelection | null = null;
+  /** Which kinds of native object the Edit object tool can pick. */
+  objectFilter: ObjectFilter = 'all';
   styles: ToolStyles = loadStyles();
   placement: Placement | null = null;
   readonly text: TextEditor;
@@ -85,6 +107,12 @@ export class Editor extends EventTarget {
   canUseTool: (tool: Tool) => boolean = () => true;
 
   private drag: Drag | null = null;
+  /**
+   * A press that landed on a picture the PDF drew, held until the scan that
+   * turns that picture into a mark comes back: the drag the press started
+   * begins as soon as the mark exists, so the first drag moves it.
+   */
+  private pick: { pointerId: number; ux: number; uy: number } | null = null;
   /** A polygon being drawn: the page and mark it lives in, and the corners so far. */
   private polygon: { pageId: string; id: string; points: Point[] } | null = null;
   private spaceDown = false;
@@ -96,6 +124,10 @@ export class Editor extends EventTarget {
   private clipboard: { annot: Annot; pasteCount: number } | null = null;
   private hoverOutline: HTMLDivElement | null = null;
   private ghost: HTMLImageElement | null = null;
+  /** Pictures cut out of the page for marks that move the page's own pictures, by the mark's asset id. */
+  private cutOuts = new Map<string, HTMLCanvasElement>();
+  /** Scanned native objects for each page, cleared whenever a pick could change them. */
+  private objectCache = new Map<string, PageObject[]>();
 
   constructor(private viewer: Viewer, private getDoc: () => EditorDoc | null) {
     super();
@@ -231,6 +263,8 @@ export class Editor extends EventTarget {
     if (tool !== 'image' && tool !== 'sign') this.cancelPlacement();
     if (tool !== 'select') this.select(null);
     const wasLink = this.tool === 'link';
+    if (tool !== 'object' && this.objectSelection) this.setObjectSelection(null);
+    if (tool === 'object') this.objectCache.clear();
     this.tool = tool;
     // every link box shows while the Link tool is in hand: a link with no
     // border is invisible otherwise, and nobody can check what they can't see
@@ -330,6 +364,310 @@ export class Editor extends EventTarget {
     this.dispatchEvent(new CustomEvent('stylechange'));
   }
 
+  // --- the page's own objects (Edit object, E1) -----------------------------------
+
+  /** The picked object, when it is on this page (the viewer draws its box). */
+  objectSelectionFor(pageId: string): ObjectSelection | null {
+    return this.objectSelection?.pageId === pageId ? this.objectSelection : null;
+  }
+
+  /** Narrows what the Edit object tool can pick (All / Text / Images / Shapes / Shading). */
+  setObjectFilter(filter: ObjectFilter) {
+    if (this.objectFilter === filter) return;
+    this.objectFilter = filter;
+    this.setObjectSelection(null);
+    this.dispatchEvent(new CustomEvent('objectfilter'));
+  }
+
+  private setObjectSelection(selection: ObjectSelection | null) {
+    const before = this.objectSelection?.pageId;
+    this.objectSelection = selection;
+    const pages = [before, selection?.pageId].filter((p): p is string => !!p);
+    this.viewer.redraw([...new Set(pages)]);
+    this.dispatchEvent(new CustomEvent('selectionchange'));
+  }
+
+  /**
+   * The pictures the page draws, cached against the page itself: the same page
+   * object keeps the same answer, and a new one (a display copy, say) does not.
+   */
+  private imageCache = new Map<string, { page: PDFPageProxy; objects: PageObject[] }>();
+
+  /**
+   * Reads a page's pictures before the pointer presses on one. A press cannot
+   * start a drag until it knows what it pressed, and on a page carrying a photo
+   * that read costs more than the redraw it enables.
+   *
+   * Called as the pointer moves over a page rather than as the page is drawn: a
+   * hand reaches the picture over a few frames, which is enough, and pages
+   * scrolled past without the pointer on them cost nothing. Reading every page
+   * as it was drawn made scrolling a 300-page document about 9% slower.
+   */
+  warmImageScan(view: PageView) {
+    if (!this.doc || this.tool !== 'select' || !view.pdfPage || !view.renderedKey) return;
+    if (this.imageCache.get(view.ref.id)?.page === view.pdfPage) return;
+    this.scanImages(view).catch(() => {
+      // a page whose pictures cannot be read is one nothing can be picked on
+    });
+  }
+
+  private scanImages(view: PageView): Promise<PageObject[]> {
+    const pageId = view.ref.id;
+    const cached = this.imageCache.get(pageId);
+    if (cached && cached.page === view.pdfPage) return Promise.resolve(cached.objects);
+    if (!view.pdfPage) return Promise.resolve([]);
+    const page = view.pdfPage;
+    return scanPageDrawn(page).then((objects) => {
+      const images = objects.filter((o) => o.kind === 'image');
+      this.imageCache.set(pageId, { page, objects: images });
+      return images;
+    });
+  }
+
+  private scanObjects(view: PageView): Promise<PageObject[]> {
+    const pageId = view.ref.id;
+    const cached = this.objectCache.get(pageId);
+    if (cached) return Promise.resolve(cached);
+    if (!view.pdfPage) return Promise.resolve([]);
+    return scanPageObjects(view.pdfPage).then((objects) => {
+      this.objectCache.set(pageId, objects);
+      return objects;
+    });
+  }
+
+  /** Picks the smallest object under the pointer, of the kinds the filter shows. */
+  private pickObject(view: PageView, ux: number, uy: number) {
+    this.scanObjects(view).then((objects) => {
+      if (this.tool !== 'object') return;
+      const hit = objectAt(objects, ux, uy, this.objectFilter, this.tolerance());
+      this.setObjectSelection(hit ? { pageId: view.ref.id, kind: hit.kind, box: hit.box, unavailable: !!hit.unavailable, image: hit.image } : null);
+    });
+  }
+
+  /** Tab / Shift+Tab: the next object of the shown kinds on the picked page. */
+  private cycleObject(view: PageView, delta: 1 | -1) {
+    this.scanObjects(view).then((objects) => {
+      if (this.tool !== 'object') return;
+      const from = this.objectSelection?.pageId === view.ref.id ? this.objectSelection : null;
+      const next = stepObject(objects, this.objectFilter, from, delta);
+      this.setObjectSelection(next ? { pageId: view.ref.id, kind: next.kind, box: next.box, unavailable: !!next.unavailable, image: next.image } : null);
+    });
+  }
+
+  /**
+   * A click on a picture the PDF itself drew: it becomes an ordinary image mark
+   * that the save moves for real, so the file keeps its own bytes and nothing
+   * under the picture is touched (see exporter.ts).
+   */
+  private pickPageImage(view: PageView, ux: number, uy: number, pointerId: number) {
+    const doc = this.doc;
+    if (!doc) return;
+    void this.scanImages(view).then((objects) => {
+      if ((this.tool !== 'select' && this.tool !== 'object') || !this.doc) return;
+      const hit = objectAt(objects, ux, uy, 'image', this.tolerance());
+      if (!hit || hit.unavailable) {
+        this.pick = null;
+        return;
+      }
+      const at = hit.box;
+      // the picture as the page draws it, so the page can be drawn again
+      // without it while the drag is live (Viewer.setHidden)
+      const hidden: HiddenPicture = { box: at, widthPx: hit.image?.widthPx, heightPx: hit.image?.heightPx };
+      // the same picture picked up before and left where it was is used again,
+      // rather than stacking a second mark on it
+      const near = (n: Box) => Math.abs(n.x - at.x) < 0.5 && Math.abs(n.y - at.y) < 0.5 && Math.abs(n.w - at.w) < 0.5 && Math.abs(n.h - at.h) < 0.5;
+      const earlier = doc.annots(view.ref.id).find((a): a is ImageAnnot => a.type === 'image' && !!a.native && near(a.native) && !movedPicture(a));
+      const annot: ImageAnnot = earlier ?? {
+        // the mark's own picture is a cut-out of the page, kept under this name
+        // while it is dragged (see cutOut); nothing else is stored for it
+        id: newId('img'), type: 'image', x: at.x, y: at.y, w: at.w, h: at.h, angle: doc.displayRotation(view.ref),
+        asset: newId('img'), native: { x: at.x, y: at.y, w: at.w, h: at.h },
+      };
+      // Not an undo step of its own: picking a picture up changes nothing you
+      // can see, so the step is the move or resize that follows it.
+      if (!earlier) doc.addAnnot(view.ref.id, annot);
+      // Edit object keeps its own pick (and its panel) until the picture moves
+      if (this.tool !== 'object') this.select({ pageId: view.ref.id, id: annot.id });
+      // The press that picked it up is still down. Until now that press only
+      // selected the picture and the drag that followed did nothing, which
+      // reads as the app ignoring the first drag: carry on into the move.
+      const pick = this.pick;
+      this.pick = null;
+      // a press that also started selecting the page's words keeps selecting them
+      if (!pick || pick.pointerId !== pointerId || this.doc !== doc || this.selectingText) return;
+      this.drag = { kind: 'move', view, original: annot, start: [pick.ux, pick.uy], moved: false, hidden };
+      try {
+        this.viewer.container.setPointerCapture(pointerId);
+      } catch {
+        // the pointer has gone already: nothing to drag
+      }
+    });
+  }
+
+  /**
+   * The picture as it looks on screen right now, cut out of the page. Only for
+   * showing it while it's dragged: the file keeps its own pixels.
+   */
+  private cutOut(view: PageView, box: { x: number; y: number; w: number; h: number }): HTMLCanvasElement | null {
+    const vp = view.viewport;
+    if (!vp) return null;
+    const [x0, y0] = vp.convertToViewportPoint(box.x, box.y + box.h);
+    const [x1, y1] = vp.convertToViewportPoint(box.x + box.w, box.y);
+    const source = view.base.width ? view.base : view.preview;
+    const r = source.width / (vp.width || source.width || 1);
+    const left = Math.round(Math.min(x0, x1) * r);
+    const top = Math.round(Math.min(y0, y1) * r);
+    const width = Math.max(1, Math.round(Math.abs(x1 - x0) * r));
+    const height = Math.max(1, Math.round(Math.abs(y1 - y0) * r));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    try {
+      context.drawImage(source, left, top, width, height, 0, 0, width, height);
+    } catch {
+      return null;
+    }
+    return canvas;
+  }
+
+  /**
+   * Keeps the picture under the pointer while a picture the page drew is moved:
+   * until the page is drawn again with it in its new place (projections.ts),
+   * the page still shows it where the file has it.
+   */
+  private holdPicture(view: PageView, annot: Annot) {
+    if (annot.type !== 'image' || !annot.native) return;
+    const doc = this.doc;
+    if (!doc) return;
+    let cut = this.cutOuts.get(annot.asset);
+    if (!cut) {
+      const made = this.cutOut(view, annot);
+      if (!made) return;
+      cut = made;
+      this.cutOuts.set(annot.asset, cut);
+    }
+    doc.images.set(annot.asset, cut);
+  }
+
+  /**
+   * The page draws the picture itself again, so the copy cut out of it can go.
+   * With no source given, only copies whose mark has gone.
+   */
+  forgetPictures(srcId?: string, pageId?: string) {
+    const doc = this.doc;
+    for (const assetId of [...this.cutOuts.keys()]) {
+      const mark = this.markWithAsset(assetId);
+      const stale = !mark
+        || (srcId !== undefined && doc?.pages.find((p) => p.id === mark.pageId)?.src === srcId)
+        || (pageId !== undefined && mark.pageId === pageId);
+      if (!stale) continue;
+      this.cutOuts.delete(assetId);
+      doc?.images.delete(assetId);
+    }
+  }
+
+  /**
+   * A dropped picture stays a layer where it was dropped: the page keeps
+   * drawing itself without it and the mark keeps drawing it, the way a PDF
+   * viewer keeps its content and its objects apart. Nothing waits for the page
+   * to be redrawn, so the drop is finished the moment the button comes up.
+   *
+   * The page takes the picture back when it has been drawn with it in its new
+   * place (projections.ts, from the change handler). Dropped back where the
+   * file has it, it takes it back at once: there is nothing to wait for.
+   */
+  private settleHidden(drag: Extract<Drag, { kind: 'move' }>) {
+    if (!drag.hidden) return;
+    const pageId = drag.view.ref.id;
+    const a = this.doc?.annots(pageId).find((x) => x.id === drag.original.id);
+    const img = a && a.type === 'image' ? a : null;
+    const native = img?.native ?? null;
+    const back = !img || (!!native &&
+      Math.abs(img.x - native.x) < 0.5 && Math.abs(img.y - native.y) < 0.5 &&
+      Math.abs(img.w - native.w) < 0.5 && Math.abs(img.h - native.h) < 0.5);
+    if (!back) return;
+    this.viewer.setHidden(pageId, null);
+    this.forgetPictures(pageId);
+  }
+
+  private markWithAsset(assetId: string): { pageId: string; annot: Annot } | null {
+    const doc = this.doc;
+    if (!doc) return null;
+    for (const page of doc.pages) {
+      const found = doc.annots(page.id).find((a) => a.type === 'image' && a.native && a.asset === assetId);
+      if (found) return { pageId: page.id, annot: found };
+    }
+    return null;
+  }
+
+  /**
+   * Deletes the picked native object for real: an invisible redaction box over
+   * it makes the save strip what is underneath out of the file (see
+   * exporter.ts redactionJobs). An ordinary annotation, so undo works.
+   */
+  /** Takes one of the page's own pictures out on save; what it was drawn over stays. */
+  private dropPagePicture(pageId: string, at: Box) {
+    this.doc?.addAnnot(pageId, {
+      id: newId('obj'), type: 'redact', x: at.x, y: at.y, w: at.w, h: at.h, color: '#000000', objectDelete: true, objectKind: 'image',
+    });
+  }
+
+  deleteObject(): boolean {
+    const sel = this.objectSelection;
+    const doc = this.doc;
+    if (!sel || !doc) return false;
+    const box = sel.box;
+    doc.addAnnot(sel.pageId, {
+      id: newId('obj'), type: 'redact', x: box.x, y: box.y, w: box.w, h: box.h, color: '#000000', objectDelete: true,
+      objectKind: sel.kind,
+    });
+    doc.commit();
+    this.objectCache.delete(sel.pageId);
+    this.setObjectSelection(null);
+    return true;
+  }
+
+  /**
+   * Puts a new picture in the picked image's place: the old object is removed
+   * on save (the same redaction box) and the picture keeps the scanned box.
+   */
+  replaceObjectImage(assetId: string): boolean {
+    const sel = this.objectSelection;
+    const doc = this.doc;
+    const asset = doc?.assets.get(assetId);
+    const view = sel && this.viewer.views.get(sel.pageId);
+    if (!sel || !doc || !asset || !view) return false;
+    const box = sel.box;
+    const annot: ImageAnnot = {
+      id: newId('img'), type: 'image', x: box.x, y: box.y, w: box.w, h: box.h, angle: doc.displayRotation(view.ref), asset: asset.id,
+    };
+    doc.addAnnot(sel.pageId, annot);
+    // the picture it replaces has to leave the file, or both would be drawn
+    doc.addAnnot(sel.pageId, {
+      id: newId('obj'), type: 'redact', x: box.x, y: box.y, w: box.w, h: box.h, color: '#000000', objectDelete: true,
+      objectKind: 'image',
+    });
+    doc.commit();
+    this.objectCache.delete(sel.pageId);
+    this.setObjectSelection(null);
+    this.setTool('select');
+    this.select({ pageId: sel.pageId, id: annot.id });
+    return true;
+  }
+
+  /** Edits the words of the picked text object through the usual Edit text flow. */
+  editObjectText(): boolean {
+    const sel = this.objectSelection;
+    const view = sel && this.viewer.views.get(sel.pageId);
+    if (!sel || !view || sel.kind !== 'text') return false;
+    const [ux, uy] = [sel.box.x + sel.box.w / 2, sel.box.y + sel.box.h / 2];
+    this.setObjectSelection(null);
+    this.startEditTextAt(view, ux, uy);
+    return true;
+  }
+
   editSelectedText() {
     const a = this.selectedAnnot();
     const view = this.selection && this.viewer.views.get(this.selection.pageId);
@@ -400,7 +738,11 @@ export class Editor extends EventTarget {
   deleteSelected() {
     const doc = this.doc;
     if (!doc || !this.selection) return false;
+    const a = this.selectedAnnot();
     doc.removeAnnot(this.selection.pageId, this.selection.id);
+    // a picture picked up off the page: taking the mark away would only put
+    // the picture back where it was, so the page's own copy goes instead
+    if (a?.type === 'image' && a.native) this.dropPagePicture(this.selection.pageId, a.native);
     doc.commit();
     this.select(null);
     return true;
@@ -408,8 +750,9 @@ export class Editor extends EventTarget {
 
   copySelected(cut = false) {
     const a = this.selectedAnnot();
-    // another app's mark is drawn by the file, so there's nothing here to copy
-    if (!a || a.type === 'other') return false;
+    // another app's mark is drawn by the file, so there's nothing here to copy,
+    // and neither is a picture picked up off the page: its pixels stay in the file
+    if (!a || a.type === 'other' || (a.type === 'image' && a.native)) return false;
     this.clipboard = { annot: structuredClone(a), pasteCount: 0 };
     if (cut) this.deleteSelected();
     return true;
@@ -458,7 +801,11 @@ export class Editor extends EventTarget {
     const asset = await doc.addAsset(dataUrl);
     // a turned picture no longer says its own shape through the box, so keep the ratio
     const ratio = annot.angle % 90 !== 0 ? asset.width / asset.height : undefined;
-    doc.updateAnnot(at.pageId, { ...annot, asset: asset.id, ratio });
+    // a picture picked up off the page becomes a picture of ours, and the
+    // page's own copy leaves the file instead of being moved
+    const { native, ...rest } = annot;
+    doc.updateAnnot(at.pageId, { ...rest, asset: asset.id, ratio });
+    if (native) this.dropPagePicture(at.pageId, native);
     doc.commit();
     this.select(at);
     return true;
@@ -654,7 +1001,15 @@ export class Editor extends EventTarget {
     const pageId = view.ref.id;
     const capture = () => this.viewer.container.setPointerCapture(e.pointerId);
 
-    const tool: Tool = penEraser ? 'eraser' : this.tool;
+    let tool: Tool = penEraser ? 'eraser' : this.tool;
+    // With Edit object, a mark of ours (a picture already picked up, or
+    // anything drawn) and its handles work just as they do with Select
+    if (tool === 'object' && (this.turnHandleAt(view, e.clientX, e.clientY) || this.handleAt(view, e.clientX, e.clientY) >= 0
+      // a picture only picked up, not yet moved, is still the page's own object
+      || this.topmostAt(view, ux, uy, (a) => !(a.type === 'image' && a.native && !movedPicture(a))))) {
+      this.setObjectSelection(null);
+      tool = 'select';
+    }
     switch (tool) {
       case 'hand':
         // the Hand tool is how a link is followed, the way it is in a reader:
@@ -664,6 +1019,7 @@ export class Editor extends EventTarget {
         return;
 
       case 'select': {
+        this.pick = null;
         // Ctrl (or Cmd) turns a click into "go there", whatever is selected
         if ((e.ctrlKey || e.metaKey) && this.openLinkAt(view, ux, uy)) {
           e.preventDefault();
@@ -680,7 +1036,9 @@ export class Editor extends EventTarget {
         }
         const handle = this.handleAt(view, e.clientX, e.clientY);
         if (handle >= 0) {
-          this.drag = { kind: 'handle', view, original: this.selectedAnnot()!, index: handle };
+          const original = this.selectedAnnot()!;
+          this.drag = { kind: 'handle', view, original, index: handle };
+          this.holdPicture(view, original);
           this.viewer.beginLive(pageId, this.selection!.id);
           capture();
           return;
@@ -691,10 +1049,14 @@ export class Editor extends EventTarget {
           this.select({ pageId, id: hit.id });
         } else if (hit) {
           this.select({ pageId, id: hit.id });
-          this.drag = { kind: 'move', view, original: hit, start: [ux, uy], moved: false };
+          this.drag = { kind: 'move', view, original: hit, start: [ux, uy], moved: false, hidden: nativeCover(hit) };
           capture();
         } else {
           this.select(null);
+          // a picture the PDF drew: picking it up makes it a mark the save can move,
+          // and the press carries on into a drag of it (see pickPageImage)
+          this.pick = { pointerId: e.pointerId, ux, uy };
+          this.pickPageImage(view, ux, uy, e.pointerId);
           // on a touch screen, dragging an empty spot scrolls the page
           // (holding a finger still on a word selects it instead)
           if (e.pointerType === 'touch') {
@@ -804,27 +1166,19 @@ export class Editor extends EventTarget {
           return;
         }
         this.select(null);
-        textRuns(view).then(async (runs) => {
-          const run = runAt(runs, ux, uy, this.tolerance());
-          if (!run || this.tool !== 'edit-text') return;
-          this.clearHover();
-          const annot = replacementFor(this.viewer, view, run);
-          // Keep the line's own font when it's embedded and safe to reuse.
-          // Usually it's already loaded from hovering; don't keep the click
-          // waiting long if it isn't.
-          const lookup = originalFamily(doc, view, run);
-          const family = await within(lookup, 700, null);
-          if (this.tool !== 'edit-text' || this.text.active) return;
-          if (family) annot.family = family.key;
-          doc.addAnnot(pageId, annot);
-          this.text.start(view, annot, { isNew: true, selectAll: true });
-          if (!family) {
-            // arrived late: switch over if the user is still in that box
-            lookup.then((late) => {
-              if (late && this.text.isEditing(annot.id)) this.text.restyle({ family: late.key });
-            });
-          }
-        });
+        this.startEditTextAt(view, ux, uy);
+        return;
+      }
+
+      case 'object': {
+        e.preventDefault();
+        this.select(null);
+        this.pickObject(view, ux, uy);
+        // a picture can be dragged straight away, as with Select
+        if (this.objectFilter === 'all' || this.objectFilter === 'image') {
+          this.pick = { pointerId: e.pointerId, ux, uy };
+          this.pickPageImage(view, ux, uy, e.pointerId);
+        }
         return;
       }
 
@@ -924,6 +1278,37 @@ export class Editor extends EventTarget {
           capture();
         }
     }
+  }
+
+  /**
+   * Opens the line of the PDF's own text nearest a point, as a replacement, and
+   * starts typing in it. Shared by the Edit text tool and the Edit object tool.
+   */
+  private startEditTextAt(view: PageView, ux: number, uy: number) {
+    const doc = this.doc;
+    if (!doc) return;
+    const pageId = view.ref.id;
+    textRuns(view).then(async (runs) => {
+      const run = runAt(runs, ux, uy, this.tolerance());
+      if (!run || (this.tool !== 'edit-text' && this.tool !== 'object')) return;
+      this.clearHover();
+      const annot = replacementFor(this.viewer, view, run);
+      // Keep the line's own font when it's embedded and safe to reuse.
+      // Usually it's already loaded from hovering; don't keep the click
+      // waiting long if it isn't.
+      const lookup = originalFamily(doc, view, run);
+      const family = await within(lookup, 700, null);
+      if ((this.tool !== 'edit-text' && this.tool !== 'object') || this.text.active) return;
+      if (family) annot.family = family.key;
+      doc.addAnnot(pageId, annot);
+      this.text.start(view, annot, { isNew: true, selectAll: true });
+      if (!family) {
+        // arrived late: switch over if the user is still in that box
+        lookup.then((late) => {
+          if (late && this.text.isEditing(annot.id)) this.text.restyle({ family: late.key });
+        });
+      }
+    });
   }
 
   /** Starts a press on a text box: dragging moves it, a click edits it. */
@@ -1109,7 +1494,20 @@ export class Editor extends EventTarget {
       case 'move': {
         const dx = ux - drag.start[0], dy = uy - drag.start[1];
         if (!drag.moved && Math.hypot(dx, dy) * this.viewer.scale < 3) return;
-        if (!drag.moved) this.viewer.beginLive(pageId, drag.original.id);
+        if (!drag.moved) {
+          this.viewer.beginLive(pageId, drag.original.id);
+          if (this.objectSelection) this.setObjectSelection(null);
+          if (this.selection?.id !== drag.original.id) this.select({ pageId, id: drag.original.id });
+        }
+        if (!drag.moved && drag.hidden) {
+          // the page still draws this picture: draw the page again without it,
+          // so the copy under the pointer is the only one on screen. The page
+          // is the one already open, so this costs a raster, not a parse.
+          // The copy is cut out of the page before it is redrawn, and it stays
+          // the picture until the page takes it back (settleHidden).
+          this.holdPicture(view, drag.original);
+          this.viewer.setHidden(pageId, drag.hidden);
+        }
         drag.moved = true;
         doc.updateAnnot(pageId, moveAnnot(drag.original, dx, dy));
         break;
@@ -1202,6 +1600,7 @@ export class Editor extends EventTarget {
   private onPointerUp(e: PointerEvent) {
     const doc = this.doc;
     const drag = this.drag;
+    this.pick = null;
     this.drag = null;
     this.viewer.endLive();
     this.viewer.container.classList.remove('panning');
@@ -1237,6 +1636,7 @@ export class Editor extends EventTarget {
       case 'move':
         if (drag.moved) {
           doc.commit();
+          this.settleHidden(drag);
         } else if (drag.editOnClick) {
           const a = doc.annots(pageId).find((x) => x.id === drag.original.id);
           if (a && (a.type === 'text' || a.type === 'replace')) {
@@ -1290,7 +1690,10 @@ export class Editor extends EventTarget {
   }
 
   cancelDrag() {
+    this.pick = null;
     turnGuide.active = false;
+    // the page drew itself without a picture for a drag that is now undone
+    if (this.drag?.kind === 'move' && this.drag.hidden) this.viewer.setHidden(this.drag.view.ref.id, null);
     if (this.drag?.kind === 'crop' || this.drag?.kind === 'linkbox') this.drag.el.remove();
     // a stroke the system interrupted keeps what was written so far
     else if (this.drag?.kind === 'ink') this.finishInk(this.drag);
@@ -1377,6 +1780,8 @@ export class Editor extends EventTarget {
     const [ux, uy] = this.viewer.toUser(view, e.clientX, e.clientY);
 
     if (this.tool === 'select') {
+      // the picture a press is heading for is read on the way, not on the press
+      this.warmImageScan(view);
       const onTurn = !!this.turnHandleAt(view, e.clientX, e.clientY);
       const onHandle = !onTurn && this.handleAt(view, e.clientX, e.clientY) >= 0;
       const onAnnot = !onTurn && !onHandle && !!this.topmostAt(view, ux, uy);
@@ -1457,14 +1862,25 @@ export class Editor extends EventTarget {
     if (e.key === 'Escape') {
       if (this.polygon) this.finishPolygon(false);
       else if (this.placement) this.setTool('select');
+      else if (this.objectSelection) this.setObjectSelection(null);
       else if (this.selection) this.select(null);
       else if (this.tool !== 'select') this.setTool('select');
       return;
     }
 
-    if ((e.key === 'Delete' || e.key === 'Backspace') && this.selection) {
+    if (e.key === 'Tab' && this.tool === 'object' && !mod) {
+      const pageId = this.objectSelection?.pageId ?? this.viewer.currentPageId ?? this.doc?.pages[0]?.id;
+      const view = pageId ? this.viewer.views.get(pageId) : null;
+      if (!view) return;
       e.preventDefault();
-      this.deleteSelected();
+      this.cycleObject(view, e.shiftKey ? -1 : 1);
+      return;
+    }
+
+    if ((e.key === 'Delete' || e.key === 'Backspace') && (this.selection || this.objectSelection)) {
+      e.preventDefault();
+      if (this.objectSelection) this.deleteObject();
+      else this.deleteSelected();
       return;
     }
 

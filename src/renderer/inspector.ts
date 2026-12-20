@@ -6,13 +6,16 @@ import type { EditorDoc } from './document';
 import { Editor, styleGroupFor } from './editor';
 import { canRepeat, repeatMark } from './repeat-mark';
 import { HIGHLIGHT_COLORS, INK_COLORS, LINE_COLOUR, NOTE_COLORS, SHADE_COLORS, STAMP_COLORS, STAMPS, ToolStyles } from './styles';
-import type { Annot, FieldAnnot, FieldKind, FontFamily, ImageAnnot, LinkAnnot, LinkBorder, MarkupKind, TextAnnot, Tool } from './types';
+import type { Annot, Box, FieldAnnot, FieldKind, FontFamily, ImageAnnot, LinkAnnot, LinkBorder, MarkupKind, TextAnnot, Tool } from './types';
 import { linkDialog, linkSummary } from './link-dialog';
 import { namedDestinationsIn } from './link-targets';
 import { clockwiseDegrees, MIN_TEXT_WIDTH, turnImage } from './geometry';
+import { movedPicture } from './placement';
 import { measureText } from './fonts';
 import { canChangeWatermark, rememberWatermark, setWatermark, Watermark, watermarkControls } from './watermark';
 import { h, icon, pickImage, toast } from './ui';
+import { OBJECT_FILTERS } from './object-tool';
+import type { ObjectSelection } from './object-tool';
 
 // The properties panel on the right. It describes whatever you're about to
 // do (the current tool) or have selected, and shows the document when
@@ -28,6 +31,7 @@ const TOOLS: Record<Tool, ToolInfo> = {
   select: { title: msg('Select'), icon: 'mouse-pointer-2', hint: msg('Click a mark to select it. Double-click text to edit it.') },
   hand: { title: msg('Pan'), icon: 'hand', hint: msg('Drag to move around. You can also hold Space with any tool.') },
   'edit-text': { title: msg('Edit text'), icon: 'text-cursor-input', hint: msg('Click a line of text in the PDF to change it. The old words are removed from the file when you save.') },
+  object: { title: msg('Edit object'), icon: 'layers', hint: msg('Pick something the PDF itself drew: words, a picture, a shape or a shading.') },
   text: { title: msg('Add text'), icon: 'type', hint: msg('Click anywhere on a page to start typing.') },
   callout: { title: msg('Callout'), icon: 'message-square', hint: msg('Click the spot the callout is about, then type. The pointer runs from the box to that spot.') },
   pen: { title: msg('Draw'), icon: 'pen-line', hint: msg('Draw freehand on the page.') },
@@ -90,6 +94,11 @@ const SHAPES: { tool: Tool; label: string; icon: string }[] = [
 ];
 
 const WIDTHS = [0.5, 1, 2, 4, 8];
+
+/** Names for the kinds of native PDF object the Edit object tool picks. */
+const OBJECT_NAMES: Record<ObjectSelection['kind'], string> = {
+  text: msg('Text'), image: msg('Image'), shape: msg('Shape'), shading: msg('Shading'),
+};
 
 function groupForTool(tool: Tool): keyof ToolStyles | null {
   switch (tool) {
@@ -176,6 +185,15 @@ export class Inspector {
       parts.push(this.section(msg('Shape'), this.shapePicker(tool)));
     }
 
+    if (!active && tool === 'object') {
+      parts.push(this.section(msg('Show'), this.objectFilters()));
+      const picked = editor.objectSelection;
+      if (picked) {
+        parts.push(this.section(msg('Object'), this.objectFacts(picked)));
+        parts.push(this.section(msg('Actions'), this.objectActions(picked)));
+      }
+    }
+
     const group = active ? styleGroupFor(active.annot.type) : groupForTool(tool);
     if (group && active?.annot.type !== 'image' && active?.annot.type !== 'link') {
       const values = active ? { ...editor.styles[group], ...(active.annot as object) } : editor.styles[group];
@@ -188,7 +206,7 @@ export class Inspector {
       this.actionButton('maximize-2', msg('Remove crop from this page'), () => this.run('uncrop-page')),
       this.actionButton('files', msg('Remove crop from all pages'), () => this.run('uncrop-all')),
     )));
-    if (active?.annot.type === 'image') parts.push(this.imageAngle(active.pageId, active.annot), this.imageWatermark(active.pageId, active.annot));
+    if (active?.annot.type === 'image') parts.push(this.pictureFacts(active.annot), this.imageAngle(active.pageId, active.annot), this.imageWatermark(active.pageId, active.annot));
     if (active?.annot.type === 'text') parts.push(this.textWidth(active.pageId, active.annot));
     if (active && !editor.text.active) parts.push(this.section(msg('Actions'), this.actions(active.annot)));
     if (!active && (tool === 'select' || tool === 'hand')) parts.push(...this.documentPanel(doc));
@@ -546,6 +564,105 @@ export class Inspector {
     return this.section(msg('Width'), fit, a.wrap ? h('div', { class: 'insp-row' }, box, h('span', { class: 'insp-unit' }, t('pt'))) : null);
   }
 
+  /** All / Text / Images / Shapes / Shading: what the Edit object tool can pick. */
+  private objectFilters() {
+    const row = h('div', { class: 'chips' });
+    for (const f of OBJECT_FILTERS) {
+      const b = h('button', { class: 'chip', 'aria-pressed': String(this.editor.objectFilter === f.value) }, t(f.label));
+      b.addEventListener('click', () => this.editor.setObjectFilter(f.value));
+      row.append(b);
+    }
+    return row;
+  }
+
+  /** Read-only facts about the picked native object. */
+  /**
+   * Where the picked picture is on the page now. A picture the file drew that
+   * has been moved or resized is drawn where its mark puts it, so the panel
+   * reads the mark: the file's own numbers stop being what the person is
+   * looking at the moment the picture is dragged.
+   */
+  private livePictureBox(sel: ObjectSelection): Box | null {
+    if (sel.kind !== 'image' || sel.unavailable) return null;
+    const at = this.editor.selectedAnnot();
+    if (!at || at.type !== 'image' || !at.native) return null;
+    // the mark has to be the one this object became, not another picture
+    const n = at.native;
+    if (Math.abs(n.x - sel.box.x) > 0.5 || Math.abs(n.y - sel.box.y) > 0.5
+      || Math.abs(n.w - sel.box.w) > 0.5 || Math.abs(n.h - sel.box.h) > 0.5) return null;
+    return movedPicture(at) ? { x: at.x, y: at.y, w: at.w, h: at.h } : null;
+  }
+
+  private objectFacts(sel: ObjectSelection) {
+    // an untouched picture reads exactly as it always has: the two agree
+    const live = this.livePictureBox(sel);
+    const b = live ?? sel.box;
+    const round = (n: number) => Math.round(n * 10) / 10;
+    const kind = t(OBJECT_NAMES[sel.kind]);
+    // a picked picture is also a mark of ours, so its pixels and format are
+    // known; a shape or shading has nothing of its own to say
+    const lift = sel.kind === 'image' ? this.editor.selectedAnnot() : null;
+    const asset = lift?.type === 'image' ? this.getDoc()?.assets.get(lift.asset) : null;
+    const format = asset ? /^data:image\/([a-z0-9.+-]+)/i.exec(asset.dataUrl)?.[1]?.toUpperCase() ?? null : null;
+    // the page's own operators carry the picture's pixel size, so it is known
+    // before the picture has ever been moved
+    const px = sel.image?.widthPx && sel.image?.heightPx ? { w: sel.image.widthPx, h: sel.image.heightPx } : asset ? { w: asset.width, h: asset.height } : null;
+    const dpi = px && b.w > 0 ? Math.round(px.w / (b.w / 72)) : null;
+    return h('dl', { class: 'facts' },
+      h('dt', {}, t('Type')), h('dd', {}, kind),
+      px ? h('dt', {}, t('Pixels')) : null,
+      px ? h('dd', {}, `${px.w} × ${px.h} px`) : null,
+      format ? h('dt', {}, t('Format')) : null,
+      format ? h('dd', {}, format) : null,
+      h('dt', {}, t('Position')), h('dd', {}, `${round(b.x)}, ${round(b.y)} pt`),
+      h('dt', {}, t('Size')), h('dd', {}, `${round(b.w)} × ${round(b.h)} pt`),
+      dpi ? h('dt', {}, t('Resolution')) : null,
+      dpi ? h('dd', {}, `${dpi} dpi`) : null,
+      sel.unavailable ? h('dt', {}, t('Note')) : null,
+      sel.unavailable ? h('dd', { class: 'facts-note' }, t('This object is inside a form or pattern, so it can be seen but not changed.')) : null,
+      live ? h('dt', {}, t('Note')) : null,
+      live ? h('dd', { class: 'facts-note' }, t('This is where the picture sits now. The file keeps the old place until you save.')) : null,
+      sel.kind === 'image' && !sel.unavailable ? h('dt', {}, t('Note')) : null,
+      sel.kind === 'image' && !sel.unavailable
+        ? h('dd', { class: 'facts-note' }, t('Drag it to move it, or drag a corner to resize it. Replacing or deleting takes out only the picture; what it was drawn over stays.'))
+        : null,
+      // a shape is a drawing, not words or a picture: nothing the app can draw
+      // holds a vector path, so there is nothing to move it into. Say so rather
+      // than offering a drag that does nothing.
+      (sel.kind === 'shape' || sel.kind === 'shading') && !sel.unavailable ? h('dt', {}, t('Note')) : null,
+      (sel.kind === 'shape' || sel.kind === 'shading') && !sel.unavailable
+        ? h('dd', { class: 'facts-note' }, t('This is a drawing rather than words or a picture, so it can be picked and deleted but not moved.'))
+        : null);
+  }
+
+  private objectActions(sel: ObjectSelection) {
+    const actions = h('div', { class: 'insp-actions' });
+    if (sel.kind === 'text') actions.append(this.actionButton('text-cursor-input', msg('Edit text'), () => this.editor.editObjectText()));
+    if (sel.kind === 'image' && !sel.unavailable) actions.append(this.actionButton('image', msg('Replace image'), () => this.pickReplacementImage()));
+    actions.append(this.actionButton('trash-2', msg('Delete'), () => this.editor.deleteObject(), { danger: true, hint: t('Del') }));
+    return actions;
+  }
+
+  /** Asks for a picture, then swaps it in for the picked image. */
+  private pickReplacementImage() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/png,image/jpeg';
+    input.addEventListener('change', () => {
+      const file = input.files?.[0];
+      const doc = this.getDoc();
+      if (!file || !doc) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result ?? '');
+        if (!dataUrl) return;
+        void doc.addAsset(dataUrl).then((asset) => this.editor.replaceObjectImage(asset.id));
+      };
+      reader.readAsDataURL(file);
+    });
+    input.click();
+  }
+
   private actionButton(iconName: string, label: string, fn: () => void, options: { danger?: boolean; hint?: string } = {}) {
     const b = h('button', { class: `insp-action${options.danger ? ' danger' : ''}` },
       icon(iconName),
@@ -591,6 +708,29 @@ export class Inspector {
       else timer = window.setTimeout(() => void apply(wm, false), 90);
     });
     return this.section(msg('Watermark'), controls);
+  }
+
+  /**
+   * What a placed picture is, and where it sits: the pixels it holds, the
+   * format, its place and size on the page, and how many dots per inch that
+   * works out to. The cut-picture fix lifted a picture into its own layer, so
+   * the panel says where that layer is rather than only how it is styled.
+   */
+  private pictureFacts(a: ImageAnnot) {
+    const asset = this.getDoc()?.assets.get(a.asset);
+    const round = (n: number) => Math.round(n * 10) / 10;
+    const format = asset ? /^data:image\/([a-z0-9.+-]+)/i.exec(asset.dataUrl)?.[1]?.toUpperCase() ?? null : null;
+    const dpi = asset && a.w > 0 ? Math.round(asset.width / (a.w / 72)) : null;
+    return this.section(msg('Picture'), h('dl', { class: 'facts' },
+      asset ? h('dt', {}, t('Pixels')) : null,
+      asset ? h('dd', {}, `${asset.width} × ${asset.height} px`) : null,
+      format ? h('dt', {}, t('Format')) : null,
+      format ? h('dd', {}, format) : null,
+      h('dt', {}, t('Position')), h('dd', {}, `${round(a.x)}, ${round(a.y)} pt`),
+      h('dt', {}, t('Size')), h('dd', {}, `${round(a.w)} × ${round(a.h)} pt`),
+      dpi ? h('dt', {}, t('Resolution')) : null,
+      dpi ? h('dd', {}, `${dpi} dpi`) : null,
+    ));
   }
 
   private imageAngle(pageId: string, a: ImageAnnot) {
@@ -643,7 +783,10 @@ export class Inspector {
         doc.commit();
       }));
     }
-    list.append(
+    // a picture picked up off the page is still the file's own picture: it can
+    // be moved, resized, turned, replaced or deleted, but not copied
+    const pagePicture = a.type === 'image' && !!a.native;
+    if (!pagePicture) list.append(
       this.actionButton('layers', msg('Bring to front'), () => {
         if (!doc || !editor.selection) return;
         doc.bringToFront(editor.selection.pageId, a.id);

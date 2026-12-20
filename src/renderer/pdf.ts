@@ -7,6 +7,7 @@ pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdfjs/pdf.worker.mjs';
 export type { PDFDocumentProxy, PDFPageProxy };
 export type PageViewport = ReturnType<PDFPageProxy['getViewport']>;
 export const AnnotationMode = pdfjs.AnnotationMode;
+export const OPS = pdfjs.OPS;
 export const TextLayer = pdfjs.TextLayer;
 export type TextLayer = InstanceType<typeof pdfjs.TextLayer>;
 

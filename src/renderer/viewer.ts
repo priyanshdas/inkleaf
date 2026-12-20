@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { EditorDoc } from './document';
 import { decorTexts } from './decor';
-import { AnnotationMode, PageViewport, pageViewport, PDFPageProxy, TextLayer } from './pdf';
-import { drawAnnot, drawAnnots, drawSelection, Transform } from './render';
+import { AnnotationMode, OPS, PageViewport, pageViewport, PDFPageProxy, TextLayer } from './pdf';
+import { drawAnnot, drawAnnots, drawObjectSelection, drawSelection, Transform } from './render';
+import type { ObjectSelection } from './object-tool';
 import { annotBounds, tints } from './geometry';
 import type { Annot, PageRef } from './types';
 
@@ -35,6 +36,92 @@ function blankCanvas(cls: string) {
 /** Frees a canvas's pixel memory straight away. */
 function release(c: HTMLCanvasElement) {
   if (c.width || c.height) c.width = c.height = 0;
+}
+
+/**
+ * A picture the page itself draws, described so one render can leave it out.
+ * Taken from the scan (object-scan.ts), which reads the page's drawing commands
+ * once and reports where each picture lands.
+ */
+export interface HiddenPicture {
+  /** The box the picture covers, in PDF user space, as the scan measured it. */
+  box: { x: number; y: number; w: number; h: number };
+  /** The picture's own pixel size, when its drawing op says. */
+  widthPx?: number;
+  heightPx?: number;
+}
+
+/** The ops that put a picture on the page, all of which can be left out. */
+const PAINT_PICTURE = new Set(
+  [
+    OPS.paintImageXObject,
+    // older pdf.js drew JPEGs with their own op; this one paints them as images
+    (OPS as Record<string, number | undefined>).paintJpegXObject,
+    OPS.paintInlineImageXObject,
+    OPS.paintImageMaskXObject,
+  ].filter((op): op is number => typeof op === 'number'),
+);
+
+type Mat = [number, number, number, number, number, number];
+const IDENTITY: Mat = [1, 0, 0, 1, 0, 0];
+
+function compose(m: Mat, n: number[]): Mat {
+  return [
+    m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
+    m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+    m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5],
+  ];
+}
+
+function samePicture(a: HiddenPicture | null, b: HiddenPicture | null): boolean {
+  if (!a || !b) return a === b;
+  return a.box.x === b.box.x && a.box.y === b.box.y && a.box.w === b.box.w && a.box.h === b.box.h;
+}
+
+/**
+ * Leaves one picture out while the page is drawn.
+ *
+ * pdf.js keys the operator list a render draws from apart from the one
+ * getOperatorList() hands the scan, and names its pictures in that list
+ * differently ("img_p0_1" against "img_p0_3" for the same picture), so neither
+ * the op's index nor the name can be trusted across the two. What is the same
+ * in both is where the picture lands and how big it is: the filter follows the
+ * drawing commands' own matrices and skips a picture op only when its box is
+ * the one the scan measured and its pixels are the size the scan read. A page
+ * drawn differently from what the scan saw is then left whole, rather than
+ * losing whatever happens to be at that index.
+ */
+function skipPicture(hidden: HiddenPicture) {
+  let ctm = IDENTITY;
+  const stack: Mat[] = [];
+  return (index: number, list: { fnArray: number[]; argsArray: unknown[] }): boolean => {
+    const fn = list.fnArray[index];
+    const args = list.argsArray[index] as unknown[] | null;
+    if (fn === OPS.save) stack.push(ctm);
+    else if (fn === OPS.restore) ctm = stack.pop() ?? IDENTITY;
+    else if (fn === OPS.transform && Array.isArray(args) && args.length >= 6) ctm = compose(ctm, args as number[]);
+    // a form's contents are drawn into the page's list, inside its own matrix
+    else if (fn === OPS.paintFormXObjectBegin) {
+      stack.push(ctm);
+      const m = Array.isArray(args?.[0]) ? (args[0] as number[]) : null;
+      if (m && m.length >= 6) ctm = compose(ctm, m);
+    } else if (fn === OPS.paintFormXObjectEnd) ctm = stack.pop() ?? IDENTITY;
+    else if (PAINT_PICTURE.has(fn)) {
+      // the unit square, drawn where this op draws it
+      const xs: number[] = [], ys: number[] = [];
+      for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+        xs.push(ctm[0] * u + ctm[2] * v + ctm[4]);
+        ys.push(ctm[1] * u + ctm[3] * v + ctm[5]);
+      }
+      const box = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+      const near = (a: number, b: number) => Math.abs(a - b) < 0.25;
+      if (!near(box.x, hidden.box.x) || !near(box.y, hidden.box.y) || !near(box.w, hidden.box.w) || !near(box.h, hidden.box.h)) return true;
+      if (hidden.widthPx !== undefined && args?.[1] !== hidden.widthPx) return true;
+      if (hidden.heightPx !== undefined && args?.[2] !== hidden.heightPx) return true;
+      return false;
+    }
+    return true;
+  };
 }
 
 export class PageView {
@@ -73,6 +160,8 @@ export class PageView {
   bakedHighlights: readonly Annot[] = [];
   /** Keep the live layer up until the next sharp render lands. */
   liveUntilRender = false;
+  /** One of the page's own pictures to leave out of the next render (see Viewer.setHidden). */
+  hidden: HiddenPicture | null = null;
 
   constructor(public ref: PageRef) {
     this.el = document.createElement('div');
@@ -128,6 +217,7 @@ export class PageView {
       canvasContext: target.getContext('2d', { alpha: false })!,
       viewport,
       annotationMode: withForms ? AnnotationMode.ENABLE_FORMS : AnnotationMode.ENABLE,
+      ...(this.hidden ? { operationsFilter: skipPicture(this.hidden) } : {}),
     });
     this.renderTask = task;
     try {
@@ -237,6 +327,8 @@ export interface ViewerHooks {
   hidden(): Set<string>;
   coverOnly(): Set<string>;
   selected(): string | null;
+  /** The native PDF object the Edit object tool picked, if it is on this page. */
+  objectSelection(): ObjectSelection | null;
   /** Lets forms.ts lay out its fields after a page renders. */
   afterRender(view: PageView): void;
 }
@@ -570,6 +662,62 @@ export class Viewer extends EventTarget {
     this.scheduleRender(0);
   }
 
+  /**
+   * Draws the pages of one source again, after its display copy changed. The
+   * page already on screen stays up until the new one is ready, so a moved
+   * picture doesn't blink.
+   */
+  invalidateSource(srcId: string) {
+    let any = false;
+    for (const v of this.views.values()) {
+      if (v.ref.src !== srcId) continue;
+      // A render already on its way would finish with the page it started
+      // from and leave the new key looking done, so it goes first. Without
+      // this a picture that changed without a drag (a corner, the arrow keys)
+      // kept the page it had drawn before, and the mark drew a second copy
+      // over it until something else happened to draw the page again.
+      v.cancelRender();
+      v.renderedKey = '';
+      v.previewKey = '';
+      any = true;
+    }
+    if (any) this.scheduleRender(0);
+  }
+
+  /**
+   * Draws a page again with one of its own pictures left out, or puts it back
+   * (null).
+   *
+   * The page stays the one already open, so its drawing commands are parsed
+   * and its pictures decoded: what this costs is one page raster, not a parse
+   * of the document. That is what makes a drag of a picture the page itself
+   * drew feel instant, with the picture gone from its old place on the first
+   * movement instead of after a document has been read again.
+   *
+   * The canvas on screen stays up until the new one is ready, and the preview
+   * is left alone: a blurry pass in between would only show the picture
+   * coming back for a moment.
+   */
+  setHidden(pageId: string, hidden: HiddenPicture | null) {
+    const view = this.views.get(pageId);
+    if (!view || samePicture(view.hidden, hidden)) return;
+    view.hidden = hidden;
+    view.renderedKey = '';
+    this.scheduleRender(0);
+  }
+
+  /** Puts a source's own pictures back on its pages (its display copy has arrived). */
+  clearHidden(srcId: string) {
+    let any = false;
+    for (const view of this.views.values()) {
+      if (view.ref.src !== srcId || !view.hidden) continue;
+      view.hidden = null;
+      view.renderedKey = '';
+      any = true;
+    }
+    if (any) this.scheduleRender(0);
+  }
+
   private scheduleRender(delay: number) {
     clearTimeout(this.renderTimer);
     this.renderTimer = window.setTimeout(() => this.kick(), delay);
@@ -607,12 +755,17 @@ export class Viewer extends EventTarget {
   private ensurePage(view: PageView): PageViewport | Promise<PageViewport> {
     const doc = this.doc!;
     const rotation = doc.displayRotation(view.ref);
-    const pdf = doc.sources.get(view.ref.src)!.pdf;
-    // a source swapped out (OCR) means the page object is stale
+    // a display copy stands in for the source while a picture of its own is
+    // drawn somewhere else (projections.ts)
+    const pdf = doc.projectionFor(view.ref.src) ?? doc.sources.get(view.ref.src)!.pdf;
+    // a source swapped out (OCR), or a display copy put in its place, means
+    // the page object is stale, and so is everything drawn from it
     if (view.pdfPage && view.pdfDoc === pdf) {
       view.viewport = pageViewport(view.pdfPage, this.scale, rotation, view.ref.crop);
       return view.viewport;
     }
+    view.renderedKey = '';
+    view.previewKey = '';
     return pdf.getPage(view.ref.index + 1).then((page) => {
       view.pdfPage = page;
       view.pdfDoc = pdf;
@@ -666,9 +819,12 @@ export class Viewer extends EventTarget {
           continue;
         }
 
-        // pass 2: sharp renders, but not mid-scroll
+        // pass 2: sharp renders, but not mid-scroll. A page a press is waiting
+        // on is drawn now: the settle is there to keep a fast scroll cheap, and
+        // a press is not a scroll.
+        const waiting = pages.some((v) => v.hidden);
         const sinceScroll = performance.now() - this.lastScroll;
-        if (sinceScroll < SETTLE_MS) {
+        if (!waiting && sinceScroll < SETTLE_MS) {
           this.scheduleRender(SETTLE_MS - sinceScroll + 5);
           return;
         }
@@ -768,7 +924,11 @@ export class Viewer extends EventTarget {
     const selected = live ? null : this.hooks.selected();
     const selectedAnnot = selected ? doc.annots(view.ref.id).find((a) => a.id === selected) : null;
 
-    const marks = this.fit(view.marks, view, annots.length > 0 || !!selectedAnnot);
+    // an object picked by the Edit object tool is drawn on this layer too, so
+    // the layer is needed even on a page that carries no marks of ours
+    const picked = live ? null : this.hooks.objectSelection();
+    const onThisPage = picked && picked.pageId === view.ref.id ? picked : null;
+    const marks = this.fit(view.marks, view, annots.length > 0 || !!selectedAnnot || !!onThisPage);
     if (!marks) return;
     const transform = view.deviceTransform;
     drawAnnots(marks, transform, annots, doc.images, {
@@ -776,6 +936,7 @@ export class Viewer extends EventTarget {
       coverOnly: this.hooks.coverOnly(),
     });
     if (selectedAnnot) drawSelection(marks, transform, selectedAnnot, view.pixelRatio);
+    if (onThisPage) drawObjectSelection(marks, transform, onThisPage.box, view.pixelRatio, onThisPage.unavailable);
   }
 
   /**

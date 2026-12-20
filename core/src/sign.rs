@@ -106,7 +106,7 @@ fn appearance(update: &mut IncrementalDocument, w: f64, h: f64, picture: Option<
         }
         let mut rgb = Vec::with_capacity(pixels * 3);
         let mut alpha = Vec::with_capacity(pixels);
-        for px in rgba.chunks_exact(4) {
+        for px in rgba.as_chunks::<4>().0 {
             rgb.extend_from_slice(&px[..3]);
             alpha.push(px[3]);
         }
@@ -166,7 +166,7 @@ fn full_name(doc: &Document, dict: &Dictionary) -> String {
 /// A PDF text string as Rust text: UTF-16 with its mark, UTF-8 with its mark, or PDFDocEncoding (close enough to Latin-1).
 pub fn decode_text(bytes: &[u8]) -> String {
     if bytes.starts_with(&[0xfe, 0xff]) {
-        let units: Vec<u16> = bytes[2..].chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = bytes[2..].as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes(*c)).collect();
         return String::from_utf16_lossy(&units);
     }
     if bytes.starts_with(&[0xef, 0xbb, 0xbf]) {

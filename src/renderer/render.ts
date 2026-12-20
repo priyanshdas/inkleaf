@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { BASELINE, cssFamily, cssFont, LINE_HEIGHT, lineDirection, lineOffsets, lineWidth, measureText, needsShaping, boxLines } from './fonts';
 import { annotBounds, clockwiseDegrees, cloudPath, handlesFor, imageLocalSize, inkStrokes, markupPath, nearestCorner, Point, pressedWidth, textBounds, tints, turnHandle } from './geometry';
-import type { Annot, FieldAnnot, ImageAnnot, InkStroke, LineAnnot, NoteAnnot, StampAnnot, TextStyle } from './types';
+import type { Annot, Box, FieldAnnot, ImageAnnot, InkStroke, LineAnnot, NoteAnnot, StampAnnot, TextStyle } from './types';
 
 export type Transform = [number, number, number, number, number, number];
 
@@ -248,24 +248,35 @@ function drawField(ctx: CanvasRenderingContext2D, a: FieldAnnot) {
   ctx.restore();
 }
 
-function drawImage(ctx: CanvasRenderingContext2D, a: ImageAnnot, img: HTMLImageElement | undefined) {
+function drawImage(ctx: CanvasRenderingContext2D, a: ImageAnnot, img: CanvasImageSource | undefined) {
   const { lw, lh } = imageLocalSize(a);
   ctx.translate(a.x + a.w / 2, a.y + a.h / 2);
   ctx.rotate(a.angle * RAD);
   ctx.scale(1, -1);
-  if (img?.complete && img.naturalWidth) {
+  if (pictureReady(img)) {
     ctx.drawImage(img, -lw / 2, -lh / 2, lw, lh);
-  } else {
+  } else if (!a.native) {
     ctx.fillStyle = 'rgba(120,120,120,0.15)';
     ctx.fillRect(-lw / 2, -lh / 2, lw, lh);
   }
+  // a picture the page itself drew is on the page already; with no copy to
+  // show, a grey box here would only cover it
 }
+
+/** A picture that can be drawn yet: a decoded image, or anything drawn live (a canvas). */
+function pictureReady(img: CanvasImageSource | undefined): img is CanvasImageSource {
+  if (!img) return false;
+  if (img instanceof HTMLImageElement) return img.complete && img.naturalWidth > 0;
+  return true;
+}
+
+export type ImageMap = Map<string, CanvasImageSource>;
 
 /**
  * Draws one annotation. The context's transform must already map PDF user
  * space to canvas pixels.
  */
-export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Map<string, HTMLImageElement>) {
+export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: ImageMap) {
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -348,6 +359,8 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Map<s
       break;
     case 'whiteout':
     case 'redact':
+      // the invisible box the Edit object tool adds for a deleted object
+      if (a.type === 'redact' && a.objectDelete) break;
       ctx.save();
       if (a.type === 'whiteout' && a.opacity !== undefined) ctx.globalAlpha = a.opacity;
       ctx.fillStyle = a.color;
@@ -460,7 +473,7 @@ export function drawAnnots(
   ctx: CanvasRenderingContext2D,
   transform: Transform,
   annots: Annot[],
-  images: Map<string, HTMLImageElement>,
+  images: ImageMap,
   options: DrawOptions = {},
 ) {
   const hl = options.highlights ?? null;
@@ -532,6 +545,62 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
     ctx.stroke();
   }
   if (a.type === 'image') drawTurnHandle(ctx, transform, a, corners, dpr, accent);
+  ctx.restore();
+}
+
+/**
+ * The box around a native PDF object picked by the Edit object tool: a tint
+ * over the whole object, a bright outline drawn over a light halo, and solid
+ * corner marks. The halo and the tint are what keep it readable on white
+ * paper, on a dark picture and on a busy page alike.
+ *
+ * It has no grab handles, because E1 does not move or resize page content.
+ * An object inside a Form XObject is drawn grey, since it cannot be edited.
+ */
+export function drawObjectSelection(ctx: CanvasRenderingContext2D, transform: Transform, box: Box, dpr: number, unavailable = false) {
+  const corners = [
+    apply(transform, box.x, box.y),
+    apply(transform, box.x + box.w, box.y),
+    apply(transform, box.x + box.w, box.y + box.h),
+    apply(transform, box.x, box.y + box.h),
+  ];
+  const xs = corners.map((c) => c[0]), ys = corners.map((c) => c[1]);
+  const pad = 2 * dpr;
+  const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad;
+  const x1 = Math.max(...xs) + pad, y1 = Math.max(...ys) + pad;
+  const w = x1 - x0, h = y1 - y0;
+
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#2f7a5b';
+  const line = unavailable ? '#6b6b6b' : accent;
+
+  // the tint shows at a glance how much of the page the pick covers
+  ctx.globalAlpha = unavailable ? 0.1 : 0.16;
+  ctx.fillStyle = line;
+  ctx.fillRect(x0, y0, w, h);
+  ctx.globalAlpha = 1;
+
+  // a light halo under a strong line: one of the two always contrasts with
+  // whatever the page is drawn in
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.lineWidth = 5 * dpr;
+  ctx.strokeRect(x0, y0, w, h);
+  ctx.strokeStyle = line;
+  ctx.lineWidth = 2 * dpr;
+  ctx.setLineDash([9 * dpr, 4 * dpr]);
+  ctx.strokeRect(x0, y0, w, h);
+  ctx.setLineDash([]);
+
+  // solid corner marks, so the edges are found even across a busy picture
+  const arm = 14 * dpr;
+  const thick = 4 * dpr;
+  ctx.fillStyle = line;
+  for (const [cx, cy, dx, dy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x1, y1, -1, -1], [x0, y1, 1, -1]] as const) {
+    ctx.fillRect(dx > 0 ? cx : cx - arm, dy > 0 ? cy : cy - thick, arm, thick);
+    ctx.fillRect(dx > 0 ? cx : cx - thick, dy > 0 ? cy : cy - arm, thick, arm);
+  }
   ctx.restore();
 }
 

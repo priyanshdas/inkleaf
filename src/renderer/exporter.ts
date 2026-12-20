@@ -48,6 +48,8 @@ import {
 } from './fonts';
 import type { Face } from './custom-fonts';
 import { annotBounds, cloudPath, frameToUser, imageLocalSize, inkStrokes, markupPath, nearestCorner, Point, pressedWidth, rotateVec, spotOnPage, textBounds, tints } from './geometry';
+
+import { picturesOnly, placementsOn } from './placement';
 import { decorTexts } from './decor';
 import { arrowHead, STAMP_BASELINE, stampLayout, TEXT_PAD, UNDERLINE_OFFSET, UNDERLINE_THICKNESS } from './render';
 import type { Annot, Box, FieldAnnot, InkStroke, NoteAnnot, OutlineItem, PageRef, StampAnnot, TextStyle } from './types';
@@ -545,6 +547,9 @@ class Writer {
         break;
       case 'whiteout':
       case 'redact':
+        // the invisible box the Edit object tool adds for a deleted object:
+        // the redaction pass removes it from the file; nothing is painted
+        if (a.type === 'redact' && a.objectDelete) break;
         page.drawRectangle({
           x: a.x, y: a.y, width: a.w, height: a.h, color: color(a.color),
           ...(a.type === 'whiteout' && a.opacity !== undefined ? { opacity: a.opacity } : {}),
@@ -565,6 +570,8 @@ class Writer {
         // real PDF annotations and form fields, added separately
         break;
       case 'image': {
+        // a picture the file itself drew is moved, not drawn again here
+        if (a.native) break;
         const image = await this.image(a.asset);
         if (!image) break;
         const { lw, lh } = imageLocalSize(a);
@@ -587,13 +594,20 @@ class Writer {
 function redactionJobs(doc: EditorDoc, pages: readonly PageRef[]): Map<string, RedactJob[]> {
   const bySource = new Map<string, RedactJob[]>();
   for (const page of pages) {
-    const rects = doc
-      .annots(page.id)
-      .flatMap((a) => (a.type === 'replace' ? [a.cover] : a.type === 'redact' ? [a] : []))
-      .map((b) => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h }));
-    if (!rects.length) continue;
+    const annots = doc.annots(page.id);
+    const box = (b: Box) => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h });
+    // A redaction box, and a box that deletes words or a shape, take out
+    // everything inside them. A box round a deleted or replaced picture takes
+    // the picture out and nothing else: the words it was drawn over stay.
+    const rects = annots
+      .flatMap((a) => (a.type === 'replace' ? [a.cover] : a.type === 'redact' && !picturesOnly(a) ? [a] : []))
+      .map(box);
+    const pictureRects = annots.filter(picturesOnly).map((a) => box(a as Box));
+    // pictures the file drew, which the save moves instead of drawing again
+    const placements = placementsOn(annots);
+    if (!rects.length && !pictureRects.length && !placements.length) continue;
     const jobs = bySource.get(page.src) ?? [];
-    jobs.push({ page: page.index, rects, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
+    jobs.push({ page: page.index, rects, pictureRects, placements, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
     bySource.set(page.src, jobs);
   }
   return bySource;
@@ -716,7 +730,7 @@ async function decoratePage(page: PDFPage, ref: PageRef, doc: EditorDoc, writer:
  * placed on top of a box after it are drawn over it, as on screen.
  */
 function marksClearOfRedactions(annots: readonly Annot[]): Annot[] {
-  const boxes = annots.map((a, i) => (a.type === 'redact' ? { i, b: a as Box } : null)).filter((x): x is { i: number; b: Box } => !!x);
+  const boxes = annots.map((a, i) => (a.type === 'redact' && !picturesOnly(a) ? { i, b: a as Box } : null)).filter((x): x is { i: number; b: Box } => !!x);
   if (!boxes.length) return [...annots];
   const touches = (a: Box, b: Box) => a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;
   return annots.filter((a, i) => a.type === 'redact' || !boxes.some((r) => r.i > i && touches(annotBounds(a), r.b)));
@@ -729,7 +743,7 @@ function marksClearOfRedactions(annots: readonly Annot[]): Annot[] {
  */
 function notesClearOfRedactions(annots: readonly Annot[]): NoteAnnot[] {
   const notes = annots.filter((a): a is NoteAnnot => a.type === 'note');
-  const boxes = annots.flatMap((a) => (a.type === 'replace' ? [a.cover] : a.type === 'redact' ? [a] : []));
+  const boxes = annots.flatMap((a) => (a.type === 'replace' ? [a.cover] : a.type === 'redact' && !picturesOnly(a) ? [a] : []));
   if (!boxes.length) return notes;
   const touches = (n: NoteAnnot) => boxes.some((b) => n.x <= b.x + b.w && n.x + n.w >= b.x && n.y <= b.y + b.h && n.y + n.h >= b.y);
   const dropped = new Set(notes.filter(touches));

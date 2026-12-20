@@ -502,7 +502,42 @@ State.rawValue = list[0];</script></event></field>
     w._root_object[NameObject("/NeedsRendering")] = BooleanObject(True)
     w.write(path)
 
+def objects(path):
+    """One page holding each kind of native object the Edit object tool picks:
+    a line of text, an embedded picture, a filled rectangle and a shading fill."""
+    import io
+    from PIL import Image
+    from reportlab.lib import colors
+    from reportlab.lib.utils import ImageReader
+
+    img = Image.new("RGB", (160, 120))
+    px = img.load()
+    for y in range(120):
+        for x in range(160):
+            px[x, y] = ((x * 3) % 220, 90 + (y * 2) % 120, 180 - (x + y) % 140)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    buf.seek(0)
+
+    c = canvas.Canvas(str(path), pagesize=A4)
+    c.setFont("Helvetica", 16)
+    c.drawString(72, 780, "Native objects to pick")
+    c.setFillColorRGB(0.20, 0.45, 0.75)
+    c.rect(72, 640, 200, 90, fill=1, stroke=0)
+    c.drawImage(ImageReader(buf), 310, 640, width=180, height=120)
+    c.setFillColorRGB(0, 0, 0)
+    c.saveState()
+    clip = c.beginPath()
+    clip.rect(72, 420, 300, 140)
+    c.clipPath(clip, stroke=0, fill=0)
+    c.linearGradient(72, 420, 372, 560, (colors.HexColor("#e8f0ff"), colors.HexColor("#9abcff")))
+    c.restoreState()
+    c.showPage()
+    c.save()
+
+
 sample(out / "sample.pdf")
+objects(out / "objects.pdf")
 office(out)
 table_pdf(out / "table.pdf")
 photo(out / "photo.pdf")

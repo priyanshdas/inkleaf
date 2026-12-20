@@ -16,7 +16,7 @@ import { h, modal } from './ui';
 
 /** Marks that can be put on other pages. Not form fields (their names must differ), notes, edited words or other apps' marks. */
 export function canRepeat(a: Annot): boolean {
-  return a.type !== 'field' && a.type !== 'note' && a.type !== 'replace' && a.type !== 'other';
+  return a.type !== 'field' && a.type !== 'note' && a.type !== 'replace' && a.type !== 'other' && !(a.type === 'image' && a.native);
 }
 
 /**

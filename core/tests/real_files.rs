@@ -36,7 +36,9 @@ fn redacts_standard_font_text_and_keeps_the_rest() {
     )
     .unwrap();
     let (out, report) = redact(&pdf, &jobs).unwrap();
-    assert_eq!(report.removed_glyphs, 8, "{:?}", report.warnings);
+    // the eight letters, and the two spaces the box reaches into: a box that
+    // touches a glyph takes it, and a space is a glyph with no ink
+    assert_eq!(report.removed_glyphs, 10, "{:?}", report.warnings);
     assert!(contains_text(&pdf, "INV-2041"));
     assert!(!contains_text(&out, "INV-2041"));
     // neighbouring words survive

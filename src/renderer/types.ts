@@ -129,6 +129,17 @@ export interface WhiteoutAnnot extends Base, Box {
 export interface RedactAnnot extends Base, Box {
   type: 'redact';
   color: string;
+  /**
+   * Set on the invisible box the Edit object tool adds when you delete a
+   * native object: it is not painted, but it still removes what is under it
+   * from the file on save.
+   */
+  objectDelete?: true;
+  /**
+   * What a delete box takes out. A picture leaves the page and whatever it was
+   * drawn over stays; words, shapes and shadings go with everything in the box.
+   */
+  objectKind?: 'text' | 'image' | 'shape' | 'shading';
 }
 
 export type TextAlign = 'left' | 'center' | 'right';
@@ -200,6 +211,13 @@ export interface ImageAnnot extends Base, Box {
    * watermark is part of the picture for good.
    */
   clean?: string;
+  /**
+   * Set when this is a picture the PDF itself drew, and the mark only stands
+   * for where it should go: the box it was found at. The save moves the real
+   * object's placement in the content stream and never draws this mark, so the
+   * file keeps the original bytes (see exporter.ts).
+   */
+  native?: { x: number; y: number; w: number; h: number };
 }
 
 /** A sticky note: an icon on the page with a comment behind it. */
@@ -390,4 +408,4 @@ export interface Snapshot {
 export type Tool =
   | 'select' | 'hand' | 'text' | 'edit-text' | 'pen' | 'highlight'
   | 'rect' | 'ellipse' | 'line' | 'arrow' | 'cloud' | 'polygon' | 'callout' | 'whiteout' | 'shade' | 'redact'
-  | 'image' | 'sign' | 'eraser' | 'note' | 'stamp' | 'field' | 'crop' | 'link';
+  | 'image' | 'sign' | 'eraser' | 'note' | 'stamp' | 'field' | 'crop' | 'link' | 'object';
