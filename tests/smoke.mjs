@@ -5196,7 +5196,12 @@ async function batchStepsTest() {
   check('the originals aren’t changed', JSON.stringify(hashes()) === JSON.stringify(before));
   const report = made.includes('report.txt') ? fs.readFileSync(path.join(result, 'report.txt'), 'utf8') : '';
   check('the report says why the locked file was skipped', /password\.pdf\s+Needs a password/.test(report), report);
-  check('the window says it too', /2 skipped|1 skipped/.test(await win.textContent('.modal')) && /password\.pdf/.test(await win.textContent('.modal')));
+  // the progress window can still be closing when the summary opens, so read
+  // the summary itself, once its list of problem files is there
+  const summary = win.locator('.modal:has(button:has-text("Show the folder"))').last();
+  await summary.locator('.batch-row').first().waitFor({ timeout: 10000 }).catch(() => {});
+  const said = (await summary.textContent().catch(() => '')) ?? '';
+  check('the window says it too', /[12] skipped/.test(said) && /password\.pdf/.test(said), said);
   if (made.includes('sample.pdf')) {
     const done = path.join(result, 'sample.pdf');
     check('every page was turned', py('import pypdf,sys; print(set(p.rotation % 360 for p in pypdf.PdfReader(sys.argv[1]).pages))', done) === '{90}');
