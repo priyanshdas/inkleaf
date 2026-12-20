@@ -144,7 +144,7 @@ export function excerpts(pages: string[], question: string, budget: number): { t
 const SYSTEM = 'You answer questions about one document, using only the document text provided. '
   + 'After each fact, say which page it is on in exactly this form: (p. 3). Always write it that way, with the Latin letter p, whatever language you answer in, including in summaries and lists. '
   + 'For example: "The total due is 18,450 rupees (p. 2)." '
-  + 'If the text doesn’t contain the answer, say plainly that you couldn’t find it in the document; never guess or use outside knowledge. '
+  + 'If the text doesn’t contain the answer, reply with only the word NOT_FOUND and nothing else; never guess or use outside knowledge. '
   + 'Answer in the same language as the question. Be concise: a few sentences or a short list. Use simple Markdown only.';
 
 function promptFor(name: string, pages: string[], question: string, history: Turn[], budget: number): string {
@@ -165,6 +165,25 @@ function promptFor(name: string, pages: string[], question: string, history: Tur
 
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
+/** The word the AI is told to give when the document doesn't have the answer. */
+const NOT_FOUND = 'NOT_FOUND';
+
+/**
+ * What to show for an answer. Small models sometimes put NOT_FOUND next to
+ * a real answer, so the word is taken out wherever it is, and only an answer
+ * with nothing else in it counts as "not in the document".
+ */
+export function cleanAnswer(answer: string): { text: string; missing: boolean } {
+  const text = answer.replace(/\bNOT_FOUND\b\.?/g, '').trim();
+  return { text, missing: !text && answer.includes(NOT_FOUND) };
+}
+
+/** True while the start of the answer could still turn out to be NOT_FOUND, so it isn't shown half-typed. */
+const mightBeNotFound = (answer: string) => {
+  const start = answer.trimStart();
+  return start.length > 0 && start.length < NOT_FOUND.length && NOT_FOUND.startsWith(start);
+};
+
 let panel: AskPanel | null = null;
 
 export function openAsk(host: AskHost) {
@@ -177,25 +196,32 @@ export function refreshAsk() {
   panel?.refresh();
 }
 
+/** A small round mark that shows which messages come from the AI. */
+const aiMark = () => h('span', { class: 'ask-avatar', 'aria-hidden': 'true' }, icon('sparkles'));
+
 class AskPanel {
   readonly el: HTMLElement;
   private list: HTMLElement;
   private input: HTMLTextAreaElement;
   private send: HTMLButtonElement;
+  private fresh: HTMLButtonElement;
   private using: HTMLElement;
   private note: HTMLElement;
   private conversations = new WeakMap<EditorDoc, Turn[]>();
   private busy = false;
 
   constructor(private host: AskHost) {
-    const close = h('button', { class: 'ask-close', type: 'button', 'aria-label': t('Close'), title: t('Close (Esc)') }, icon('x'));
+    const close = h('button', { class: 'ask-icon-btn ask-close', type: 'button', 'aria-label': t('Close'), title: t('Close (Esc)') }, icon('x'));
     close.addEventListener('click', () => this.close());
-    this.using = h('span', { class: 'ask-using' });
+    this.fresh = h('button', { class: 'ask-icon-btn ask-new', type: 'button', 'aria-label': t('New chat'), title: t('New chat') }, icon('square-pen'));
+    this.fresh.addEventListener('click', () => this.startOver());
+    this.using = h('div', { class: 'ask-using' });
     const head = h('header', { class: 'ask-head' },
-      h('div', { class: 'ask-title' }, icon('sparkles'), h('h2', {}, t('Ask this PDF'))), close);
+      h('div', { class: 'ask-title' }, aiMark(), h('h2', {}, t('Ask this PDF'))),
+      h('div', { class: 'ask-head-actions' }, this.fresh, close));
     this.list = h('div', { class: 'ask-list', role: 'log', 'aria-live': 'polite' });
-    this.input = h('textarea', { class: 'ask-input', rows: 2, placeholder: t('Ask a question about this document') });
-    this.send = h('button', { class: 'btn btn-primary ask-send', type: 'button' });
+    this.input = h('textarea', { class: 'ask-input', rows: 1, placeholder: t('Ask a question about this document'), 'aria-label': t('Ask a question about this document') });
+    this.send = h('button', { class: 'ask-send', type: 'button' });
     this.input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
@@ -203,12 +229,22 @@ class AskPanel {
       }
       if (e.key === 'Escape') this.close();
     });
-    this.input.addEventListener('input', () => this.fit());
+    this.input.addEventListener('input', () => {
+      this.fit();
+      this.drawSend();
+    });
     this.send.addEventListener('click', () => (this.busy ? void api().aiStop?.() : void this.ask()));
+    // a click anywhere in the box puts the cursor in it, as the box is bigger than the text area
+    const box = h('div', { class: 'ask-box' }, this.input, this.send);
+    box.addEventListener('mousedown', (e) => {
+      if (e.target === box) {
+        e.preventDefault();
+        this.input.focus();
+      }
+    });
     this.note = h('p', { class: 'ask-note' });
     this.el = h('aside', { class: 'ask-panel', 'aria-label': t('Ask this PDF'), hidden: true },
-      head, this.using, this.list,
-      h('div', { class: 'ask-compose' }, this.input, this.send), this.note);
+      head, this.using, this.list, h('div', { class: 'ask-compose' }, box), this.note);
     // on a computer it sits beside the pages; on a phone it's a full-screen
     // sheet in the dialog layer, which the app shows over its own screens,
     // and the back button closes it like any other dialog
@@ -244,6 +280,9 @@ class AskPanel {
     this.send.replaceChildren(icon(this.busy ? 'square' : 'arrow-up'));
     this.send.setAttribute('aria-label', this.busy ? t('Stop') : t('Ask'));
     this.send.title = this.busy ? t('Stop') : t('Ask');
+    this.send.classList.toggle('stop', this.busy);
+    // nothing to send yet: the button stays, just quieter
+    this.send.classList.toggle('empty', !this.busy && !this.input.value.trim());
   }
 
   private fit() {
@@ -256,12 +295,16 @@ class AskPanel {
     const status = await api().aiStatus();
     const provider = providerById(status.provider);
     const name = provider.id === 'builtin' ? `${t(provider.name)} · ${t(localModelById(status.model).name)}` : `${t(provider.name)} · ${status.model}`;
-    const change = h('button', { class: 'link-button', type: 'button' }, status.ready ? t('Change') : t('Set up AI'));
-    change.addEventListener('click', async () => {
+    // the dot says where the document goes: green stays on this device, gold goes to a company
+    const pick = h('button', { class: `ask-model${status.ready ? '' : ' setup'}`, type: 'button', title: status.ready ? t('Change AI') : t('Pick an AI to start.') },
+      h('span', { class: `ask-dot${provider.onDevice ? '' : ' cloud'}`, 'aria-hidden': 'true' }),
+      h('span', { class: 'ask-model-name' }, status.ready ? name : t('Set up AI')),
+      icon('chevron-down'));
+    pick.addEventListener('click', async () => {
       await this.host.aiSettings();
       void this.refresh();
     });
-    this.using.replaceChildren(status.ready ? t('Using {name}', { name }) : t('Pick an AI to start.'), ' ', change);
+    this.using.replaceChildren(pick);
     this.note.textContent = provider.onDevice && isMobile()
       ? (provider.id === 'builtin'
         ? t('Answers come from the document and stay on this phone. Check anything important.')
@@ -280,14 +323,26 @@ class AskPanel {
     return list;
   }
 
+  /** New chat: forgets this document's questions and answers. */
+  private startOver() {
+    const doc = this.host.doc();
+    if (!doc || this.busy) return;
+    this.conversations.set(doc, []);
+    this.draw();
+    this.input.focus();
+  }
+
   private draw() {
     const turns = this.turns();
+    this.fresh.disabled = this.busy || !turns.length;
     if (!turns.length) {
       const suggestions = [t('Summarize this in three points'), t('What are the key dates and amounts?'), t('What does this document ask me to do?')];
       this.list.replaceChildren(h('div', { class: 'ask-empty' },
-        h('p', {}, t('Ask anything about this document. Answers point to the pages they came from.')),
+        h('div', { class: 'ask-msg ask-bot' }, aiMark(),
+          h('div', { class: 'ask-bot-body' },
+            h('div', { class: 'ask-answer' }, h('p', {}, t('Ask anything about this document. Answers point to the pages they came from.'))))),
         h('div', { class: 'ask-suggestions' }, ...suggestions.map((s) => {
-          const chip = h('button', { class: 'chip', type: 'button' }, s);
+          const chip = h('button', { class: 'ask-chip', type: 'button' }, s);
           chip.addEventListener('click', () => {
             this.input.value = s;
             void this.ask();
@@ -296,28 +351,82 @@ class AskPanel {
         }))));
       return;
     }
-    this.list.replaceChildren(...turns.map((turn) => this.bubble(turn)));
+    this.list.replaceChildren(...turns.map((turn, i) => this.bubble(turn, i === turns.length - 1)));
     this.list.scrollTop = this.list.scrollHeight;
   }
 
-  private bubble(turn: Turn): HTMLElement {
-    const answer = h('div', { class: `ask-answer${turn.error ? ' error' : ''}` });
+  private bubble(turn: Turn, last: boolean): HTMLElement {
+    const answer = h('div', { class: 'ask-answer' });
     void this.render(answer, turn);
-    return h('div', { class: 'ask-turn' }, h('p', { class: 'ask-question' }, turn.question), answer);
+    const body = h('div', { class: 'ask-bot-body' }, answer);
+    const working = last && this.busy;
+    if (!working && turn.answer) body.append(this.actions(turn, last));
+    return h('div', { class: 'ask-turn' },
+      h('div', { class: 'ask-msg ask-user' }, h('p', { class: 'ask-question' }, turn.question)),
+      h('div', { class: 'ask-msg ask-bot' }, aiMark(), body));
+  }
+
+  /** Copy under every answer, and Ask again under the newest one. */
+  private actions(turn: Turn, last: boolean): HTMLElement {
+    const row = h('div', { class: 'ask-actions' });
+    const { text, missing } = cleanAnswer(turn.answer);
+    if (!turn.error && !missing) {
+      const label = h('span', {}, t('Copy'));
+      const copy = h('button', { class: 'ask-action ask-copy', type: 'button' }, icon('copy'), label);
+      copy.addEventListener('click', async () => {
+        await navigator.clipboard.writeText(text).catch(() => {});
+        copy.replaceChildren(icon('check'), h('span', {}, t('Copied')));
+        copy.classList.add('done');
+        setTimeout(() => {
+          copy.replaceChildren(icon('copy'), label);
+          copy.classList.remove('done');
+        }, 1500);
+      });
+      row.append(copy);
+    }
+    if (last) {
+      const again = h('button', { class: 'ask-action ask-again', type: 'button' }, icon('refresh-cw'), h('span', {}, t('Ask again')));
+      again.addEventListener('click', () => {
+        if (this.busy) return;
+        const turns = this.turns();
+        turns.splice(turns.indexOf(turn), 1);
+        this.input.value = turn.question;
+        void this.ask();
+      });
+      row.append(again);
+    }
+    return row;
   }
 
   /** Markdown, with page references turned into links to the page. */
   private async render(target: HTMLElement, turn: Turn) {
+    const bubble = target.closest('.ask-bot');
+    const mark = (kind: '' | 'error' | 'missing') => {
+      target.classList.toggle('error', kind === 'error');
+      target.classList.toggle('missing', kind === 'missing');
+      bubble?.classList.toggle('error', kind === 'error');
+      bubble?.classList.toggle('missing', kind === 'missing');
+    };
     if (turn.error) {
+      mark('error');
       target.textContent = turn.answer;
       return;
     }
-    if (!turn.answer) {
-      target.replaceChildren(h('span', { class: 'ask-thinking' }, t('Reading the document…')));
+    if (!turn.answer.trim() || mightBeNotFound(turn.answer)) {
+      mark('');
+      target.replaceChildren(h('span', { class: 'ask-typing' },
+        h('i'), h('i'), h('i'), h('span', { class: 'ask-sr' }, t('Reading the document…'))));
       return;
     }
+    const { text, missing } = cleanAnswer(turn.answer);
+    if (missing) {
+      mark('missing');
+      target.replaceChildren(h('p', {}, t('I couldn’t find that in this document.')));
+      return;
+    }
+    mark('');
     const { marked } = await import('marked');
-    target.innerHTML = await marked.parse(escapeHtml(turn.answer), { gfm: true }); // escaped: only Markdown's own tags remain
+    target.innerHTML = await marked.parse(escapeHtml(text), { gfm: true }); // escaped: only Markdown's own tags remain
     const doc = this.host.doc();
     if (!doc) return;
     const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
@@ -359,10 +468,10 @@ class AskPanel {
     turns.push(turn);
     this.input.value = '';
     this.fit();
-    this.draw();
-    const view = this.list.lastElementChild!.querySelector<HTMLElement>('.ask-answer')!;
     this.busy = true;
     this.drawSend();
+    this.draw();
+    const view = this.list.lastElementChild!.querySelector<HTMLElement>('.ask-answer')!;
 
     let frame = 0;
     const repaint = () => {

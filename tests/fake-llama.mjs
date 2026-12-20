@@ -109,7 +109,9 @@ export function runFakeServer() {
         const request = JSON.parse(body);
         const prompt = request.messages.at(-1).content;
         const question = /\nQuestion: (.*)$/.exec(prompt)?.[1];
-        const answer = question
+        const answer = question && /religion/i.test(question)
+          ? 'NOT_FOUND'
+          : question
           ? `Built-in answer to: ${question}\n\n- The total is 18,450 rupees (p. 1).`
           : '- A summary point from the built-in AI\n- Another point';
         res.writeHead(200, { 'content-type': 'text/event-stream' });

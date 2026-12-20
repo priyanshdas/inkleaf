@@ -2501,45 +2501,128 @@ html.engine[data-theme="dark"] { --reader-bg: #0b1814; }
   box-shadow: var(--pop-shadow);
 }
 .ask-panel[hidden] { display: none; }
-.ask-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 12px 4px 16px; }
-.ask-title { display: flex; align-items: center; gap: 8px; color: var(--accent); }
+.ask-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* the top: title, New chat and Close, then which AI answers */
+.ask-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-block: 12px 6px; padding-inline: 14px 10px; }
+.ask-title { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .ask-title h2 { margin: 0; color: var(--ink); font-size: 15px; font-weight: 650; }
-.ask-close { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-2); cursor: pointer; }
-.ask-close:hover { background: var(--panel-3); }
-.ask-close:focus-visible { outline: none; box-shadow: var(--focus); }
-.ask-using { padding: 0 16px 10px; border-bottom: 1px solid var(--line); color: var(--ink-3); font-size: 12px; }
-.ask-list { flex: 1; overflow-y: auto; padding: 14px 16px; user-select: text; }
-.ask-empty p { margin: 0 0 12px; color: var(--ink-2); line-height: 1.5; }
-.ask-suggestions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-.ask-suggestions .chip { height: auto; min-height: 28px; padding: 5px 10px; text-align: start; white-space: normal; }
-.ask-turn + .ask-turn { margin-top: 18px; }
+.ask-head-actions { display: flex; gap: 2px; }
+.ask-icon-btn { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-2); cursor: pointer; }
+.ask-icon-btn:hover:not(:disabled) { background: var(--panel-3); color: var(--ink); }
+.ask-icon-btn:disabled { opacity: 0.35; cursor: default; }
+.ask-icon-btn:focus-visible { outline: none; box-shadow: var(--focus); }
+.ask-icon-btn .icon { width: 17px; height: 17px; }
+.ask-using { padding-block: 0 12px; padding-inline: 49px 14px; border-bottom: 1px solid var(--line); }
+.ask-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ask-model:hover { border-color: var(--line-strong); color: var(--ink); }
+.ask-model:focus-visible { outline: none; box-shadow: var(--focus); }
+.ask-model .icon { width: 13px; height: 13px; flex: none; opacity: 0.7; }
+.ask-model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-model.setup { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.ask-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--accent); }
+.ask-dot.cloud { background: var(--gold); }
+.ask-model.setup .ask-dot { background: var(--ink-3); }
+
+/* the conversation */
+.ask-list { display: flex; flex-direction: column; flex: 1; gap: 18px; overflow-y: auto; padding: 18px 14px 12px; user-select: text; }
+.ask-turn, .ask-empty { display: flex; flex-direction: column; gap: 10px; }
+.ask-msg { display: flex; min-width: 0; }
+.ask-user { justify-content: flex-end; }
 .ask-question {
-  width: fit-content;
-  max-width: 88%;
-  margin: 0 0 8px auto;
-  padding: 7px 11px;
-  border-radius: 12px 12px 4px 12px;
-  background: var(--accent-soft);
-  color: var(--ink);
+  max-width: 85%;
+  margin: 0;
+  padding: 8px 13px;
+  border-radius: 18px;
+  border-end-end-radius: 5px;
+  background: var(--accent);
+  color: var(--accent-ink);
   line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.ask-answer { color: var(--ink); line-height: 1.55; overflow-wrap: anywhere; }
+.ask-bot { gap: 9px; align-items: flex-start; }
+.ask-avatar { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
+.ask-avatar .icon { width: 14px; height: 14px; }
+.ask-bot-body { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; max-width: calc(100% - 35px); }
+.ask-answer {
+  max-width: 100%;
+  padding: 9px 13px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  border-start-start-radius: 5px;
+  background: var(--panel-2);
+  color: var(--ink);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
 .ask-answer > :first-child { margin-top: 0; }
 .ask-answer > :last-child { margin-bottom: 0; }
 .ask-answer p, .ask-answer ul, .ask-answer ol { margin: 0 0 8px; }
 .ask-answer ul, .ask-answer ol { padding-inline-start: 20px; }
-.ask-answer.error { color: var(--danger); }
-.ask-thinking { color: var(--ink-3); animation: ask-pulse 1.4s ease-in-out infinite; }
-@keyframes ask-pulse { 50% { opacity: 0.45; } }
-@media (prefers-reduced-motion: reduce) { .ask-thinking { animation: none; } }
+.ask-answer li + li { margin-top: 3px; }
+.ask-answer code { padding: 0 4px; border-radius: 4px; background: var(--panel-3); font-size: 0.92em; }
+/* not in the document: quieter, so it doesn't read like a real answer */
+.ask-answer.missing { border-style: dashed; border-color: var(--line-strong); background: transparent; color: var(--ink-2); }
+.ask-answer.error { border-color: transparent; background: var(--danger-soft); color: var(--danger); }
+
+/* three dots while the AI reads */
+.ask-typing { display: inline-flex; align-items: center; gap: 4px; height: 1.55em; }
+.ask-typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); animation: ask-dot 1.2s ease-in-out infinite; }
+.ask-typing i:nth-child(2) { animation-delay: 0.15s; }
+.ask-typing i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes ask-dot { 0%, 60%, 100% { transform: translateY(0); opacity: 0.45; } 30% { transform: translateY(-4px); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .ask-typing i { animation: ask-fade 1.2s ease-in-out infinite; }
+  @keyframes ask-fade { 50% { opacity: 0.35; } }
+}
+
+/* Copy and Ask again under an answer */
+.ask-actions { display: flex; gap: 2px; margin-inline-start: 4px; }
+.ask-action { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-3); font: inherit; font-size: 12px; cursor: pointer; }
+.ask-action:hover { background: var(--panel-3); color: var(--ink); }
+.ask-action:focus-visible { outline: none; box-shadow: var(--focus); }
+.ask-action.done { color: var(--accent); }
+.ask-action .icon { width: 13px; height: 13px; }
+
+/* the first message: suggestions to tap */
+.ask-suggestions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.ask-chip {
+  max-width: 85%;
+  padding: 7px 13px;
+  border: 1px solid var(--accent);
+  border-radius: 18px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: start;
+  cursor: pointer;
+}
+.ask-chip:hover { background: var(--accent-soft); }
+.ask-chip:focus-visible { outline: none; box-shadow: var(--focus); }
+
 .ask-refs { display: inline-flex; gap: 3px; vertical-align: baseline; }
 .ask-ref {
   padding: 0 6px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
-  background: var(--panel-2);
+  background: var(--panel);
   color: var(--accent);
   font: inherit;
   font-size: 11.5px;
@@ -2548,23 +2631,59 @@ html.engine[data-theme="dark"] { --reader-bg: #0b1814; }
 }
 .ask-ref:hover { border-color: var(--accent); background: var(--accent-soft); }
 .ask-ref:focus-visible { outline: none; box-shadow: var(--focus); }
-.ask-compose { display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px 6px; border-top: 1px solid var(--line); }
+
+/* the box you type in, with its send button inside */
+.ask-compose { padding: 6px 12px 8px; }
+.ask-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 5px;
+  padding-inline-start: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 22px;
+  background: var(--panel-2);
+  cursor: text;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.ask-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .ask-input {
   flex: 1;
-  min-height: 38px;
+  min-width: 0;
+  min-height: 32px;
   max-height: 160px;
-  padding: 8px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--panel);
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
   color: var(--ink);
   font: inherit;
   line-height: 1.4;
   resize: none;
 }
-.ask-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.ask-send { width: 38px; height: 38px; padding: 0; justify-content: center; flex: none; }
-.ask-note { margin: 0; padding: 0 12px 10px; color: var(--ink-3); font-size: 11.5px; line-height: 1.4; }
+.ask-input:focus, .ask-input:focus-visible { outline: none; box-shadow: none; }
+.ask-input::placeholder { color: var(--ink-3); }
+.ask-send {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.ask-send:hover { filter: brightness(1.08); }
+.ask-send:focus-visible { outline: none; box-shadow: var(--focus); }
+.ask-send .icon { width: 17px; height: 17px; }
+.ask-send.empty { background: var(--panel-3); color: var(--ink-3); filter: none; }
+.ask-send.stop { background: var(--ink); color: var(--panel); }
+.ask-send.stop .icon { width: 12px; height: 12px; fill: currentColor; }
+.ask-note { margin: 0; padding: 0 16px 10px; color: var(--ink-3); font-size: 11px; line-height: 1.4; text-align: center; }
+@media (prefers-reduced-motion: reduce) { .ask-box, .ask-send { transition: none; } }
 
 /* the built-in AI's models in AI settings */
 .local-models { display: grid; gap: 6px; }
@@ -2586,7 +2705,9 @@ html.engine[data-theme="dark"] { --reader-bg: #0b1814; }
 .ask-sheet { display: block; padding: 0; background: var(--panel); }
 .ask-sheet .ask-panel { position: absolute; inset: 0; width: auto; border: 0; box-shadow: none; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 .ask-sheet .ask-input { font-size: 16px; }
-.ask-sheet .ask-close { width: 40px; height: 40px; }
+.ask-sheet .ask-icon-btn { width: 40px; height: 40px; }
+.ask-sheet .ask-action { height: 32px; padding: 0 10px; }
+.ask-sheet .ask-send { width: 36px; height: 36px; }
 .ask-sheet .ask-ref { line-height: 24px; padding: 0 9px; }
 
 /* the Copy bar a touch selection of the PDF's words gets */

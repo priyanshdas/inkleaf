@@ -1892,6 +1892,37 @@ async function builtinAiTest() {
   await win.waitForTimeout(500);
   check('page references link to their page', refs === 1 && await win.evaluate(() => window.__inkleaf.viewer.currentPageId === window.__inkleaf.getDoc().pages[0].id));
 
+  // the chat: Copy under an answer, Ask again under the newest, a quiet "not found", New chat
+  await win.click('.ask-turn:last-child .ask-copy');
+  await win.waitForSelector('.ask-turn:last-child .ask-copy.done');
+  check('an answer can be copied, without the AI’s page markers changed', /The total is 18,450 rupees \(p\. 1\)/.test(await app.evaluate(({ clipboard }) => clipboard.readText()))
+    && /Copied/.test(await win.textContent('.ask-turn:last-child .ask-copy')));
+  check('only the newest answer offers Ask again', (await win.locator('.ask-again').count()) === 1);
+  const turnsBefore = await win.locator('.ask-turn').count();
+  await win.click('.ask-turn:last-child .ask-again');
+  await win.waitForFunction(() => document.querySelector('.ask-send')?.getAttribute('aria-label') === 'Ask' && document.querySelector('.ask-turn:last-child .ask-copy'), null, { timeout: 60000 });
+  check('Ask again replaces the answer rather than adding a turn', (await win.locator('.ask-turn').count()) === turnsBefore);
+  await win.fill('.ask-input', 'What can you tell me about religion?');
+  await win.press('.ask-input', 'Enter');
+  await win.waitForSelector('.ask-turn:last-child .ask-answer.missing', { timeout: 60000 });
+  const missing = await win.textContent('.ask-turn:last-child .ask-answer');
+  check('an answer that isn’t in the document is shown once, plainly, not as the AI’s code word', /couldn’t find that in this document/.test(missing) && !/NOT_FOUND/.test(missing), missing);
+  check('and it can’t be copied', (await win.locator('.ask-turn:last-child .ask-copy').count()) === 0);
+  if (process.env.INKLEAF_SHOTS) {
+    await win.locator('.ask-panel').screenshot({ path: path.join(process.env.INKLEAF_SHOTS, 'ask-chat.png') });
+    await win.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    await win.fill('.ask-input', 'A longer question that wraps onto a second line in the box');
+    await win.dispatchEvent('.ask-input', 'input');
+    await win.screenshot({ path: path.join(process.env.INKLEAF_SHOTS, 'ask-chat-dark.png') });
+    await win.fill('.ask-input', '');
+    await win.dispatchEvent('.ask-input', 'input');
+    await win.evaluate(() => { delete document.documentElement.dataset.theme; });
+  }
+  await win.click('.ask-new');
+  check('New chat clears the conversation', (await win.locator('.ask-turn').count()) === 0 && await win.isVisible('.ask-chip')
+    && await win.isDisabled('.ask-new'));
+  if (process.env.INKLEAF_SHOTS) await win.locator('.ask-panel').screenshot({ path: path.join(process.env.INKLEAF_SHOTS, 'ask-empty.png') });
+
   // the summarizer uses it too
   await win.evaluate(() => { void window.__inkleaf.run('ai-summarize'); });
   await win.waitForSelector('.modal:has-text("AI Summarizer")');
