@@ -3,10 +3,10 @@ import { t } from '../shared/i18n';
 import type { EditorDoc } from './document';
 import { cssFont, LINE_HEIGHT, measureText } from './fonts';
 import { roomAlong } from './geometry';
-import type { ReplaceAnnot, TextAnnot } from './types';
+import type { CalloutAnnot, ReplaceAnnot, TextAnnot } from './types';
 import type { PageView, Viewer } from './viewer';
 
-type Editable = TextAnnot | ReplaceAnnot;
+type Editable = TextAnnot | ReplaceAnnot | CalloutAnnot;
 
 /**
  * Edits text in place with a borderless <textarea> laid exactly over where
@@ -45,7 +45,7 @@ export class TextEditor {
 
   private current(): Editable | null {
     const a = this.getDoc()?.annots(this.pageId).find((x) => x.id === this.annotId);
-    return a && (a.type === 'text' || a.type === 'replace') ? a : null;
+    return a && (a.type === 'text' || a.type === 'replace' || a.type === 'callout') ? a : null;
   }
 
   start(view: PageView, annot: Editable, options: { isNew?: boolean; selectAll?: boolean; onDone?: () => void } = {}) {

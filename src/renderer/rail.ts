@@ -17,12 +17,19 @@ export const TIPS: Record<string, { key?: string; text: string }> = {
   text: { key: 'T', text: msg('Click anywhere on the page and type.') },
   pen: { key: 'P', text: msg('Draw freehand, like with a pen.') },
   highlight: { key: 'M', text: msg('Drag across text to highlight it.') },
-  rect: { key: 'R', text: msg('Rectangles, ellipses, lines and arrows.') },
+  rect: { key: 'R', text: msg('Drag to draw a rectangle. Click Shapes to pick an ellipse, line, arrow, cloud, polygon or callout instead.') },
+  ellipse: { key: 'O', text: msg('Drag to draw an ellipse. Hold Shift for a perfect circle.') },
+  line: { key: 'L', text: msg('Drag to draw a line. Hold Shift to snap to 45°.') },
+  arrow: { key: 'A', text: msg('Drag to draw an arrow. Hold Shift to snap to 45°.') },
+  cloud: { key: 'C', text: msg('Drag around an area to put a cloud outline round it.') },
+  polygon: { key: 'Y', text: msg('Click each corner, then click the first corner again or press Enter to close it.') },
+  callout: { key: 'U', text: msg('Click the spot the callout is about, then type.') },
   whiteout: { key: 'W', text: msg('Cover part of the page with white, to hide it or write over it.') },
   redact: { key: 'B', text: msg('Black out private text. It’s deleted from the file when you save.') },
   eraser: { key: 'X', text: msg('Click things you’ve added to remove them.') },
   note: { key: 'N', text: msg('Pin a comment to the page. Other PDF apps show it too.') },
   stamp: { key: 'K', text: msg('Approved, Paid, Confidential and more, with the date if you like.') },
+  link: { key: 'I', text: msg('Drag a box round words, a picture or empty space to link it to a page, a web address or an email.') },
   sign: { text: msg('Draw, type or upload your signature.') },
   image: { text: msg('Place a picture on the page.') },
 };
@@ -104,7 +111,8 @@ export function setupRail() {
   }
 
   function show(button: HTMLElement) {
-    const tool = button.hasAttribute('data-shapes') ? 'rect' : button.dataset.tool ?? '';
+    // the Shapes button carries the shape it is showing, so its card describes that one
+    const tool = button.dataset.tool ?? '';
     const tip = TIPS[tool];
     if (!tip) return;
     current = button;

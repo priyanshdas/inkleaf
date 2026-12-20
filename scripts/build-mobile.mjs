@@ -20,6 +20,11 @@ execFileSync(process.execPath, [path.join(root, 'scripts', 'build.mjs')], { stdi
 
 fs.rmSync(www, { recursive: true, force: true });
 fs.cpSync(path.join(root, 'app', 'renderer'), www, { recursive: true });
+// the computer app ships every OCR language; the phone keeps four and downloads the rest when asked
+const ocrLangs = path.join(www, 'vendor', 'tesseract', 'lang');
+for (const file of fs.readdirSync(ocrLangs)) {
+  if (!['eng', 'hin', 'ben', 'ita'].includes(file.replace('.traineddata.gz', ''))) fs.rmSync(path.join(ocrLangs, file));
+}
 
 await build({
   entryPoints: [path.join(root, 'src', 'mobile', 'bridge.ts')],

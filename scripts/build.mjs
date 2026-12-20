@@ -79,7 +79,7 @@ const iconNames = [
   'corner-down-right', 'chevrons-down-up', 'chevrons-up-down', 'arrow-right-left',
   'clipboard-paste', 'chevron-up', 'ratio', 'app-window', 'fullscreen', 'settings-2', 'file-down',
   'git-branch', 'message-circle', 'messages-square',
-  'locate', 'wrap-text', 'strikethrough', 'image-plus',
+  'locate', 'wrap-text', 'strikethrough', 'image-plus', 'waves', 'cloud', 'pentagon',
 ];
 
 function writeIcons() {
@@ -217,7 +217,9 @@ function copyStatic() {
     copy(nm('tesseract.js-core', core), path.join(ocr, 'core', core));
   }
   for (const lang of OCR_LANGUAGES) {
-    copy(nm('@tesseract.js-data', lang, '4.0.0_best_int', `${lang}.traineddata.gz`), path.join(ocr, 'lang', `${lang}.traineddata.gz`));
+    // the "best_int" models where there is one; Tagalog only comes as the plain one
+    const best = nm('@tesseract.js-data', lang, '4.0.0_best_int', `${lang}.traineddata.gz`);
+    copy(fs.existsSync(best) ? best : nm('@tesseract.js-data', lang, '4.0.0', `${lang}.traineddata.gz`), path.join(ocr, 'lang', `${lang}.traineddata.gz`));
   }
   copy(nm('tesseract.js', 'LICENSE.md'), path.join(ocr, 'LICENSE.md'));
 
@@ -240,7 +242,11 @@ const NOTO_PACKAGES = [
 ];
 
 /** Languages OCR can read without downloading anything. Each adds 1–3 MB to the app. */
-const OCR_LANGUAGES = ['eng', 'hin', 'ben', 'ita'];
+// every language text recognition can read ships with the app, so OCR works
+// with no internet at all (one package per language, listed in package.json)
+const OCR_LANGUAGES = Object.keys(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).devDependencies)
+  .filter((name) => name.startsWith('@tesseract.js-data/'))
+  .map((name) => name.slice('@tesseract.js-data/'.length));
 
 // --- TypeScript ------------------------------------------------------------
 

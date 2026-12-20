@@ -44,12 +44,15 @@ export function choices<T extends string>(name: string, options: { value: T; tit
 
 // --- compress -------------------------------------------------------------------
 
+/** The three ways to compress, as the Compress window offers them. */
+export const compressLevels = () => choices<CompressLevel>('level', [
+  { value: 'light', title: t('Light'), detail: t('Removes waste, keeps pictures as they are. Best quality.') },
+  { value: 'balanced', title: t('Balanced'), detail: t('Resizes large photos. Good for email; looks the same on screen.') },
+  { value: 'strong', title: t('Smallest file'), detail: t('Lower-quality photos. Text stays perfectly sharp.') },
+], 'balanced');
+
 export async function compressDialog(doc: EditorDoc, host: ToolHost) {
-  const level = choices<CompressLevel>('level', [
-    { value: 'light', title: t('Light'), detail: t('Removes waste, keeps pictures as they are. Best quality.') },
-    { value: 'balanced', title: t('Balanced'), detail: t('Resizes large photos. Good for email; looks the same on screen.') },
-    { value: 'strong', title: t('Smallest file'), detail: t('Lower-quality photos. Text stays perfectly sharp.') },
-  ], 'balanced');
+  const level = compressLevels();
   const go = await modal({
     title: t('Compress PDF'),
     body: h('div', {}, h('p', { class: 'modal-text' }, t('Makes a smaller copy. Your document stays as it is.')), level.el),

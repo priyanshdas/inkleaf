@@ -29,7 +29,7 @@ const CJK_FONTS = {
 // the language list is TypeScript; pull the OCR codes out of it directly
 const source = fs.readFileSync(path.join(root, 'src/shared/languages.ts'), 'utf8');
 const ocrCodes = [...source.matchAll(/ocr: '([a-z_]+)'/g)].map((m) => m[1]);
-const builtIn = JSON.parse(source.match(/BUILT_IN_OCR = new Set\((\[[^\]]*\])\)/)[1].replace(/'/g, '"'));
+const builtIn = JSON.parse(source.match(/PHONE_OCR = new Set\((\[[^\]]*\])\)/)[1].replace(/'/g, '"'));
 
 function fetchFile(pkg, version, inner) {
   const dir = path.join(tmp, `${pkg.replace(/[@/]/g, '_')}`);

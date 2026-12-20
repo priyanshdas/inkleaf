@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { BASELINE, cssFamily, cssFont, LINE_HEIGHT, lineDirection, lineOffsets, lineWidth, measureText, needsShaping, boxLines } from './fonts';
-import { annotBounds, clockwiseDegrees, handlesFor, imageLocalSize, inkStrokes, markupStroke, Point, pressedWidth, tints, turnHandle } from './geometry';
+import { annotBounds, clockwiseDegrees, cloudPath, handlesFor, imageLocalSize, inkStrokes, markupPath, nearestCorner, Point, pressedWidth, textBounds, tints, turnHandle } from './geometry';
 import type { Annot, FieldAnnot, ImageAnnot, InkStroke, LineAnnot, NoteAnnot, StampAnnot, TextStyle } from './types';
 
 export type Transform = [number, number, number, number, number, number];
@@ -337,12 +337,12 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Map<s
       }
       ctx.strokeStyle = a.color;
       ctx.lineCap = 'butt';
+      ctx.lineJoin = 'miter';
       for (const l of a.lines) {
-        const s = markupStroke(l, a.kind, a.angle);
+        const s = markupPath(l, a.kind, a.angle);
         ctx.lineWidth = s.width;
         ctx.beginPath();
-        ctx.moveTo(s.from[0], s.from[1]);
-        ctx.lineTo(s.to[0], s.to[1]);
+        s.points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
         ctx.stroke();
       }
       break;
@@ -354,6 +354,22 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Map<s
       ctx.fillRect(a.x, a.y, a.w, a.h);
       ctx.restore();
       break;
+    case 'callout': {
+      // the pointer first, then the words on top of it
+      const b = textBounds(a);
+      const [ex, ey] = nearestCorner(b, a.tip);
+      ctx.strokeStyle = a.color;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(a.tip[0], a.tip[1]);
+      ctx.stroke();
+      ctx.translate(a.x, a.y);
+      ctx.rotate(a.angle * RAD);
+      ctx.scale(1, -1);
+      drawTextBlock(ctx, a);
+      break;
+    }
     case 'text':
     case 'replace':
       if (a.type === 'replace') {
@@ -371,12 +387,62 @@ export function drawAnnot(ctx: CanvasRenderingContext2D, a: Annot, images: Map<s
     case 'note':
       drawNote(ctx, a);
       break;
+    case 'link': {
+      // the box itself is drawn by the page (a /Link annotation has no
+      // appearance unless it has a border); here is the border, and a tint
+      // while the Link tool is in hand, so an invisible link can be found
+      if (linkLook.tool) {
+        ctx.fillStyle = linkLook.tint;
+        ctx.fillRect(a.x, a.y, a.w, a.h);
+      }
+      if (a.border.width > 0) {
+        ctx.strokeStyle = a.border.color;
+        ctx.lineWidth = a.border.width;
+        if (a.border.style === 'dashed') ctx.setLineDash([3, 2]);
+        const inset = a.border.width / 2;
+        ctx.beginPath();
+        if (a.border.style === 'underline') {
+          ctx.moveTo(a.x + inset, a.y + inset);
+          ctx.lineTo(a.x + a.w - inset, a.y + inset);
+        } else {
+          ctx.rect(a.x + inset, a.y + inset, Math.max(0, a.w - 2 * inset), Math.max(0, a.h - 2 * inset));
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      break;
+    }
     case 'stamp':
       drawStamp(ctx, a);
       break;
     case 'field':
       drawField(ctx, a);
       break;
+    case 'cloud': {
+      const pts = cloudPath(a, a.bump);
+      if (pts.length) {
+        ctx.strokeStyle = a.color;
+        ctx.lineWidth = a.width;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+        ctx.closePath();
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'poly': {
+      if (!a.points.length) break;
+      ctx.strokeStyle = a.color;
+      ctx.lineWidth = a.width;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      a.points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      if (a.closed) ctx.closePath();
+      ctx.stroke();
+      break;
+    }
   }
   ctx.restore();
 }
@@ -429,6 +495,9 @@ export function drawAnnots(
  * guide. Set by the editor, drawn with the selection.
  */
 export const turnGuide = { active: false, pointer: [0, 0] as Point, snapped: false };
+
+/** While the Link tool is in hand, every link box is tinted so it can be found. */
+export const linkLook = { tool: false, tint: 'rgba(26, 115, 232, 0.14)' };
 
 /** Dashed outline and grab handles for the selected annotation, in device pixels. */
 export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transform, a: Annot, dpr: number) {

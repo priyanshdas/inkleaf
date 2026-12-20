@@ -366,6 +366,8 @@ const unsupported: string[] = [
   'app-settings',
   // the phone's AI is set up in AI settings; Get Started is the computer's first-run screen
   'get-started',
+  // a folder search and batch steps need a file system to walk
+  'search-folder', 'batch-steps',
 ];
 if (platform === 'web') unsupported.push('print', 'web-to-pdf');
 
@@ -438,6 +440,20 @@ const api: InkleafApi & {
   },
   pathForFile: () => '',
   pickPdfs: () => pick(['application/pdf'], true),
+  // searching a folder is the computer's: phones keep files in the system's own pickers
+  pickFolder: async () => null,
+  listMacros: async () => [],
+  writeMacro: async () => undefined,
+  deleteMacro: async () => undefined,
+  pickBatchFolder: async () => null,
+  readBatchFile: async () => new Uint8Array(),
+  startBatch: async () => '',
+  writeBatchFile: async () => undefined,
+  scanFolder: async () => ({ folder: '', files: [], exists: false }),
+  readFolderFile: async () => new Uint8Array(),
+  readSearchIndex: async () => null,
+  writeSearchIndex: async () => undefined,
+  clearSearchIndex: async () => undefined,
 
   async save(path, data) {
     if (!path.startsWith(`${LIBRARY}/`)) throw new Error('InkLeaf PDF can only save into its own library here.');

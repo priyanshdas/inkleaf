@@ -1761,6 +1761,7 @@ kbd {
 #sidebar[data-pane="pages"] [data-for="pages"],
 #sidebar[data-pane="bookmarks"] [data-for="bookmarks"],
 #sidebar[data-pane="comments"] [data-for="comments"] { display: block; }
+html.mobile .side-tab-search { display: none; }
 #sidebar .side-only[data-for="pages"] { display: none; }
 #sidebar[data-pane="pages"] .side-only[data-for="pages"] { display: inline-flex; gap: 2px; }
 #bookmarks, #comments { padding: 10px 10px 24px; }
@@ -2685,6 +2686,106 @@ html.engine[data-theme="dark"] { --reader-bg: #0b1814; }
 .ask-note { margin: 0; padding: 0 16px 10px; color: var(--ink-3); font-size: 11px; line-height: 1.4; text-align: center; }
 @media (prefers-reduced-motion: reduce) { .ask-box, .ask-send { transition: none; } }
 
+/* Prepare to send: a row of label and count in the dialog */
+.to-send .field-label { margin-top: 14px; }
+.to-send-rows { display: flex; flex-direction: column; }
+.to-send-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--ink);
+}
+.to-send-row:last-child { border-bottom: 0; }
+.to-send-value { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+/* a line about something this version leaves in the file */
+.to-send .field-hint.warn { color: var(--gold-ink); }
+
+/* Searching a folder of PDFs */
+/* the pane itself does not scroll: the folder, the box and Stop stay where they
+   are, and only the list of files scrolls, so Stop can be reached while a long
+   folder is still being read */
+#sidebar[data-pane="search"] [data-for="search"] { display: flex; flex-direction: column; overflow: hidden; }
+.search-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px; flex: 1; min-height: 0; }
+/* the folder name gets its own line: a truncated "No folder c…" reads as broken */
+.search-head { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.search-folder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; opacity: 0.8; direction: ltr; text-align: start; }
+.search-choose, .search-stop, .search-resume { font: inherit; font-size: 12px; padding: 4px 8px; border: 1px solid var(--line, #d5d5d5); border-radius: 6px; background: transparent; cursor: pointer; }
+.search-input { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line, #d5d5d5); border-radius: 6px; background: transparent; }
+.search-bar { height: 3px; border-radius: 2px; background: color-mix(in srgb, currentColor 12%, transparent); overflow: hidden; }
+.search-bar-fill { height: 100%; width: 0; background: currentColor; opacity: 0.55; transition: width 120ms linear; }
+.search-progress-line { font-size: 12px; opacity: 0.75; min-height: 15px; }
+.search-results { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.search-row { padding: 6px; border-radius: 6px; cursor: default; }
+.search-row.found { cursor: pointer; }
+.search-row.found:hover, .search-row.found:focus-visible { background: color-mix(in srgb, currentColor 8%, transparent); outline: none; }
+.search-row-main { display: flex; gap: 8px; align-items: baseline; }
+.search-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.search-row-count { font-size: 11px; opacity: 0.8; white-space: nowrap; }
+.search-row-note { font-size: 11px; opacity: 0.6; }
+.search-row.failed .search-row-note { color: var(--danger); opacity: 1; }
+.search-row.notext .search-row-note { font-style: italic; }
+.search-footer { display: flex; flex-direction: column; gap: 6px; }
+.search-note { margin: 0; font-size: 11px; opacity: 0.75; }
+
+/* The folder search is usable before a file is open: in the empty window the
+   sidebar takes its own column instead of being hidden with the rest. */
+#app.no-doc.folder-search #workspace { grid-template-columns: var(--side-w) minmax(0, 1fr); grid-template-areas: "sidebar viewport"; }
+#app.no-doc.folder-search #sidebar { display: flex !important; visibility: visible; }
+
+/* Find & Replace: a second row in the Find bar, folded away behind the
+   chevron, with a line that says why a match can't be replaced */
+.find-bar { flex-wrap: wrap; }
+.find-replace { display: flex; flex-basis: 100%; align-items: center; gap: 6px; padding: 1px 2px 1px 22px; }
+.find-replace[hidden] { display: none; }
+.find-replace-input { flex: 1 1 150px; min-width: 0; height: 28px; border: 0; background: transparent; color: var(--ink); font: 14px var(--font); outline: none; }
+.find-action { flex: none; height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel-2); color: var(--ink); font: 12.5px var(--font); cursor: pointer; }
+.find-action:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+.find-action:disabled { opacity: 0.45; cursor: default; }
+.find-note { flex: 1 1 100%; color: var(--ink-3); font-size: 12px; }
+.find-note.warn { color: var(--danger); }
+
+/* Links: the box being drawn, and the Add Link window */
+.link-rect { position: absolute; border: 1.5px dashed var(--accent); background: rgba(43, 115, 86, 0.12); pointer-events: none !important; }
+.viewport[data-tool="link"] .page { cursor: crosshair; }
+.viewport[data-tool="hand"][data-hover="link"] .page,
+.viewport[data-tool="hand"][data-hover="link"] { cursor: pointer; }
+.link-dialog { display: flex; flex-direction: column; gap: 10px; min-width: min(460px, 78vw); }
+.link-tabs { align-self: flex-start; }
+.link-choice { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.link-choice.picked { background: var(--panel-2); }
+.link-fields { display: flex; flex-direction: column; gap: 6px; margin-block: 2px 10px; margin-inline-start: 26px; }
+.link-row { display: flex; gap: 8px; align-items: center; }
+.link-row .field-input { flex: 1; min-width: 0; }
+.link-problem { margin: 0; color: var(--danger); }
+.link-thickness { width: 96px; }
+.link-dialog .field-label { display: block; margin: 2px 0 4px; }
+
+/* Batch steps */
+.batch-builder .field-label.spaced { margin-top: 14px; }
+.batch-steps, .batch-lists { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; counter-reset: step; }
+.batch-steps li, .batch-lists li {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2);
+}
+.batch-steps li { counter-increment: step; }
+.batch-steps li::before { content: counter(step); display: grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 650; }
+.batch-steps li > span, .batch-lists li > span:first-child { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.batch-steps .field-hint, .batch-lists .field-hint { margin: 0; overflow: hidden; text-overflow: ellipsis; }
+.batch-add { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.batch-actions { display: flex; flex: none; gap: 4px; }
+.batch-meter { width: 100%; margin: 4px 0 10px; }
+.batch-rows { max-height: 240px; margin: 0; padding: 0; overflow-y: auto; list-style: none; font-size: 12.5px; }
+.batch-row { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.batch-row:last-child { border-bottom: 0; }
+.batch-row > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.batch-row > span:last-child { flex: none; color: var(--ink-3); }
+.batch-row.failed > span:last-child { color: var(--danger); }
+.batch-row.skipped > span:last-child { color: var(--gold-ink); }
+
 /* the built-in AI's models in AI settings */
 .local-models { display: grid; gap: 6px; }
 .local-model { align-items: center; }
@@ -3081,3 +3182,18 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .wm-preview-box { margin-top: 8px; padding: 8px; border-radius: 6px; display: flex; justify-content: center;
   background: repeating-conic-gradient(#e9ecea 0 25%, #fff 0 50%) 0 0 / 16px 16px; }
 .wm-preview { max-width: 100%; max-height: 120px; object-fit: contain; }
+
+/* The Shapes button in the rail has more shapes behind it: a small triangle
+   in its corner says so, as a split button does. It points down in the
+   narrow rail and right in the wide one. */
+.rail-tool[data-shapes]::after { content: ''; position: absolute; inset-inline-end: 7px; bottom: 7px; width: 0; height: 0; border-inline-start: 4px solid transparent; border-top: 4px solid currentColor; opacity: 0.6; pointer-events: none; }
+.rail-wide .rail-tool[data-shapes]::after { inset-inline-end: 9px; bottom: auto; top: 50%; margin-top: -2px; border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-inline-start: 5px solid currentColor; }
+
+/* A mark's right-click menu: Properties opens the panel and flashes it once,
+   so the eye knows where to look */
+#inspector.props-flash { animation: props-flash 1.4s ease-out; }
+@keyframes props-flash {
+  0%, 70% { box-shadow: inset 0 0 0 3px var(--leaf); }
+  100% { box-shadow: inset 0 0 0 3px transparent; }
+}
+@media (prefers-reduced-motion: reduce) { #inspector.props-flash { animation: none; } }

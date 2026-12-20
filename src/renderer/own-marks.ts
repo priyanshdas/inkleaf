@@ -39,7 +39,9 @@ const FORMAT = 1;
 
 /** Marks that are drawn into the page and described alongside it. */
 export function keptAsMark(a: Annot): boolean {
-  return a.type !== 'note' && a.type !== 'field' && a.type !== 'redact' && a.type !== 'other';
+  // a link is a real PDF annotation (link-file.ts): drawn into the page it
+  // would be a box that goes nowhere
+  return a.type !== 'note' && a.type !== 'field' && a.type !== 'redact' && a.type !== 'other' && a.type !== 'link';
 }
 
 /** What's written for one page. */

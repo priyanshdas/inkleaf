@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { measureText } from './fonts';
-import type { Annot, Box, ImageAnnot, InkAnnot, InkStroke, ReplaceAnnot, TextAnnot } from './types';
+import type { Annot, Box, CalloutAnnot, ImageAnnot, InkAnnot, InkStroke, MarkupKind, ReplaceAnnot, TextAnnot } from './types';
 
 export type Point = [number, number];
 
@@ -46,13 +46,13 @@ export function userToFrame(f: Frame, ux: number, uy: number): Point {
 }
 
 /** The text block in its own frame, including any background padding. */
-function textFrameBox(a: TextAnnot | ReplaceAnnot) {
+function textFrameBox(a: TextAnnot | ReplaceAnnot | CalloutAnnot) {
   const { width, height } = measureText(a);
   const pad = a.background ? a.size * 0.18 : 0;
   return { x0: -pad, y0: -pad, x1: width + pad, y1: height + pad };
 }
 
-export function textBounds(a: TextAnnot | ReplaceAnnot): Box {
+export function textBounds(a: TextAnnot | ReplaceAnnot | CalloutAnnot): Box {
   const b = textFrameBox(a);
   return unionBox([
     frameToUser(a, b.x0, b.y0),
@@ -138,8 +138,11 @@ export function annotBounds(a: Annot): Box {
       const pad = a.type === 'arrow' ? Math.max(a.width * 3, 8) : a.width / 2;
       return unionBox([[a.x1, a.y1], [a.x2, a.y2]], pad);
     }
+    case 'poly':
+      return unionBox(a.points, a.width / 2);
     case 'text':
     case 'replace':
+    case 'callout':
       return textBounds(a);
     default:
       return { x: a.x, y: a.y, w: a.w, h: a.h };
@@ -162,6 +165,18 @@ export function hitTest(a: Annot, x: number, y: number, tol: number): boolean {
     case 'line':
     case 'arrow':
       return distToSegment(x, y, a.x1, a.y1, a.x2, a.y2) <= a.width / 2 + tol;
+    case 'poly': {
+      const edge = a.width / 2 + tol;
+      for (let i = 1; i < a.points.length; i++) {
+        const [x0, y0] = a.points[i - 1], [x1, y1] = a.points[i];
+        if (distToSegment(x, y, x0, y0, x1, y1) <= edge) return true;
+      }
+      if (a.closed && a.points.length > 2) {
+        const [x0, y0] = a.points[a.points.length - 1], [x1, y1] = a.points[0];
+        return distToSegment(x, y, x0, y0, x1, y1) <= edge;
+      }
+      return false;
+    }
     case 'rect': {
       if (a.fill) return boxContains(a, x, y, tol);
       const edge = a.width / 2 + tol;
@@ -179,7 +194,8 @@ export function hitTest(a: Annot, x: number, y: number, tol: number): boolean {
       return Math.abs(r - 1) * Math.min(rx, ry) <= a.width / 2 + tol;
     }
     case 'text':
-    case 'replace': {
+    case 'replace':
+    case 'callout': {
       const b = textFrameBox(a);
       const [lx, ly] = userToFrame(a, x, y);
       return lx >= b.x0 - tol && lx <= b.x1 + tol && ly >= b.y0 - tol && ly <= b.y1 + tol;
@@ -215,6 +231,83 @@ export function markupStroke(line: Box, kind: 'underline' | 'strike', angle: num
   };
 }
 
+/**
+ * The path a text mark is drawn along, in user space: two points for an
+ * underline or a strike-out, a zigzag for a squiggly underline. Draw it as a
+ * polyline so the screen and the saved PDF use the same points.
+ */
+export function markupPath(line: Box, kind: MarkupKind, angle: number): { points: Point[]; width: number } {
+  // a highlight is a filled box, not a stroke, so it never reaches here: the
+  // two that do draw a line, and a squiggly draws a wavy one
+  const stroke = markupStroke(line, kind === 'strike' ? 'strike' : 'underline', angle);
+  if (kind !== 'squiggly') return { points: [stroke.from, stroke.to], width: stroke.width };
+  const [ax, ay] = stroke.from;
+  const [bx, by] = stroke.to;
+  const length = Math.hypot(bx - ax, by - ay);
+  if (length < 1) return { points: [stroke.from, stroke.to], width: stroke.width };
+  // the waves are as tall as the line is thick, and never finer than 2 points
+  const amplitude = Math.max(0.7, stroke.width * 1.4);
+  const steps = Math.max(4, Math.round(length / Math.max(2, amplitude * 1.6)));
+  const nx = -(by - ay) / length, ny = (bx - ax) / length;
+  const points: Point[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    // the two ends sit on the line, so the mark starts and stops where the words do
+    const off = i === 0 || i === steps ? 0 : (i % 2 ? amplitude : -amplitude);
+    points.push([ax + (bx - ax) * t + nx * off, ay + (by - ay) * t + ny * off]);
+  }
+  return { points, width: Math.max(0.5, stroke.width * 0.85) };
+}
+
+/**
+ * The outline of a cloud mark around a box: scallops all the way round, in
+ * user space, drawn as a closed polyline so the screen and the saved PDF use
+ * the same points.
+ */
+export function cloudPath(b: Box, bump = 14): Point[] {
+  const step = Math.max(6, bump);
+  const points: Point[] = [];
+  // one edge of the box: scallops of about `step` wide, bulging outwards along (nx, ny)
+  const edge = (x0: number, y0: number, x1: number, y1: number, nx: number, ny: number) => {
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    if (len < 0.5) return;
+    const count = Math.max(1, Math.round(len / step));
+    const seg = len / count;
+    const ux = (x1 - x0) / len, uy = (y1 - y0) / len;
+    const pieces = 4;
+    for (let i = 0; i < count; i++) {
+      const ax = x0 + ux * seg * i, ay = y0 + uy * seg * i;
+      const mx = ax + (ux * seg) / 2, my = ay + (uy * seg) / 2;
+      for (let k = 0; k <= pieces; k++) {
+        const a = (Math.PI * k) / pieces;
+        points.push([
+          mx + ux * Math.cos(a) * (seg / 2) + nx * Math.sin(a) * (seg / 2),
+          my + uy * Math.cos(a) * (seg / 2) + ny * Math.sin(a) * (seg / 2),
+        ]);
+      }
+    }
+  };
+  edge(b.x, b.y + b.h, b.x + b.w, b.y + b.h, 0, 1);
+  edge(b.x + b.w, b.y + b.h, b.x + b.w, b.y, 1, 0);
+  edge(b.x + b.w, b.y, b.x, b.y, 0, -1);
+  edge(b.x, b.y, b.x, b.y + b.h, -1, 0);
+  return points;
+}
+
+/** The corner of a box nearest a point: where a callout's pointer starts. */
+export function nearestCorner(b: Box, p: Point): Point {
+  const xs = [b.x, b.x + b.w], ys = [b.y, b.y + b.h];
+  let best: Point = [xs[0], ys[0]];
+  let bestD = Infinity;
+  for (const x of xs) {
+    for (const y of ys) {
+      const d = Math.hypot(x - p[0], y - p[1]);
+      if (d < bestD) { bestD = d; best = [x, y]; }
+    }
+  }
+  return best;
+}
+
 // --- moving & resizing -------------------------------------------------------
 
 export function moveAnnot<T extends Annot>(a: T, dx: number, dy: number): T {
@@ -224,6 +317,8 @@ export function moveAnnot<T extends Annot>(a: T, dx: number, dy: number): T {
     case 'line':
     case 'arrow':
       return { ...a, x1: a.x1 + dx, y1: a.y1 + dy, x2: a.x2 + dx, y2: a.y2 + dy };
+    case 'poly':
+      return { ...a, points: a.points.map(([x, y]): [number, number] => [x + dx, y + dy]) };
     case 'markup':
       return { ...a, x: a.x + dx, y: a.y + dy, lines: a.lines.map((l) => ({ ...l, x: l.x + dx, y: l.y + dy })) };
     // a replacement's cover stays where the original text was; only the new
@@ -334,12 +429,14 @@ export function handlesFor(a: Annot): Point[] {
       return [[a.x1, a.y1], [a.x2, a.y2]];
     case 'rect':
     case 'ellipse':
+    case 'cloud':
     case 'highlight':
     case 'whiteout':
     case 'redact':
     case 'image':
     case 'stamp':
     case 'field':
+    case 'link':
       return [[a.x, a.y], [a.x + a.w, a.y], [a.x, a.y + a.h], [a.x + a.w, a.y + a.h]];
     case 'ink': {
       // the corners of the writing itself, to make it bigger or smaller

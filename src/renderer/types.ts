@@ -67,8 +67,8 @@ export interface HighlightAnnot extends Base, Box {
   color: string;
 }
 
-/** How a text mark shows: a highlight over the words, a line under them, or a line through them. */
-export type MarkupKind = 'highlight' | 'underline' | 'strike';
+/** How a text mark shows: a highlight over the words, a line under them, a line through them, or a wavy line under them. */
+export type MarkupKind = 'highlight' | 'underline' | 'strike' | 'squiggly';
 
 /**
  * A mark on the PDF's own words, made by selecting them: it follows the
@@ -82,6 +82,39 @@ export interface MarkupAnnot extends Base, Box {
   lines: Box[];
   /** Which way the words read: the page's rotation when the mark was made, like pictures. */
   angle: number;
+}
+
+/** A cloud outline around an area: the review mark for "look at this". */
+export interface CloudAnnot extends Base, Box {
+  type: 'cloud';
+  color: string;
+  width: number;
+  /** How wide one scallop is, in points. Smaller means more bumps. */
+  bump?: number;
+}
+
+/** A polygon: corners placed one click at a time, then closed. */
+export interface PolyAnnot extends Base {
+  type: 'poly';
+  /** The corners, in user space. */
+  points: [number, number][];
+  /** True once the last corner joins the first. */
+  closed: boolean;
+  color: string;
+  width: number;
+}
+
+/**
+ * A callout: a text box with a pointer line to the place it is about, the
+ * mark used to write "this bit here" on a drawing.
+ */
+export interface CalloutAnnot extends Base, TextStyle {
+  type: 'callout';
+  x: number;
+  y: number;
+  angle: number;
+  /** Where the pointer touches the page, in user space. */
+  tip: [number, number];
 }
 
 /** Paints over whatever is underneath. Doesn't remove anything from the file. */
@@ -207,6 +240,44 @@ export interface StampAnnot extends Base, Box {
   angle: number;
 }
 
+/** How a link looks: a border round its box, or none at all. */
+export interface LinkBorder {
+  color: string;
+  /** 0 means no border: the link is invisible until it is hovered. */
+  width: number;
+  style: 'solid' | 'dashed' | 'underline';
+  /** What a reader does when it is clicked. */
+  highlight: 'none' | 'invert' | 'outline' | 'inset';
+}
+
+/**
+ * Where a link goes. A page is kept as this document's own page id, so it
+ * stays the right page when pages are moved or deleted; `down` is how far
+ * down it lands, the same 0-1 a bookmark uses.
+ *
+ * A named destination keeps the document's own name, and the place it was
+ * found at: a file that still has the name uses it, and a page taken out on
+ * its own, where the name is gone, lands at the place instead.
+ */
+export type LinkTarget =
+  | { kind: 'url'; url: string }
+  | { kind: 'page'; pageId: string; down: number }
+  | { kind: 'named'; name: string; pageId?: string; down?: number }
+  | { kind: 'email'; address: string; subject?: string; body?: string };
+
+/**
+ * A link on the page: a real PDF /Link annotation, so every reader follows
+ * it. Not drawn into the page, and not a mark (own-marks.ts): a flattened
+ * link is a box that goes nowhere.
+ */
+export interface LinkAnnot extends Base, Box {
+  type: 'link';
+  target: LinkTarget;
+  border: LinkBorder;
+  /** Set on a link read from the file: its object there ("12R"). */
+  fileRef?: string;
+}
+
 export type FieldKind = 'text' | 'multiline' | 'checkbox' | 'dropdown';
 
 /** A fillable form field being added to the PDF. */
@@ -230,10 +301,14 @@ export type Annot =
   | HighlightAnnot
   | MarkupAnnot
   | WhiteoutAnnot
+  | CloudAnnot
+  | PolyAnnot
+  | CalloutAnnot
   | RedactAnnot
   | TextAnnot
   | ReplaceAnnot
   | ImageAnnot
+  | LinkAnnot
   | OtherAnnot;
 
 export type AnnotType = Annot['type'];
@@ -314,5 +389,5 @@ export interface Snapshot {
 
 export type Tool =
   | 'select' | 'hand' | 'text' | 'edit-text' | 'pen' | 'highlight'
-  | 'rect' | 'ellipse' | 'line' | 'arrow' | 'whiteout' | 'redact'
-  | 'image' | 'sign' | 'eraser' | 'note' | 'stamp' | 'field' | 'crop';
+  | 'rect' | 'ellipse' | 'line' | 'arrow' | 'cloud' | 'polygon' | 'callout' | 'whiteout' | 'shade' | 'redact'
+  | 'image' | 'sign' | 'eraser' | 'note' | 'stamp' | 'field' | 'crop' | 'link';

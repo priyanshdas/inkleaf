@@ -131,7 +131,7 @@ export function shortcutsDialog(): Promise<string> {
     const rows = styles.map((style, i) => {
       const entry = entries().find((e) => e.id === `style:${style.id}`)!;
       const kind = h('select', { class: 'field-select keys-mark', 'aria-label': t('What it does') },
-        ...(['highlight', 'underline', 'strike'] as MarkupKind[]).map((m) => new Option(t(MARK_NAMES[m]), m, false, m === style.mark)));
+        ...(['highlight', 'underline', 'strike', 'squiggly'] as MarkupKind[]).map((m) => new Option(t(MARK_NAMES[m]), m, false, m === style.mark)));
       kind.addEventListener('change', () => update(styles.map((s, j) => (j === i ? { ...s, mark: kind.value as MarkupKind } : s))));
       const colour = h('input', { type: 'color', class: 'keys-colour', value: style.color, 'aria-label': t('Colour'), title: t('Colour') });
       colour.addEventListener('change', () => update(styles.map((s, j) => (j === i ? { ...s, color: colour.value } : s))));

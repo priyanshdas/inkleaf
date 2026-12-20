@@ -47,11 +47,16 @@ export const TOOL_KEYS: { tool: Tool; key: string; label: string }[] = [
   { tool: 'ellipse', key: 'O', label: msg('Ellipse') },
   { tool: 'line', key: 'L', label: msg('Line') },
   { tool: 'arrow', key: 'A', label: msg('Arrow') },
+  { tool: 'cloud', key: 'C', label: msg('Cloud') },
+  { tool: 'polygon', key: 'Y', label: msg('Polygon') },
+  { tool: 'callout', key: 'U', label: msg('Callout') },
   { tool: 'whiteout', key: 'W', label: msg('White-out') },
+  { tool: 'shade', key: 'S', label: msg('Shading') },
   { tool: 'redact', key: 'B', label: msg('Redact') },
   { tool: 'eraser', key: 'X', label: msg('Eraser') },
   { tool: 'note', key: 'N', label: msg('Comment') },
   { tool: 'stamp', key: 'K', label: msg('Stamp') },
+  { tool: 'link', key: 'I', label: msg('Link') },
 ];
 
 /** The style shortcuts a new copy starts with. */
@@ -67,6 +72,7 @@ export const MARK_NAMES: Record<MarkupKind, string> = {
   highlight: msg('Highlight'),
   underline: msg('Underline'),
   strike: msg('Strike out'),
+  squiggly: msg('Squiggly'),
 };
 
 const isMac = /Mac/.test(navigator.platform);

@@ -2025,7 +2025,7 @@ async function textMarkTest() {
   await win.mouse.move(line.right + 40, line.y + 1, { steps: 8 });
   await win.mouse.up();
   await win.waitForSelector('.copy-bar', { timeout: 3000 });
-  check('selecting words offers to mark them', (await win.locator('.copy-bar .copy-bar-mark').count()) === 3);
+  check('selecting words offers to mark them', (await win.locator('.copy-bar .copy-bar-mark').count()) === 5);
   await win.click('.copy-bar-mark[aria-label="Underline"]');
   let found = await marks();
   check('Underline marks the selected words', found.length === 1 && found[0].kind === 'underline' && found[0].lines.length === 1, JSON.stringify(found));
@@ -2037,6 +2037,65 @@ async function textMarkTest() {
   }, { l: line });
   check('the mark follows the words, not a box drawn by hand', Math.abs(found[0].lines[0].x - box.x0) < 3 && Math.abs(found[0].lines[0].x + found[0].lines[0].w - box.x1) < 3);
   check('and the selection is let go', (await win.evaluate(() => String(window.getSelection()))) === '');
+
+  // the same words can be marked squiggly: a wavy line under them
+  await win.mouse.move(line.left - 20, line.y);
+  await win.mouse.down();
+  await win.mouse.move(line.right + 40, line.y + 1, { steps: 8 });
+  await win.mouse.up();
+  await win.waitForSelector('.copy-bar', { timeout: 3000 });
+  await win.click('.copy-bar-mark[aria-label="Squiggly"]');
+  const squiggle = (await marks()).find((m) => m.kind === 'squiggly');
+  check('Squiggly marks the selected words', !!squiggle && squiggle.lines.length === 1, JSON.stringify(squiggle));
+  await win.evaluate((id) => { const ed = window.__inkleaf.editor; const d = window.__inkleaf.getDoc(); ed.select({ pageId: d.pages[0].id, id }); }, squiggle.id);
+  await win.keyboard.press('Delete');
+  check('and a squiggly mark can be deleted', (await marks()).length === 1);
+
+  // the same words can be shaded: a see-through box over them
+  await win.mouse.move(line.left - 20, line.y);
+  await win.mouse.down();
+  await win.mouse.move(line.right + 40, line.y + 1, { steps: 8 });
+  await win.mouse.up();
+  await win.waitForSelector('.copy-bar', { timeout: 3000 });
+  await win.click('.copy-bar-mark[aria-label="Shade"]');
+  const shadeBoxes = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'whiteout').map((a) => ({ id: a.id, w: Math.round(a.w), h: Math.round(a.h), o: a.opacity ?? 1 })); });
+  check('Shade puts a see-through box over the selected words', shadeBoxes.length === 1 && shadeBoxes[0].o < 1 && shadeBoxes[0].w > 10 && shadeBoxes[0].h > 4, JSON.stringify(shadeBoxes));
+  await win.keyboard.press('Delete');
+  check('and the shading can be deleted', (await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'whiteout').length; })) === 0);
+  // the Polygon tool places corners, then closes on the first one
+  await win.evaluate(() => window.__inkleaf.editor.setTool('polygon'));
+  const polyPage = await win.locator('.page').first().boundingBox();
+  for (const [dx, dy] of [[40, 40], [200, 50], [120, 150]]) await win.mouse.click(polyPage.x + dx, polyPage.y + dy);
+  await win.mouse.click(polyPage.x + 40, polyPage.y + 40);
+  const polys = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'poly').map((a) => ({ n: a.points.length, closed: a.closed })); });
+  check('the Polygon tool places corners and closes on the first', polys.length === 1 && polys[0].n === 3 && polys[0].closed === true, JSON.stringify(polys));
+  await win.keyboard.press('Delete');
+  check('and the polygon can be deleted', (await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'poly').length; })) === 0);
+  // the Callout tool points at a spot and types there
+  await win.evaluate(() => window.__inkleaf.editor.setTool('callout'));
+  const calloutPage = await win.locator('.page').first().boundingBox();
+  await win.mouse.click(calloutPage.x + 150, calloutPage.y + 120);
+  await win.keyboard.type('Look here');
+  await win.keyboard.press('Escape');
+  const callouts = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'callout').map((a) => ({ text: a.text, tip: a.tip, x: Math.round(a.x), y: Math.round(a.y) })); });
+  check('the Callout tool types where you point', callouts.length === 1 && callouts[0].text === 'Look here', JSON.stringify(callouts));
+  check('and its pointer keeps the spot you clicked', !!callouts[0] && Array.isArray(callouts[0].tip) && callouts[0].tip.length === 2, JSON.stringify(callouts[0]?.tip));
+  // the Shading tool lays a box the page shows through
+  await win.click('#rail [data-tool="shade"]');
+  const pageBox = await win.locator('.page').first().boundingBox();
+  await win.mouse.move(pageBox.x + 40, pageBox.y + 40);
+  await win.mouse.down();
+  await win.mouse.move(pageBox.x + 200, pageBox.y + 120, { steps: 8 });
+  await win.mouse.up();
+  const shades = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'whiteout').map((a) => ({ id: a.id, w: Math.round(a.w), o: a.opacity ?? 1 })); });
+  check('Shading lays a see-through box', shades.length === 1 && shades[0].o < 1 && shades[0].w > 10, JSON.stringify(shades));
+  await win.click('#rail [data-tool="select"]');
+  await win.evaluate((id) => { const ed = window.__inkleaf.editor; const d = window.__inkleaf.getDoc(); ed.select({ pageId: d.pages[0].id, id }); }, shades[0].id);
+  await win.click('#inspector .seg[title="Solid"]');
+  const solid = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); const a = d.annots(d.pages[0].id).find((x) => x.type === 'whiteout'); return a ? (a.opacity ?? 1) : null; });
+  check('and the panel can make a shade solid', solid === 1);
+  await win.keyboard.press('Delete');
+  check('and the shading can be deleted', (await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'whiteout').length; })) === 0);
 
   // the Highlight tool dragged across two lines highlights each line
   await win.click('#rail [data-tool="highlight"]');
@@ -2064,6 +2123,17 @@ async function textMarkTest() {
   check('a mark can become a strike-out', found.find((m) => m.id === hl.id)?.kind === 'strike');
   await win.keyboard.press('Delete');
   check('and be deleted', (await marks()).length === 1);
+
+  // the Cloud tool rings an area in scallops
+  await win.evaluate(() => window.__inkleaf.editor.setTool('cloud'));
+  const cloudBox = await win.locator('.page').first().boundingBox();
+  await win.mouse.move(cloudBox.x + 40, cloudBox.y + 40);
+  await win.mouse.down();
+  await win.mouse.move(cloudBox.x + 200, cloudBox.y + 120, { steps: 8 });
+  await win.mouse.up();
+  const clouds = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type === 'cloud').map((a) => ({ w: Math.round(a.w), h: Math.round(a.h), c: a.color })); });
+  check('the Cloud tool rings the box you drag', clouds.length === 1 && clouds[0].w > 10 && clouds[0].h > 10, JSON.stringify(clouds));
+  check('and the panel names it', (await win.locator('#inspector').innerText()).includes('Cloud'));
 
   const file = path.join(out, 'text-marks.pdf');
   await save(win, file);
@@ -3559,6 +3629,25 @@ async function imageAngleTest() {
     editor.select({ pageId, id: 'pic' });
   });
   await win.waitForTimeout(300);
+  // the picture can be swapped for another, keeping its box where it is
+  const swapped = await win.evaluate(async () => {
+    const { getDoc, editor } = window.__inkleaf;
+    const doc = getDoc();
+    const pageId = doc.pages[0].id;
+    const before = doc.annots(pageId).find((a) => a.id === 'pic');
+    const c = document.createElement('canvas');
+    c.width = 60; c.height = 90;
+    const g = c.getContext('2d');
+    g.fillStyle = '#0a0'; g.fillRect(0, 0, 60, 90);
+    const ok = await editor.replaceSelectedImage(c.toDataURL('image/png'));
+    const after = doc.annots(pageId).find((a) => a.id === 'pic');
+    return {
+      ok, changed: before.asset !== after.asset,
+      box: [after.x, after.y, after.w, after.h], was: [before.x, before.y, before.w, before.h],
+    };
+  });
+  check('a placed picture can be swapped for another', swapped.ok && swapped.changed, JSON.stringify(swapped));
+  check('and it keeps its place on the page', JSON.stringify(swapped.box) === JSON.stringify(swapped.was), JSON.stringify(swapped));
   const box = win.locator('#inspector input[type="number"][title="Angle in degrees, clockwise"]');
   check('a selected picture has an angle box', await box.count() === 1);
   await box.fill('12');
@@ -4862,6 +4951,420 @@ w.write(sys.argv[1])
   await quit(app, win);
 }
 
+/** The new shapes saved and opened again, the Shapes gallery, and a mark's right-click menu (brought over from ASDW22A's fork). */
+async function shapesTest() {
+  console.log('\nNew shapes and the mark menu');
+  const file = path.join(out, 'shapes.pdf');
+  fs.copyFileSync(path.join(fixtures, 'sample.pdf'), file);
+  let { app, win, errors } = await launch(file);
+  await waitForPages(win);
+  const kinds = () => win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    return d.annots(d.pages[0].id).map((a) => a.type).sort().join(',');
+  });
+  // both ends worked out after one scroll, so the first doesn't move under the second
+  const ends = async (x0, y0, x1, y1) => {
+    await at(win, 0, (x0 + x1) / 2, (y0 + y1) / 2);
+    return win.evaluate(([x0, y0, x1, y1]) => {
+      const { viewer, getDoc } = window.__inkleaf;
+      const view = viewer.views.get(getDoc().pages[0].id);
+      const r = view.el.getBoundingClientRect();
+      return [[x0, y0], [x1, y1]].map(([x, y]) => {
+        const [lx, ly] = viewer.toLocal(view, x, y);
+        return { x: r.left + lx, y: r.top + ly };
+      });
+    }, [x0, y0, x1, y1]);
+  };
+  const drag = async (x0, y0, x1, y1) => {
+    const [a, b] = await ends(x0, y0, x1, y1);
+    await win.mouse.move(a.x, a.y);
+    await win.mouse.down();
+    await win.mouse.move(b.x, b.y, { steps: 6 });
+    await win.mouse.up();
+  };
+
+  // the Shapes button: a first click picks the shape it shows, a second opens the gallery
+  await win.click('#rail [data-shapes]');
+  const picked = await win.evaluate(() => window.__inkleaf.editor.tool);
+  await win.click('#rail [data-shapes]');
+  await win.waitForSelector('.menu');
+  const gallery = await win.textContent('.menu');
+  check('the Shapes button picks its shape, then opens a gallery of all of them', picked === 'rect' && /Cloud/.test(gallery) && /Polygon/.test(gallery), `${picked} | ${gallery}`);
+  await win.click('.menu button:has-text("Cloud")');
+  await win.waitForSelector('.menu', { state: 'detached' }).catch(() => {});
+  const cloudTool = await win.evaluate(() => window.__inkleaf.editor.tool);
+  await drag(100, 500, 250, 420);
+  check('picking Cloud from the gallery draws a cloud', (await kinds()) === 'cloud', `${cloudTool}: ${await kinds()}`);
+  // a polygon, corner by corner, closed on the first
+  await win.evaluate(() => window.__inkleaf.editor.setTool('polygon'));
+  const [c1, c2] = await ends(300, 500, 450, 480);
+  const [c3] = await ends(380, 400, 380, 400);
+  for (const p of [c1, c2, c3, c1]) await win.mouse.click(p.x, p.y);
+  // a callout pointing at a spot
+  await win.evaluate(() => window.__inkleaf.editor.setTool('callout'));
+  const spot = await at(win, 0, 150, 300);
+  await win.mouse.click(spot.x, spot.y);
+  await win.keyboard.type('Check this');
+  await win.keyboard.press('Escape');
+  await win.evaluate(() => window.__inkleaf.editor.setTool('select'));
+  check('a cloud, a polygon and a callout are on the page', (await kinds()) === 'callout,cloud,poly', await kinds());
+
+  // a right-click on a mark gives its own menu
+  const [onCloud] = await ends(175, 460, 175, 460);
+  await win.mouse.click(onCloud.x, onCloud.y, { button: 'right' });
+  await win.waitForSelector('.menu');
+  const menu = await win.textContent('.menu');
+  check('right-clicking a mark opens its menu', /Duplicate/.test(menu) && /Bring to front/.test(menu) && /Properties/.test(menu), menu);
+  await win.keyboard.press('Escape');
+
+  // saved, they're drawn into the file, and opened again they can still be changed
+  await win.keyboard.press('Control+s');
+  await win.waitForFunction(() => !window.__inkleaf.getDoc().dirty, null, { timeout: 30000 }).catch(() => {});
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+  const text = execFileSync('pdftotext', [file, '-']).toString();
+  check('the callout’s words are in the saved file', /Check this/.test(text), text.slice(0, 200));
+  ({ app, win, errors } = await launch(file));
+  await waitForPages(win);
+  await win.waitForTimeout(800);
+  check('opened again, all three are still shapes you can change', (await kinds()) === 'callout,cloud,poly', await kinds());
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
+/** Links: real PDF links to a web page, a page or an email (brought over from ASDW22A's fork). */
+async function linksTest() {
+  console.log('\nLinks');
+  // the checks on the file format and on what a link may open, with no window
+  for (const script of ['link-guard.mjs', 'link-format.mjs']) {
+    let report = '';
+    let passed = true;
+    try {
+      report = execFileSync('node', [path.join(root, 'tests', script)], { stdio: 'pipe', cwd: root }).toString();
+    } catch (err) {
+      passed = false;
+      report = `${err.stdout ?? ''}${err.stderr ?? ''}`;
+    }
+    const oks = (report.match(/\bok\b/g) ?? []).length;
+    check(`${script.replace('.mjs', '')}: ${oks} checks`, passed && oks > 5, report.split('\n').filter((l) => /not ok|✗|FAIL/i.test(l)).join('\n      '));
+  }
+
+  const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'));
+  await waitForPages(win);
+  const links = () => win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    return d.pages.flatMap((p) => d.annots(p.id).filter((a) => a.type === 'link').map((a) => ({ target: a.target, w: a.w })));
+  });
+  const drawBox = async (page, x0, y0, x1, y1) => {
+    const a = await at(win, page, x0, y0), b = await at(win, page, x1, y1);
+    await win.mouse.move(a.x, a.y);
+    await win.mouse.down();
+    await win.mouse.move(b.x, b.y, { steps: 6 });
+    await win.mouse.up();
+    await win.waitForSelector('.modal .link-dialog');
+  };
+
+  await win.evaluate(() => { void window.__inkleaf.run('link'); });
+  await drawBox(0, 70, 790, 360, 760);
+  check('drawing a box opens Add Link, and nothing is added yet', (await links()).length === 0);
+  await win.fill('.modal .link-dialog input[inputmode="url"]', 'javascript:alert(1)');
+  await modalButton(win, 'OK');
+  check('a javascript: address is refused', /Only web addresses|isn’t complete/.test(await win.textContent('.modal .link-problem')));
+  await win.fill('.modal .link-dialog input[inputmode="url"]', 'example.com/booking');
+  await modalButton(win, 'OK');
+  await win.waitForSelector('.modal', { state: 'detached' });
+  let now = await links();
+  check('a web link is made, with https added', now.length === 1 && now[0].target.kind === 'url' && now[0].target.url === 'https://example.com/booking', JSON.stringify(now));
+
+  // one to page 3
+  await drawBox(0, 70, 720, 360, 700);
+  await win.click('.modal .link-choice:has-text("page") input');
+  await win.selectOption('.modal .link-dialog select[aria-label="Page"]', { index: 2 });
+  await modalButton(win, 'OK');
+  await win.waitForSelector('.modal', { state: 'detached' });
+  now = await links();
+  check('a link to a page is made', now.length === 2 && now[1].target.kind === 'page');
+
+  // the Hand tool follows it
+  await win.evaluate(() => window.__inkleaf.editor.setTool('hand'));
+  const spot = await at(win, 0, 200, 710);
+  await win.mouse.click(spot.x, spot.y);
+  await win.waitForTimeout(700);
+  check('clicking it with the Hand tool goes to that page', await win.evaluate(() => window.__inkleaf.viewer.currentPageId === window.__inkleaf.getDoc().pages[2].id));
+
+  // saved: real /Link annotations, and opened again they're picked up once, not doubled
+  const saved = path.join(out, 'linked-out.pdf');
+  fs.writeFileSync(saved, Buffer.from(await win.evaluate(async () => Array.from((await window.__inkleaf.exportPdf(window.__inkleaf.getDoc())).bytes))));
+  const inFile = () => JSON.parse(py(`import pypdf,sys,json
+r=pypdf.PdfReader(sys.argv[1])
+out=[]
+for a in (r.pages[0].get('/Annots') or []):
+    o=a.get_object()
+    if o.get('/Subtype')=='/Link':
+        act=o.get('/A')
+        act=act.get_object() if act else {}
+        out.append({'s': str(act.get('/S')), 'uri': str(act.get('/URI','')), 'dest': '/D' in act or '/Dest' in o})
+print(json.dumps(out))`, saved));
+  const written = inFile();
+  check('the saved file has real links: a web address and a page', written.length === 2 && written.some((l) => l.s === '/URI' && l.uri === 'https://example.com/booking') && written.some((l) => l.s === '/GoTo' || l.dest), JSON.stringify(written));
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+
+  const again = await launch(saved);
+  await waitForPages(again.win);
+  await again.win.waitForTimeout(800);
+  const adopted = await again.win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    return d.annots(d.pages[0].id).filter((a) => a.type === 'link').length;
+  });
+  check('opened again, its links can be changed in InkLeaf', adopted === 2, String(adopted));
+  fs.writeFileSync(saved, Buffer.from(await again.win.evaluate(async () => Array.from((await window.__inkleaf.exportPdf(window.__inkleaf.getDoc())).bytes))));
+  check('and saving again doesn’t double them', inFile().length === 2, JSON.stringify(inFile()));
+  check('no errors in the renderer', again.errors.length === 0, again.errors.join('\n      '));
+  await quit(again.app, again.win);
+}
+
+/** Batch steps: the same steps on every PDF in a folder (brought over from ASDW22A's fork). */
+async function batchStepsTest() {
+  console.log('\nBatch steps');
+  const parent = fs.mkdtempSync(path.join(out, 'batch-'));
+  const folder = path.join(parent, 'Inbox');
+  fs.mkdirSync(path.join(folder, 'older'), { recursive: true });
+  for (const name of ['sample.pdf', 'table.pdf', 'password.pdf']) fs.copyFileSync(path.join(fixtures, name), path.join(folder, name));
+  fs.copyFileSync(path.join(fixtures, 'sample.pdf'), path.join(folder, 'older', 'sample.pdf'));
+  const hashes = () => Object.fromEntries(['sample.pdf', 'table.pdf', 'password.pdf', 'older/sample.pdf'].map((f) => [f, fs.readFileSync(path.join(folder, f)).toString('base64')]));
+  const before = hashes();
+  const { app, win, errors } = await launch(null);
+  const addStep = async (name) => {
+    await win.click(`.modal .batch-add button:has-text("${name}")`);
+    await win.waitForSelector(`.modal:not(:has(.batch-builder))`);
+  };
+  const builder = () => win.waitForSelector('.modal .batch-builder');
+
+  // with nothing saved yet, it goes straight to making a list
+  await win.evaluate(() => { void window.__inkleaf.run('batch-steps'); });
+  await builder();
+  await win.fill('.modal .batch-builder input[type="text"]', 'Office copies');
+  await addStep('Rotate pages');
+  await modalButton(win, 'Use these settings');
+  await builder();
+  await addStep('Watermark, page numbers & headers');
+  await win.check('.modal label.check:has-text("Page numbers") input');
+  await modalButton(win, 'Apply');
+  await builder();
+  await addStep('Compress');
+  await modalButton(win, 'Use these settings');
+  await builder();
+  check('the name typed stays while steps are added', await win.inputValue('.modal .batch-builder input[type="text"]') === 'Office copies');
+  await win.waitForSelector('.modal .batch-steps li:has-text("Compress")');
+  const listed = await win.locator('.modal:has(.batch-steps li:has-text("Compress")) .batch-steps li strong').allTextContents();
+  check('the steps are listed in the order they run', listed.join(' | ') === 'Rotate pages | Watermark, page numbers & headers | Compress', listed.join(' | '));
+  check('a step already in the list can’t be added twice', await win.locator('.modal .batch-add button:has-text("Compress")').last().isDisabled());
+
+  await stubDialog(app, 'showOpenDialog', [folder]);
+  await modalButton(win, 'Save and run…');
+  await win.waitForSelector('.modal:has-text("Finished")', { timeout: 120000 });
+  const result = path.join(parent, 'Inbox (Office copies)');
+  const made = fs.existsSync(result) ? fs.readdirSync(result).sort() : [];
+  check('the results go in a new folder beside the one picked', made.length > 0, made.join(', '));
+  check('one file for each PDF it could open, a clash numbered, and a report', made.join(',') === 'report.txt,sample (2).pdf,sample.pdf,table.pdf', made.join(', '));
+  check('the originals aren’t changed', JSON.stringify(hashes()) === JSON.stringify(before));
+  const report = made.includes('report.txt') ? fs.readFileSync(path.join(result, 'report.txt'), 'utf8') : '';
+  check('the report says why the locked file was skipped', /password\.pdf\s+Needs a password/.test(report), report);
+  check('the window says it too', /2 skipped|1 skipped/.test(await win.textContent('.modal')) && /password\.pdf/.test(await win.textContent('.modal')));
+  if (made.includes('sample.pdf')) {
+    const done = path.join(result, 'sample.pdf');
+    check('every page was turned', py('import pypdf,sys; print(set(p.rotation % 360 for p in pypdf.PdfReader(sys.argv[1]).pages))', done) === '{90}');
+    const text = execFileSync('pdftotext', ['-layout', done, '-']).toString();
+    check('and numbered', /\b1\b/.test(text) && /Total due/.test(text), text.slice(0, 200));
+  }
+  await modalButton(win, 'Close');
+
+  // it's kept, and a second list can make a different kind of file
+  await win.evaluate(() => { void window.__inkleaf.run('batch-steps'); });
+  await win.waitForSelector('.modal .batch-lists');
+  check('the list is saved for next time', /Office copies/.test(await win.textContent('.modal .batch-lists')));
+  await modalButton(win, 'New batch steps…');
+  await builder();
+  await win.fill('.modal .batch-builder input[type="text"]', 'Notes');
+  await addStep('Recognise text (OCR)');
+  await modalButton(win, 'Use these settings');
+  await builder();
+  await win.click('.modal .batch-add button:has-text("Convert to Markdown")');
+  await win.waitForSelector('.modal .batch-steps li:has-text("Convert to Markdown")');
+  check('nothing can be added after a conversion', await win.locator('.modal .batch-add button:has-text("Compress")').last().isDisabled());
+  fs.copyFileSync(path.join(fixtures, 'scan.pdf'), path.join(folder, 'scan.pdf'));
+  await stubDialog(app, 'showOpenDialog', [folder]);
+  await modalButton(win, 'Save and run…');
+  await win.waitForSelector('.modal:has-text("Finished")', { timeout: 180000 });
+  const notes = path.join(parent, 'Inbox (Notes)');
+  const md = fs.existsSync(notes) ? fs.readdirSync(notes).filter((f) => f.endsWith('.md')) : [];
+  check('a conversion makes Markdown files', md.length === 4 && /Total due/.test(fs.readFileSync(path.join(notes, 'sample.md'), 'utf8')), md.join(', '));
+  const scanned = md.includes('scan.md') ? fs.readFileSync(path.join(notes, 'scan.md'), 'utf8') : '';
+  check('and OCR as a step reads the scan’s words first', /Booking reference 58213/.test(scanned), scanned.slice(0, 200));
+  await modalButton(win, 'Close');
+
+  // and a list can be deleted
+  await win.evaluate(() => { void window.__inkleaf.run('batch-steps'); });
+  await win.waitForSelector('.modal .batch-lists');
+  await win.click('.modal .batch-lists li:has-text("Notes") button:has-text("Delete")');
+  await modalButton(win, 'Delete');
+  await win.waitForSelector('.modal .batch-lists');
+  check('a deleted list is gone', !/Notes/.test(await win.textContent('.modal .batch-lists')));
+  await win.keyboard.press('Escape');
+
+  // the window can only read the picked folder's PDFs
+  const refused = await win.evaluate(async () => {
+    try {
+      await window.inkleaf.readBatchFile('/etc/hostname');
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  check('it can’t be used to read files outside the folder picked', refused);
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
+/** Searching every PDF in a folder from the sidebar (brought over from ASDW22A's fork). */
+async function folderSearchTest() {
+  console.log('\nSearching a folder');
+  const folder = fs.mkdtempSync(path.join(out, 'folder-'));
+  for (const name of ['sample.pdf', 'table.pdf', 'scan.pdf', 'password.pdf', 'xfa-flow.pdf']) fs.copyFileSync(path.join(fixtures, name), path.join(folder, name));
+  fs.mkdirSync(path.join(folder, 'older'));
+  fs.copyFileSync(path.join(fixtures, 'sample.pdf'), path.join(folder, 'older', 'invoice-copy.pdf'));
+  fs.writeFileSync(path.join(folder, 'notes.txt'), 'Hotel Aurora');
+  const profile = fs.mkdtempSync(path.join(out, 'profile-search-'));
+  let { app, win, errors } = await launch(null, { profile });
+  const state = () => win.evaluate(() => window.__inkleaf.searchState());
+  const settled = () => win.waitForFunction(() => {
+    const st = window.__inkleaf.searchState();
+    return ['results', 'empty', 'error', 'stopped'].includes(st.state) && st.rows.every((r) => r.state !== 'waiting' && r.state !== 'reading');
+  }, null, { timeout: 60000 });
+  const search = async (words) => {
+    await win.fill('.search-input', words);
+    await win.waitForTimeout(300);
+    await settled();
+    return state();
+  };
+
+  // it works before any file is open
+  await win.evaluate(() => { void window.__inkleaf.run('search-folder'); });
+  await win.waitForSelector('.search-panel');
+  const box = await win.locator('.search-panel').boundingBox();
+  check('the folder search opens with no file open', !!box && box.width > 100, JSON.stringify(box));
+  await stubDialog(app, 'showOpenDialog', [folder]);
+  await win.click('.search-choose');
+  await win.waitForFunction(() => window.__inkleaf.searchState().files > 0);
+  check('it finds the PDFs in the folder and its subfolders, and nothing else', (await state()).files === 6, String((await state()).files));
+
+  const first = await search('Hotel Aurora');
+  const row = (name) => first.rows.find((r) => r.name === name);
+  check('files with the words are found, with their pages', row('sample.pdf')?.state === 'found' && row('sample.pdf').pages[0] === 1
+    && row('invoice-copy.pdf')?.state === 'found', JSON.stringify(first.rows));
+  check('a file without them is “no matches”, not a failure', row('table.pdf')?.state === 'none', JSON.stringify(row('table.pdf')));
+  check('a scan says it has no text to search', row('scan.pdf')?.state === 'notext', JSON.stringify(row('scan.pdf')));
+  check('a locked file says it needs a password', row('password.pdf')?.state === 'failed' && /password/i.test(await win.textContent('.search-panel')), JSON.stringify(row('password.pdf')));
+  check('an XFA form is named as a form, not a failure', row('xfa-flow.pdf')?.state === 'notext', JSON.stringify(row('xfa-flow.pdf')));
+  check('the files with matches come first', first.rows[0]?.state === 'found');
+  check('the progress line counts it up', /files searched/.test(first.progress), first.progress);
+  check('the search is case-insensitive', (await search('hotel aurora')).rows.filter((r) => r.state === 'found').length === 2);
+
+  // a hit opens its file, on the page, with Find showing the words
+  await win.fill('.search-input', 'Total due');
+  await settled();
+  await win.locator('.search-row.found', { hasText: 'sample.pdf' }).click();
+  await win.waitForFunction(() => /sample/.test(window.__inkleaf.getDoc()?.name ?? ''), null, { timeout: 20000 });
+  await win.waitForFunction(() => /\d/.test(document.querySelector('.find-count')?.textContent ?? ''), null, { timeout: 15000 }).catch(() => {});
+  check('clicking a hit opens that file, with Find showing the words', await win.evaluate(() => document.querySelector('.find-input')?.value) === 'Total due');
+
+  // the window may only read files the folder listing found
+  const refused = await win.evaluate(async () => {
+    try {
+      await window.inkleaf.readFolderFile('/etc/hostname');
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  check('it can’t be used to read a file outside the chosen folder', refused);
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+
+  // after a restart, the stored text makes the same search quick, and only for a folder picked again
+  ({ app, win, errors } = await launch(null, { profile }));
+  const index = path.join(profile, 'Folder Index');
+  check('the folder’s text is kept in one file in the app’s own folder', fs.existsSync(index) && fs.readdirSync(index).length === 1);
+  await win.evaluate(() => { void window.__inkleaf.run('search-folder'); });
+  await stubDialog(app, 'showOpenDialog', [folder]);
+  await win.click('.search-choose');
+  await win.waitForFunction(() => window.__inkleaf.searchState().files > 0);
+  const again = await search('Hotel Aurora');
+  check('searching it after a restart finds the same files', again.rows.filter((r) => r.state === 'found').length === 2);
+
+  // a folder that has gone says so
+  fs.rmSync(folder, { recursive: true, force: true });
+  await win.fill('.search-input', 'Invoice');
+  await win.waitForFunction(() => window.__inkleaf.searchState().state === 'error', null, { timeout: 15000 }).catch(() => {});
+  const gone = await state();
+  check('a folder that’s been deleted says so', gone.state === 'error' && /not there any more/.test(gone.progress), `${gone.state}: ${gone.progress}`);
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
+/** Prepare to Send: a copy that is safe to hand over (brought over from ASDW22A's fork). */
+async function prepareToSendTest() {
+  console.log('\nPrepare to Send');
+  // the checks on the cleaning itself, run straight on the bytes
+  const bundle = path.join(root, 'node_modules', '.test-build', 'prepare-to-send.mjs');
+  execFileSync(path.join(root, 'node_modules', '.bin', 'esbuild'), [path.join(root, 'tests', 'prepare-to-send.mjs'), '--bundle', '--platform=node', '--format=esm',
+    '--external:./ui', '--external:./core', '--external:./exporter', '--log-level=error', `--outfile=${bundle}`]);
+  let report = '';
+  let passed = true;
+  try {
+    report = execFileSync('node', [bundle], { stdio: 'pipe' }).toString();
+  } catch (err) {
+    passed = false;
+    report = `${err.stdout ?? ''}${err.stderr ?? ''}`;
+  }
+  const ticks = (report.match(/✓/g) ?? []).length;
+  check(`what the copy keeps and loses, checked on the bytes (${ticks} checks)`, passed && ticks > 40,
+    report.split('\n').filter((l) => l.includes('✗')).join('\n      '));
+
+  // and in the app: the dialog, the copy on disk, the original untouched
+  const file = path.join(out, 'to-send.pdf');
+  execFileSync('python3', [path.join(root, 'tests', 'fixtures-src', 'to-send.py'), file]);
+  const before = fs.readFileSync(file);
+  const { app, win, errors } = await launch(file);
+  await waitForPages(win);
+  await win.click('[data-menu="tools"]');
+  await win.waitForSelector('.menu');
+  check('Prepare to send is in the Tools menu', /Prepare to send/.test(await win.textContent('.menu')));
+  await win.keyboard.press('Escape');
+  await win.evaluate(() => { void window.__inkleaf.run('prepare-to-send'); });
+  await win.waitForSelector('.modal .to-send', { timeout: 30000 });
+  const said = await win.textContent('.modal .to-send');
+  check('the dialog says what comes out of the copy', /Removed from the copy/.test(said) && /Scripts/.test(said) && /Attached files/.test(said), said.slice(0, 200));
+  const copy = path.join(out, 'to-send (to send).pdf');
+  await stubDialog(app, 'showSaveDialog', copy);
+  await modalButton(win, 'Prepare the copy');
+  await win.waitForSelector('.modal:has-text("Ready to send")', { timeout: 30000 });
+  check('the copy is saved', fs.existsSync(copy));
+  const inside = fs.existsSync(copy) ? execFileSync('qpdf', ['--qdf', '--object-streams=disable', copy, '-']).toString('latin1') : '';
+  check('and has no scripts, attached files or author in it', inside.length > 0
+    && !['JS-MARKER', 'ATTACH-MARKER', 'INFO-AUTHOR-MARKER', 'XMP-AUTHOR-MARKER', 'HIDDEN-NOTE-MARKER'].some((m) => inside.includes(m)));
+  check('the document you had open is left exactly as it was', Buffer.compare(before, fs.readFileSync(file)) === 0);
+  await modalButton(win, 'Open in a new tab');
+  await win.waitForFunction(() => window.__inkleaf.tabCount() === 2, null, { timeout: 30000 });
+  check('the copy opens in a new tab', true);
+  const fields = fs.existsSync(copy) ? py(`import pypdf,sys,json
+print(json.dumps(sorted((pypdf.PdfReader(sys.argv[1]).get_fields() or {}).keys())))`, copy) : '';
+  check('the filled-in form field is now part of the page', !fields.includes('guest_name'), fields);
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
 /** A watermark on just one picture or signature, drawn into it for good when saved (#56). */
 async function pictureWatermarkTest() {
   console.log('\nA watermark on one picture or signature');
@@ -5595,6 +6098,62 @@ print(json.dumps({i.title: top(i) for i in r.outline if not isinstance(i, list)}
   await quit(app, win);
 }
 
+// --- replace ---------------------------------------------------------------------------
+
+async function findReplaceTest() {
+  console.log('\nReplace (sample.pdf)');
+  const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'));
+  await waitForPages(win);
+  const annots = () => win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    return d.pages.flatMap((p) => d.annots(p.id).map((a) => ({ type: a.type, text: a.text, original: a.original })));
+  });
+  const search = async (query) => {
+    await win.keyboard.press('Control+f');
+    await win.waitForTimeout(300);
+    await win.fill('.find-input', query);
+    await win.waitForTimeout(900);
+    return (await win.textContent('.find-count')).trim();
+  };
+
+  check('find still finds', /1 of 1/.test(await search('INV-2041')));
+  await win.click('.find-btn[title="Replace"]');
+  check('the replace row opens under the search box', await win.isVisible('.find-replace'));
+  await win.fill('.find-replace-input', 'INV-9000');
+  await win.locator('.find-action', { hasText: 'Replace' }).first().click();
+  await win.waitForTimeout(900);
+  const one = await annots();
+  check('Replace retypes the line it found',
+    one.length === 1 && one[0].type === 'replace' && /INV-9000/.test(one[0].text) && one[0].original === 'Invoice number: INV-2041 for Hotel Aurora',
+    JSON.stringify(one));
+  check('the line it replaced is not offered again', await win.locator('.find-action').first().isDisabled());
+  const saved = path.join(out, 'replaced.pdf');
+  fs.writeFileSync(saved, Buffer.from(await win.evaluate(async () => Array.from((await window.__inkleaf.exportPdf(window.__inkleaf.getDoc())).bytes))));
+  const savedText = execFileSync('pdftotext', [saved, '-']).toString();
+  check('the saved file has the new words, and the old ones are gone from it', /INV-9000/.test(savedText) && !/INV-2041/.test(savedText), savedText.slice(0, 120));
+
+  await win.evaluate(() => { for (let i = 0; i < 3; i++) void window.__inkleaf.run('undo'); });
+  await win.waitForTimeout(400);
+  await search('Page');
+  await win.fill('.find-replace-input', 'Sheet');
+  await win.locator('.find-action', { hasText: 'Replace all' }).click();
+  await win.waitForTimeout(1200);
+  const all = await annots();
+  check('Replace all writes one line per match', all.length === 2 && all.every((a) => /Sheet/.test(a.text)), JSON.stringify(all));
+  await win.evaluate(() => void window.__inkleaf.run('undo'));
+  await win.waitForTimeout(600);
+  check('one undo takes the whole replace-all back', (await annots()).length === 0);
+
+  // words that run across two lines cannot be written back: say so, do not do nothing
+  await search('nights Total');
+  const note = (await win.textContent('.find-note')).trim();
+  check('a match across two lines says why it cannot be replaced',
+    /run across two lines/.test(note) && (await win.locator('.find-action').first().isDisabled()), note);
+
+  check('no errors', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
 async function findCjkTest() {
   console.log('\nFind in vertical Chinese (vertical.pdf)');
   const { app, win, errors } = await launch(path.join(fixtures, 'vertical.pdf'));
@@ -5671,10 +6230,10 @@ async function recoveryRaceTest() {
   await quit(app, win);
 }
 
-// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, picturewatermark, bookmarkbuttons, scaninsert, recoveryrace) runs just that part
+// ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findreplace, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, picturewatermark, bookmarkbuttons, preparetosend, foldersearch, batchsteps, links, shapes, scaninsert, recoveryrace) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, picturewatermark: pictureWatermarkTest, bookmarkbuttons: bookmarkButtonsTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
+  editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, picturewatermark: pictureWatermarkTest, bookmarkbuttons: bookmarkButtonsTest, preparetosend: prepareToSendTest, foldersearch: folderSearchTest, batchsteps: batchStepsTest, links: linksTest, shapes: shapesTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();
 }

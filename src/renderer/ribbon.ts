@@ -76,7 +76,10 @@ const TABS: Tab[] = [
           { label: msg('Edit text'), icon: 'text-cursor-input', tool: 'edit-text', key: 'E' },
           { label: msg('Add text'), icon: 'type', tool: 'text', key: 'T' },
         ],
-        small: [{ label: msg('Pan'), icon: 'hand', tool: 'hand', key: 'H' }],
+        small: [
+          { label: msg('Pan'), icon: 'hand', tool: 'hand', key: 'H' },
+          { label: msg('Link'), icon: 'link', tool: 'link', key: 'I' },
+        ],
       },
       {
         label: msg('Editing'),
@@ -98,6 +101,7 @@ const TABS: Tab[] = [
         small: [
           { label: msg('Comment'), icon: 'message-square', tool: 'note', key: 'N' },
           { label: msg('Stamp'), icon: 'stamp', tool: 'stamp', key: 'K' },
+          { label: msg('Callout'), icon: 'message-square', tool: 'callout', key: 'U' },
           { label: msg('Form fields'), icon: 'text-cursor', command: 'form-builder' },
         ],
       },
@@ -115,6 +119,10 @@ const TABS: Tab[] = [
           { label: msg('Ellipse'), icon: 'circle', tool: 'ellipse' },
           { label: msg('Line'), icon: 'minus', tool: 'line' },
           { label: msg('Arrow'), icon: 'move-up-right', tool: 'arrow' },
+          { label: msg('Cloud'), icon: 'cloud', tool: 'cloud', key: 'C' },
+          // the rail's gallery has all seven, so the ribbon has to as well:
+          // Polygon was the one with no button anywhere in this layout
+          { label: msg('Polygon'), icon: 'pentagon', tool: 'polygon', key: 'Y' },
         ],
       },
       {
@@ -191,6 +199,7 @@ const TABS: Tab[] = [
         large: [
           { label: msg('Redact'), icon: 'eye-off', tool: 'redact', key: 'B' },
           { label: msg('White-out'), icon: 'rectangle-horizontal', tool: 'whiteout', key: 'W' },
+          { label: msg('Shading'), icon: 'paint-bucket', tool: 'shade', key: 'S' },
         ],
       },
       {
@@ -202,6 +211,7 @@ const TABS: Tab[] = [
         large: [{ label: msg('Password'), icon: 'shield-check', command: 'protect' }],
         small: [
           { label: msg('Share securely'), icon: 'qr-code', command: 'secure-share' },
+          { label: msg('To send'), icon: 'send', command: 'prepare-to-send', tip: msg('A copy that is safe to hand to someone else.') },
           { label: msg('Send to phone'), icon: 'smartphone', command: 'link-send' },
         ],
       },

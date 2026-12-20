@@ -111,4 +111,9 @@ export function languageLabel(lang: Language): string {
 export const DOWNLOADED_SCRIPTS = new Set<Script>(['sc', 'tc', 'jp', 'kr']);
 
 /** Text-recognition models that ship with the app. */
-export const BUILT_IN_OCR = new Set(['eng', 'hin', 'ben', 'ita']);
+/**
+ * OCR languages that need no download. On a computer that's every one of
+ * them; the phone app keeps its download small and ships these four.
+ */
+export const PHONE_OCR = new Set(['eng', 'hin', 'ben', 'ita']);
+export const builtInOcr = (code: string, onPhone: boolean): boolean => !onPhone || PHONE_OCR.has(code);

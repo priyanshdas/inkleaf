@@ -4,6 +4,7 @@ import { TextToolbar } from './text-toolbar';
 import { onFontsChanged } from './custom-fonts';
 import { CONVERTIBLE, type CombineRequest, type MenuCommand, type OpenedFile, type RecentFile, type UpdateState } from '../shared/api';
 import { FindBar } from './find';
+import { SearchPanel } from './search-panel';
 import { CommentsPanel, NotePopup } from './notes';
 import { OutlinePanel } from './outline';
 import { printDocument } from './print';
@@ -18,7 +19,8 @@ import { AppCommand, displayShortcut, MENU, MenuEntry } from '../shared/commands
 import { ChangeDetail, EditorDoc } from './document';
 import { Editor } from './editor';
 import { copySelectedText, onWholePageText, onWordsWanted, pageTextSelection, selectAllText } from './text-select';
-import { actionFor, commandKey, keyOf, menuOverrides, onShortcutsChanged, StyleShortcut } from './shortcuts';
+import { actionFor, commandKey, keyOf, menuOverrides, onShortcutsChanged, showKey, StyleShortcut, toolKey } from './shortcuts';
+import { SHAPES, SHAPE_TOOLS, paintShapeButton, rememberShape } from './shape-menu';
 import type { ExportOptions, ExportResult } from './exporter';
 import { boxLines, loadFontMetrics } from './fonts';
 import { FormLayer, SignFieldRequest } from './forms';
@@ -36,7 +38,9 @@ import {
 import { chooseSignature, SIGN_WIDTH, signMenu } from './signature';
 import { setWatermark } from './watermark';
 import { Thumbnails } from './thumbnails';
-import type { ImageAnnot, TextAnnot, Tool } from './types';
+import { linkDialog as createLinkDialog } from './link-dialog';
+import { mailtoUri, namedDestinationsIn } from './link-targets';
+import type { ImageAnnot, LinkAnnot, TextAnnot, Tool } from './types';
 import { LockedError, receiveCodeDialog, receiveFileDialog, secureShareDialog } from './secure-share';
 import { setupRail } from './rail';
 import { createRibbon, type Ribbon } from './ribbon';
@@ -114,6 +118,33 @@ const thumbs = new Thumbnails($('#thumbs'), viewer, getDoc);
 const inspector = new Inspector($('#inspector'), editor, getDoc, (command) => run(command as Command));
 const textToolbar = new TextToolbar(editor, viewer, getDoc);
 const findBar = new FindBar(viewer, getDoc);
+
+/**
+ * Searching a whole folder of PDFs from the sidebar (search-panel.ts). The main
+ * process lists the folder and reads only the files that listing found.
+ */
+const searchPanel = new SearchPanel(
+  (file) => api.readFolderFile(file.path),
+  () => api.pickFolder(),
+  (file, page) => void openFromSearch(file.path, page),
+  // the text of a searched folder, kept in the app's own data folder
+  { read: (folder) => api.readSearchIndex(folder), write: (folder, json) => api.writeSearchIndex(folder, json) },
+  (folder) => api.scanFolder(folder),
+);
+
+/** Opens a file the folder search found, on the page the first hit is on, with Find showing the words. */
+async function openFromSearch(filePath: string, page: number) {
+  const opened = await api.openPath(filePath).catch(() => null);
+  if (!opened) {
+    toast(t('That file couldn’t be opened.'), 'error');
+    return;
+  }
+  await openFileNow(opened);
+  const ref = getDoc()?.pages[page];
+  if (ref) viewer.scrollToPage(ref.id);
+  const words = searchPanel.words;
+  if (words) findBar.open(words);
+}
 
 onWordsWanted((pageId) => void viewer.layOutTextNow(pageId));
 // copying words from pages that aren't laid out (picked by Ctrl+A, or in the middle of a long drag)
@@ -715,6 +746,7 @@ async function openFileNow(file: OpenedFile) {
     // other apps') can be edited or deleted, and its comments become notes
     opened.adoptExistingMarks().catch(() => {})
       .then(() => opened.adoptExistingNotes())
+      .then(() => opened.adoptExistingLinks())
       .then(() => {
         if (opened === doc) renderSide();
       }).catch(() => {});
@@ -1037,6 +1069,7 @@ async function signWithCertificate(target: EditorDoc, fixedField?: string) {
   if (!form) {
     await next.adoptExistingNotes();
     await next.adoptExistingMarks();
+    await next.adoptExistingLinks();
   }
   recheckSignatures(next);
   replaceTabDoc(target, next);
@@ -1337,6 +1370,8 @@ const NO_DOC_NEEDED = new Set<Command>([
   'theme-system', 'theme-light', 'theme-dark', 'images-to-pdf', 'convert-to-pdf', 'check-updates', 'default-app', 'receive-code', 'receive-file', 'toggle-autosave', 'open-backups', 'open-github', 'open-discord', 'open-reddit', 'report-problem', 'donate', 'get-started',
   'web-to-pdf', 'scan-to-pdf', 'repair', 'unlock', 'ai-settings', 'all-tools', 'language', 'terms', 'privacy', 'link-pair',
   'app-settings', 'combine-files', 'toggle-ribbon', 'select-all',
+  // a folder can be searched, or run through batch steps, before any file is open
+  'search-folder', 'batch-steps',
 ]);
 
 /** Runs one of the bigger tools, turning failures into a readable dialog. */
@@ -1496,6 +1531,12 @@ async function run(command: Command) {
       return;
     }
 
+    case 'search-folder': {
+      // with no file open, the sidebar gets its own column just for this (styles.css)
+      $('#app').classList.add('folder-search');
+      showSide('search');
+      return searchPanel.focus();
+    }
     case 'find': {
       // text picked on the page becomes the search; text in a box being typed into doesn't
       const picked = isTyping() ? '' : window.getSelection()?.toString().trim();
@@ -1518,6 +1559,17 @@ async function run(command: Command) {
     }
     case 'enhance': return toggleEnhance();
     case 'compress': return tool(t('Couldn’t compress this PDF'), () => compressDialog(doc!, toolHost));
+    case 'batch-steps': return tool(t('Batch steps didn’t work'), async () => {
+      const { batchStepsDialog } = await import('./macros-dialog');
+      const { blankPdf } = await import('./page-tools');
+      // the documents a run opens are never shown: each is opened, changed, written out and let go
+      await batchStepsDialog(toolHost, {
+        scratch: async () => EditorDoc.open(await blankPdf(595, 842), 'blank.pdf', null),
+        open: (bytes, name) => EditorDoc.open(bytes, name, null),
+        export: async (d) => (await exportPdf(d, undefined, { requireCleanUp: true })).bytes,
+      });
+    });
+    case 'prepare-to-send': return tool(t('Couldn’t prepare the copy'), async () => (await import('./prepare-to-send')).prepareToSendDialog(doc!, toolHost));
     case 'protect': return tool(t('Couldn’t protect this PDF'), () => protectDialog(doc!, toolHost));
     case 'secure-share': return tool(t('Couldn’t lock this PDF'), () => secureShareDialog(doc!, toolHost));
     case 'receive-code': return receiveCodeDialog();
@@ -1576,6 +1628,7 @@ async function run(command: Command) {
     case 'ocr': return tool(t('Text recognition didn’t work'), () => runOcr(doc!));
     case 'compare': return tool(t('Couldn’t compare'), () => compareWith(doc!));
     case 'form-builder': return editor.setTool('field');
+    case 'link': return editor.setTool('link');
     case 'crop': return editor.setTool('crop');
     case 'uncrop-page':
       if (viewer.currentPageId) doc!.setCrop([viewer.currentPageId], null);
@@ -2052,9 +2105,51 @@ editor.addEventListener('crop', async (event) => {
   requestAnimationFrame(() => viewer.scrollToPage(pageId, false));
 });
 
+// --- links: made, and followed -----------------------------------------------------------------
+
+editor.addEventListener('link-created', async (event) => {
+  const { pageId, box } = (event as CustomEvent<{ pageId: string; box: Box }>).detail;
+  if (!doc) return;
+  const choice = await createLinkDialog({
+    title: t('Add Link'),
+    target: null,
+    border: { color: '#1a73e8', width: 1, style: 'solid', highlight: 'invert' },
+    pages: doc.pages.map((p, i) => ({ id: p.id, label: String(i + 1) })),
+    named: await namedDestinationsIn(doc.sources.get(doc.mainSource)!.pdf),
+    where: { pageId, down: 0 },
+    onPageId: pageId,
+  });
+  if (!choice) return;
+  const link: LinkAnnot = { id: newId('link'), type: 'link', ...box, target: choice.target, border: choice.border, fileRef: undefined };
+  doc.addAnnot(pageId, link);
+  editor.select({ pageId, id: link.id });
+});
+
+editor.addEventListener('link-open', (event) => {
+  const { pageId, id } = (event as CustomEvent<{ pageId: string; id: string }>).detail;
+  const current = doc;
+  const link = current?.annots(pageId).find((a) => a.id === id);
+  if (!current || link?.type !== 'link') return;
+  const target = link.target;
+  if (target.kind === 'url') {
+    api.openExternal(target.url);
+    return;
+  }
+  if (target.kind === 'email') {
+    api.openExternal(mailtoUri(target));
+    return;
+  }
+  const page = target.pageId;
+  if (!page || current.pageIndex(page) < 0) {
+    toast(t('That page is no longer here.'), 'error');
+    return;
+  }
+  viewer.scrollToPage(page, true, target.down ?? 0);
+});
+
 // --- sidebar: pages, bookmarks, comments ---------------------------------------------------------
 
-type SidePane = 'pages' | 'bookmarks' | 'comments';
+type SidePane = 'pages' | 'bookmarks' | 'comments' | 'search';
 let sidePane: SidePane = 'pages';
 
 function showSide(pane: SidePane) {
@@ -2081,6 +2176,10 @@ function sideBadges() {
   const n = comments.count();
   $('#comment-count').textContent = n ? String(n) : '';
   if (sidePane === 'comments') comments.render();
+  if (sidePane === 'search') {
+    const host = $('#search-pane');
+    if (searchPanel.el.parentElement !== host) host.replaceChildren(searchPanel.el);
+  }
 }
 
 document.querySelectorAll<HTMLElement>('.side-tab').forEach((tab) => {
@@ -2198,7 +2297,7 @@ function setPanelOver(open: boolean) {
 }
 
 /** Types that have something to set in the panel (a comment has its own pop-up). */
-const STYLED = new Set<string>(['text', 'replace', 'rect', 'ellipse', 'line', 'arrow', 'ink', 'highlight', 'whiteout', 'stamp', 'field']);
+const STYLED = new Set<string>(['text', 'replace', 'rect', 'ellipse', 'line', 'arrow', 'ink', 'highlight', 'whiteout', 'stamp', 'field', 'cloud', 'poly', 'callout']);
 
 editor.addEventListener('selectionchange', () => {
   if (!narrowWindow()) return;
@@ -2354,7 +2453,9 @@ const openMenus: HTMLElement[] = [];
 function closeMenu(level = 0) {
   while (openMenus.length > level) openMenus.pop()!.remove();
   if (level === 0) {
-    document.querySelectorAll('[data-menu][aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+    // the buttons a menu hangs off: the menus themselves, and the rail's Shapes
+    // gallery, which is one button with seven tools behind it
+    document.querySelectorAll('[data-menu][aria-expanded="true"], [data-shapes][aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
   }
 }
 
@@ -2407,14 +2508,17 @@ function buildMenu(items: (MenuItem | 'separator')[], level: number): HTMLElemen
   return menu;
 }
 
-function showMenu(anchor: HTMLElement, items: (MenuItem | 'separator')[]) {
-  const wasOpen = anchor.getAttribute('aria-expanded') === 'true';
+/** `at` opens the menu at a point on screen instead of under a button (a right-click). */
+function showMenu(anchor: HTMLElement | null, items: (MenuItem | 'separator')[], at?: { x: number; y: number }) {
+  const wasOpen = !!anchor && anchor.getAttribute('aria-expanded') === 'true';
   closeMenu();
   if (wasOpen) return;
   const menu = buildMenu(items, 0);
   $('#menus').append(menu);
   openMenus.push(menu);
-  const r = anchor.getBoundingClientRect();
+  const r = at
+    ? { left: at.x, right: at.x, top: at.y, bottom: at.y }
+    : anchor!.getBoundingClientRect();
   // lines up with the button's starting edge
   const left = isRtl() ? r.right - menu.offsetWidth : Math.min(r.left, window.innerWidth - menu.offsetWidth - 8);
   menu.style.left = `${Math.max(8, left)}px`;
@@ -2423,7 +2527,7 @@ function showMenu(anchor: HTMLElement, items: (MenuItem | 'separator')[]) {
   const upwards = menu.offsetHeight > below && above > below;
   menu.style.maxHeight = `${Math.max(120, upwards ? above : below)}px`;
   menu.style.top = upwards ? `${Math.max(8, r.top - 6 - menu.offsetHeight)}px` : `${r.bottom + 6}px`;
-  anchor.setAttribute('aria-expanded', 'true');
+  anchor?.setAttribute('aria-expanded', 'true');
   menu.querySelector<HTMLElement>('.menu-item')?.focus();
 }
 
@@ -2498,6 +2602,8 @@ const menus: Record<string, () => MenuItems | Promise<MenuItems>> = {
   tools: () => [
     { label: t('Recognise text (OCR)…'), icon: 'scan-text', command: 'ocr', action: () => run('ocr') },
     { label: t('Compress…'), icon: 'file-archive', command: 'compress', action: () => run('compress') },
+    { label: t('Prepare to send…'), icon: 'send', command: 'prepare-to-send', action: () => run('prepare-to-send') },
+    { label: t('Batch steps…'), icon: 'list-ordered', command: 'batch-steps', action: () => run('batch-steps') },
     { label: t('Password protect…'), icon: 'shield-check', command: 'protect', action: () => run('protect') },
     { label: t('Share securely…'), icon: 'qr-code', command: 'secure-share', action: () => run('secure-share') },
     { label: t('Watermark, page numbers & headers…'), icon: 'droplets', command: 'decor', action: () => run('decor') },
@@ -2559,12 +2665,11 @@ const menus: Record<string, () => MenuItems | Promise<MenuItems>> = {
 
 // --- toolbar wiring -------------------------------------------------------------------------
 
-const SHAPE_TOOLS = new Set<Tool>(['rect', 'ellipse', 'line', 'arrow']);
-
+/** The rail's Shapes button keeps the last shape you drew with on it (shape-menu.ts). */
 function updateToolButtons() {
   const tool = editor.tool;
-  const shapes = $('[data-shapes]');
-  if (SHAPE_TOOLS.has(tool)) shapes.dataset.tool = tool; // remembers the last shape
+  if (SHAPE_TOOLS.has(tool)) rememberShape(tool);
+  paintShapeButton($('[data-shapes]'));
   document.querySelectorAll<HTMLElement>('#rail [data-tool]').forEach((b) => {
     const pressed = b.hasAttribute('data-shapes') ? SHAPE_TOOLS.has(tool) : b.dataset.tool === tool;
     b.setAttribute('aria-pressed', String(pressed));
@@ -2579,11 +2684,88 @@ function chooseTool(tool: Tool) {
   else editor.setTool(tool);
 }
 
+// --- a right-click on a mark -------------------------------------------------------------
+// Foxit's object menu, with only what this app can actually do: the four
+// clipboard commands and Delete are the same ones the keys run, the two
+// stacking commands move the mark in the page's own drawing order, and
+// Properties points at the panel where a mark's colour, width and text live.
+
+/** Puts the selected mark at the front or the back of its page, as one undo step. */
+function stackMark(where: 'front' | 'back') {
+  const d = doc;
+  const at = editor.selection;
+  if (!d || !at) return;
+  if (where === 'front') d.bringToFront(at.pageId, at.id);
+  else d.sendToBack(at.pageId, at.id);
+  d.commit();
+}
+
+/** Opens the properties panel, where the selected mark's own settings are, and shows the eye where it is. */
+function showMarkProperties() {
+  const panel = $('#inspector');
+  if (getComputedStyle(panel).visibility === 'hidden') void run('toggle-inspector');
+  requestAnimationFrame(() => {
+    panel.classList.remove('props-flash');
+    void panel.offsetWidth;
+    panel.classList.add('props-flash');
+    window.setTimeout(() => panel.classList.remove('props-flash'), 1400);
+  });
+}
+
+editor.addEventListener('mark-menu', (event) => {
+  const { clientX, clientY } = (event as CustomEvent<{ pageId: string; id: string; clientX: number; clientY: number }>).detail;
+  const mark = editor.selection && doc ? doc.findAnnot(editor.selection.id)?.annot ?? null : null;
+  // another app's mark is drawn by the file: it can be deleted, not copied
+  const foreign = !mark || mark.type === 'other';
+  const hint = (command: AppCommand) => {
+    const key = commandKey(command);
+    return key ? displayShortcut(key, isMac) : undefined;
+  };
+  showMenu(null, [
+    { label: t('Cut'), icon: 'scissors', hint: hint('cut'), action: () => run('cut'), disabled: foreign },
+    { label: t('Copy'), icon: 'copy', hint: hint('copy'), action: () => run('copy'), disabled: foreign },
+    { label: t('Paste'), icon: 'clipboard-paste', hint: hint('paste'), action: () => run('paste'), disabled: !editor.canPaste },
+    { label: t('Duplicate'), icon: 'layers', hint: hint('duplicate'), action: () => run('duplicate'), disabled: foreign },
+    { label: t('Delete'), icon: 'trash-2', hint: t('Del'), action: () => run('delete') },
+    'separator',
+    { label: t('Bring to front'), icon: 'arrow-up', action: () => stackMark('front') },
+    { label: t('Send to back'), icon: 'arrow-down', action: () => stackMark('back') },
+    'separator',
+    { label: t('Properties…'), icon: 'sliders-horizontal', action: () => showMarkProperties() },
+  ], { x: clientX, y: clientY });
+});
+
 editor.addEventListener('toolchange', updateToolButtons);
+
+/** The gallery behind the rail's Shapes button: every shape, with its own letter. */
+function shapeMenuItems(button: HTMLElement): MenuItems {
+  const now = editor.tool;
+  const showing = SHAPE_TOOLS.has(now) ? now : button.dataset.tool;
+  return SHAPES.map((shape) => {
+    const key = toolKey(shape.tool);
+    return {
+      label: t(shape.label),
+      icon: shape.icon,
+      hint: key ? showKey(key) : undefined,
+      checked: shape.tool === showing,
+      action: () => chooseTool(shape.tool),
+    };
+  });
+}
 
 $('#rail').addEventListener('click', (e) => {
   const button = (e.target as HTMLElement).closest<HTMLElement>('[data-tool]');
-  if (button) chooseTool(button.dataset.tool as Tool);
+  if (!button) return;
+  // one button, a gallery behind it (the ribbon and the letters still pick one
+  // shape directly, and the button keeps showing the last one you used). The
+  // first click picks the shape it's showing, so a click and a drag draws it;
+  // clicking again, once that shape is in hand, opens the gallery.
+  if (button.hasAttribute('data-shapes')) {
+    const shape = (button.dataset.tool || 'rect') as Tool;
+    if (editor.tool !== shape) return chooseTool(shape);
+    return showMenu(button, shapeMenuItems(button));
+  }
+  chooseTool(button.dataset.tool as Tool);
 });
 
 document.addEventListener('click', (e) => {
@@ -3088,6 +3270,8 @@ async function start() {
   // for automated tests only: exposes internals without touching the UI
   (window as unknown as { __inkleaf: unknown }).__inkleaf = {
     getDoc, viewer, editor, exportPdf, autosave, t, tabCount: () => tabs.length, run: (c: Command) => run(c),
+    /** What the folder search shows, for tests. */
+    searchState: () => searchPanel.description,
     allDocs: () => tabs.map((t) => t.doc),
     openFile: (file: OpenedFile) => openFile(file),
     exportBatch: async (d: EditorDoc, groups: string[][]) => (await import('./exporter')).exportBatch(d, groups),

@@ -74,6 +74,21 @@ export interface DesktopSettingsState extends DesktopSettings {
   downloads: string;
 }
 
+/** One PDF found in a folder the person pointed at. */
+export interface FolderFile {
+  path: string;
+  name: string;
+  size: number;
+  mtime: number;
+}
+
+export interface FolderPick {
+  folder: string;
+  files: FolderFile[];
+  /** False when the folder itself isn't there any more. */
+  exists?: boolean;
+}
+
 export interface PickedFile {
   name: string;
   data: Uint8Array;
@@ -86,8 +101,8 @@ export type MenuCommand =
   | 'insert-pdf' | 'insert-blank' | 'insert-scan' | 'extract' | 'split' | 'rotate-left' | 'rotate-right' | 'delete-pages'
   | 'shortcuts' | 'about' | 'next-tab' | 'prev-tab' | 'close-tab'
   | 'theme-system' | 'theme-light' | 'theme-dark' | 'toggle-inspector'
-  | 'find' | 'print' | 'enhance' | 'compress' | 'protect' | 'ocr' | 'compare' | 'decor' | 'remove-decor'
-  | 'images-to-pdf' | 'pdf-to-images' | 'pdf-to-word' | 'crop' | 'uncrop-page' | 'uncrop-all' | 'form-builder'
+  | 'find' | 'search-folder' | 'print' | 'enhance' | 'compress' | 'prepare-to-send' | 'batch-steps' | 'protect' | 'ocr' | 'compare' | 'decor' | 'remove-decor'
+  | 'images-to-pdf' | 'pdf-to-images' | 'pdf-to-word' | 'crop' | 'uncrop-page' | 'uncrop-all' | 'form-builder' | 'link'
   | 'combine-files' | 'toggle-ribbon' | 'mode-continuous' | 'mode-spread' | 'mode-single' | 'reading-rtl' | 'check-updates' | 'default-app' | 'secure-share' | 'receive-code' | 'receive-file' | 'show-comments' | 'show-bookmarks'
   | 'toggle-autosave' | 'open-backups' | 'open-github' | 'open-discord' | 'open-reddit' | 'report-problem' | 'donate' | 'get-started'
   | 'convert-to-pdf' | 'convert-from-pdf' | 'web-to-pdf' | 'scan-to-pdf' | 'repair' | 'pdf-to-pdfa'
@@ -190,6 +205,29 @@ export interface InkleafApi {
 
   /** Picks PDFs to merge in. Their paths stay private to the main process. */
   pickPdfs(title?: string): Promise<PickedFile[]>;
+  /** Asks for a folder and lists the PDFs in it, subfolders included. */
+  pickFolder(): Promise<FolderPick | null>;
+  /** The saved lists of batch steps, as the JSON each was saved as. */
+  listMacros(): Promise<string[]>;
+  writeMacro(id: string, json: string): Promise<void>;
+  deleteMacro(id: string): Promise<void>;
+  /** Asks for the folder a batch run works on, and lists the PDFs in it. */
+  pickBatchFolder(): Promise<FolderPick | null>;
+  /** Reads one of the PDFs in that folder. */
+  readBatchFile(file: string): Promise<Uint8Array>;
+  /** Makes the folder the results go in, beside the picked one, and says where it is. */
+  startBatch(name: string): Promise<string>;
+  /** Writes one result into that folder. */
+  writeBatchFile(name: string, data: Uint8Array): Promise<void>;
+  /** Lists a folder picked earlier in this window again, for a later search. */
+  scanFolder(folder: string): Promise<FolderPick>;
+  /** Reads one of the PDFs a folder listing found. */
+  readFolderFile(file: string): Promise<Uint8Array>;
+  /** The stored text of a searched folder's pages, or null when there is none yet. */
+  readSearchIndex(folder: string): Promise<string | null>;
+  writeSearchIndex(folder: string, json: string): Promise<void>;
+  /** Forgets the stored text of every searched folder. */
+  clearSearchIndex(): Promise<void>;
 
   /** Overwrites a file this window opened or saved earlier. */
   save(path: string, data: Uint8Array): Promise<void>;

@@ -5,12 +5,14 @@ import { getFamily } from './custom-fonts';
 import type { EditorDoc } from './document';
 import { Editor, styleGroupFor } from './editor';
 import { canRepeat, repeatMark } from './repeat-mark';
-import { HIGHLIGHT_COLORS, INK_COLORS, LINE_COLOUR, NOTE_COLORS, STAMP_COLORS, STAMPS, ToolStyles } from './styles';
-import type { Annot, FieldAnnot, FieldKind, FontFamily, ImageAnnot, MarkupKind, TextAnnot, Tool } from './types';
+import { HIGHLIGHT_COLORS, INK_COLORS, LINE_COLOUR, NOTE_COLORS, SHADE_COLORS, STAMP_COLORS, STAMPS, ToolStyles } from './styles';
+import type { Annot, FieldAnnot, FieldKind, FontFamily, ImageAnnot, LinkAnnot, LinkBorder, MarkupKind, TextAnnot, Tool } from './types';
+import { linkDialog, linkSummary } from './link-dialog';
+import { namedDestinationsIn } from './link-targets';
 import { clockwiseDegrees, MIN_TEXT_WIDTH, turnImage } from './geometry';
 import { measureText } from './fonts';
 import { canChangeWatermark, rememberWatermark, setWatermark, Watermark, watermarkControls } from './watermark';
-import { h, icon, toast } from './ui';
+import { h, icon, pickImage, toast } from './ui';
 
 // The properties panel on the right. It describes whatever you're about to
 // do (the current tool) or have selected, and shows the document when
@@ -27,13 +29,17 @@ const TOOLS: Record<Tool, ToolInfo> = {
   hand: { title: msg('Pan'), icon: 'hand', hint: msg('Drag to move around. You can also hold Space with any tool.') },
   'edit-text': { title: msg('Edit text'), icon: 'text-cursor-input', hint: msg('Click a line of text in the PDF to change it. The old words are removed from the file when you save.') },
   text: { title: msg('Add text'), icon: 'type', hint: msg('Click anywhere on a page to start typing.') },
+  callout: { title: msg('Callout'), icon: 'message-square', hint: msg('Click the spot the callout is about, then type. The pointer runs from the box to that spot.') },
   pen: { title: msg('Draw'), icon: 'pen-line', hint: msg('Draw freehand on the page.') },
   highlight: { title: msg('Highlight'), icon: 'highlighter', hint: msg('Drag across words to highlight them line by line, or drag a box anywhere else. To underline or strike out words, select them with the Select tool.') },
   rect: { title: msg('Shapes'), icon: 'shapes', hint: msg('Drag to draw. Hold Shift for a perfect square or circle.') },
+  cloud: { title: msg('Cloud'), icon: 'cloud', hint: msg('Drag around an area to put a cloud outline round it.') },
+  polygon: { title: msg('Polygon'), icon: 'pentagon', hint: msg('Click to place each corner, then click the first corner again or press Enter to close it. Escape cancels.') },
   ellipse: { title: msg('Shapes'), icon: 'shapes', hint: msg('Drag to draw. Hold Shift for a perfect square or circle.') },
   line: { title: msg('Shapes'), icon: 'shapes', hint: msg('Drag to draw. Hold Shift to snap to 45°.') },
   arrow: { title: msg('Shapes'), icon: 'shapes', hint: msg('Drag to draw. Hold Shift to snap to 45°.') },
   whiteout: { title: msg('White-out'), icon: 'rectangle-horizontal', hint: msg('Covers what’s underneath. To remove text from the file for good, use Redact.') },
+  shade: { title: msg('Shading'), icon: 'paint-bucket', hint: msg('Drag a box to shade what is under it. The page shows through, so the words stay readable.') },
   redact: { title: msg('Redact'), icon: 'eye-off', hint: msg('Drag over sensitive text. It’s permanently removed from the file when you save.') },
   eraser: { title: msg('Erase'), icon: 'eraser', hint: msg('Click or drag across marks to remove them.') },
   sign: { title: msg('Sign'), icon: 'signature', hint: msg('Click on the page to place your signature. Press Esc to cancel.') },
@@ -42,12 +48,15 @@ const TOOLS: Record<Tool, ToolInfo> = {
   stamp: { title: msg('Stamp'), icon: 'stamp', hint: msg('Pick a stamp, then click on the page to place it.') },
   field: { title: msg('Form field'), icon: 'text-cursor', hint: msg('Drag a box on the page (or just click) to add a fillable field.') },
   crop: { title: msg('Crop'), icon: 'crop', hint: msg('Drag around the part of the page to keep. You’ll be asked whether to crop just this page or all of them.') },
+  link: { title: msg('Link'), icon: 'link', hint: msg('Drag a box round words, a picture or empty space to make it open a page, a web address or an email. Click a link to change it.') },
 };
 
 const ANNOT_NAMES: Record<Annot['type'], string> = {
   ink: msg('Drawing'), line: msg('Line'), arrow: msg('Arrow'), rect: msg('Rectangle'), ellipse: msg('Ellipse'),
+  cloud: msg('Cloud'), poly: msg('Polygon'), callout: msg('Callout'),
   highlight: msg('Highlight'), markup: msg('Text mark'), whiteout: msg('White-out'), redact: msg('Redaction'), text: msg('Text'),
   replace: msg('Edited text'), image: msg('Image'), note: msg('Comment'), stamp: msg('Stamp'), field: msg('Form field'),
+  link: msg('Link'),
   other: msg('Mark from another app'),
 };
 
@@ -63,6 +72,7 @@ const MARKUP_KINDS: { label: string; value: MarkupKind; icon: string }[] = [
   { label: msg('Highlight'), value: 'highlight', icon: 'highlighter' },
   { label: msg('Underline'), value: 'underline', icon: 'underline' },
   { label: msg('Strike out'), value: 'strike', icon: 'strikethrough' },
+  { label: msg('Squiggly'), value: 'squiggly', icon: 'waves' },
 ];
 
 const FIELD_KINDS: { label: string; value: FieldKind }[] = [
@@ -75,6 +85,8 @@ const SHAPES: { tool: Tool; label: string; icon: string }[] = [
   { tool: 'ellipse', label: msg('Ellipse'), icon: 'circle' },
   { tool: 'line', label: msg('Line'), icon: 'minus' },
   { tool: 'arrow', label: msg('Arrow'), icon: 'move-up-right' },
+  { tool: 'cloud', label: msg('Cloud'), icon: 'cloud' },
+  { tool: 'polygon', label: msg('Polygon'), icon: 'pentagon' },
 ];
 
 const WIDTHS = [0.5, 1, 2, 4, 8];
@@ -85,11 +97,15 @@ function groupForTool(tool: Tool): keyof ToolStyles | null {
     case 'highlight': return 'highlight';
     case 'rect':
     case 'ellipse': return 'shape';
+    case 'cloud': return 'shape';
     case 'line':
-    case 'arrow': return 'line';
+    case 'arrow':
+    case 'polygon': return 'line';
     case 'text':
-    case 'edit-text': return 'text';
+    case 'edit-text':
+    case 'callout': return 'text';
     case 'whiteout': return 'whiteout';
+    case 'shade': return 'whiteout';
     case 'redact': return 'redact';
     case 'note': return 'note';
     case 'stamp': return 'stamp';
@@ -161,12 +177,13 @@ export class Inspector {
     }
 
     const group = active ? styleGroupFor(active.annot.type) : groupForTool(tool);
-    if (group && active?.annot.type !== 'image') {
+    if (group && active?.annot.type !== 'image' && active?.annot.type !== 'link') {
       const values = active ? { ...editor.styles[group], ...(active.annot as object) } : editor.styles[group];
       parts.push(...this.controls(group, values as Record<string, unknown>));
     }
 
     if (active?.annot.type === 'field') parts.push(...this.fieldProperties(active.pageId, active.annot));
+    if (active?.annot.type === 'link') parts.push(...this.linkProperties(active.pageId, active.annot));
     if (!active && tool === 'crop') parts.push(this.section(msg('Crop'), h('div', { class: 'insp-actions' },
       this.actionButton('maximize-2', msg('Remove crop from this page'), () => this.run('uncrop-page')),
       this.actionButton('files', msg('Remove crop from all pages'), () => this.run('uncrop-all')),
@@ -273,13 +290,15 @@ export class Inspector {
       }
       case 'shape': {
         const fill = v.fill === null || v.fill === undefined ? 'none' : v.fill === '#ffffff' ? 'white' : 'tint';
+        // a cloud is an outline: there is nothing to fill, so it doesn't offer it
+        const outline = v.type === 'cloud' || this.editor.tool === 'cloud';
         return [
           this.section(msg('Outline'), this.swatches(INK_COLORS.slice(0, 7), v.color as string, (color) =>
-            this.apply('shape', { color, ...(fill === 'tint' ? { fill: tint(color) } : {}) }))),
+            this.apply('shape', { color, ...(fill === 'tint' && !outline ? { fill: tint(color) } : {}) }))),
           this.section(msg('Thickness'), this.widths(v.width as number, (width) => this.apply('shape', { width }))),
-          this.section(msg('Fill'), this.segmented(
+          ...(outline ? [] : [this.section(msg('Fill'), this.segmented(
             [{ label: t('None'), value: 'none' }, { label: t('White'), value: 'white' }, { label: t('Tint'), value: 'tint' }],
-            fill, (f) => this.apply('shape', { fill: f === 'none' ? null : f === 'white' ? '#ffffff' : tint(v.color as string) }))),
+            fill, (f) => this.apply('shape', { fill: f === 'none' ? null : f === 'white' ? '#ffffff' : tint(v.color as string) })))]),
         ];
       }
       case 'line':
@@ -303,8 +322,26 @@ export class Inspector {
             v.size as number, (size) => this.apply('eraser', { size }))) : null,
         ].filter((x): x is HTMLElement => !!x);
       }
-      case 'whiteout':
-        return [this.section(msg('Colour'), this.swatches(['#ffffff', '#f8f8f4', '#000000'], v.color as string, (color) => this.apply('whiteout', { color })))];
+      case 'shade':
+      case 'whiteout': {
+        // White-out lays a solid box; Shading lays a see-through one. Both are
+        // the same annotation, so the panel follows whichever tool is in hand.
+        const shade = this.editor.tool === 'shade' || v.opacity !== undefined;
+        // a selected box is restyled through its own pen: that is the group the
+        // editor updates the annotation in. Only the next box uses the shading pen.
+        const onAnnot = typeof v.type === 'string';
+        const shown = !onAnnot && shade ? { ...v, ...this.editor.styles.shade } : v;
+        const pick = (patch: { color?: string; opacity?: number }) =>
+          (onAnnot || !shade ? this.apply('whiteout', patch) : this.apply('shade', patch));
+        const pickColour = (color: string) => pick({ color });
+        const pickOpacity = (opacity: number) => pick({ opacity });
+        return [
+          this.section(msg('Colour'), this.swatches(SHADE_COLORS, shown.color as string, pickColour)),
+          this.section(msg('Opacity'), this.segmented(
+            [{ label: msg('25%'), value: 0.25 }, { label: msg('50%'), value: 0.5 }, { label: msg('75%'), value: 0.75 }, { label: msg('Solid'), value: 1 }],
+            (shown.opacity as number | undefined) ?? 1, pickOpacity)),
+        ];
+      }
       case 'redact':
         return [this.section(msg('Box colour'), this.swatches(['#000000', '#ffffff'], v.color as string, (color) => this.apply('redact', { color }), false))];
       case 'note':
@@ -317,6 +354,10 @@ export class Inspector {
         kinds.classList.add('two-rows');
         return [this.section(msg('Field type'), kinds)];
       }
+      case 'link':
+        // a link's border is the next step's work (link-dialog.ts); until then
+        // the panel shows the destination, which is the part that matters
+        return [];
     }
   }
 
@@ -339,6 +380,76 @@ export class Inspector {
       this.section(msg('Colour'), this.swatches(STAMP_COLORS, v.color as string, (color) => this.apply('stamp', { color }), false)),
       this.section(msg('Date'), h('label', { class: 'check' }, dated, t(' Add today’s date'))),
     ];
+  }
+
+  /**
+   * Where a link goes, and how it looks. The destination is changed in the
+   * same dialog that made it; the border is changed here, a click at a time.
+   */
+  private linkProperties(pageId: string, link: LinkAnnot): HTMLElement[] {
+    const doc = this.getDoc();
+    const pageNumber = (id: string) => {
+      const index = doc ? doc.pageIndex(id) : -1;
+      return index < 0 ? null : index + 1;
+    };
+    const where = h('p', { class: 'insp-note link-where' }, linkSummary(link.target, pageNumber));
+    const change = h('button', { class: 'btn small', type: 'button' }, icon('pencil'), t('Change…'));
+    change.addEventListener('click', () => void this.changeLink(pageId, link));
+
+    const border = link.border;
+    const thickness = this.segmented(
+      [0, 1, 2, 4].map((w) => ({ label: w === 0 ? t('None') : t('{w} pt', { w }), value: w })),
+      Math.round(border.width),
+      (width) => this.editor.setLinkBorder({ width }),
+    );
+    const style = this.segmented(
+      [{ label: msg('Solid'), value: 'solid' }, { label: msg('Dashed'), value: 'dashed' }, { label: msg('Underline'), value: 'underline' }] as { label: string; value: LinkBorder['style'] }[],
+      border.style,
+      (next) => this.editor.setLinkBorder({ style: next }),
+    );
+    const highlight = this.segmented(
+      [{ label: msg('None'), value: 'none' }, { label: msg('Invert'), value: 'invert' }, { label: msg('Outline'), value: 'outline' }, { label: msg('Inset'), value: 'inset' }] as { label: string; value: LinkBorder['highlight'] }[],
+      border.highlight,
+      (next) => this.editor.setLinkBorder({ highlight: next }),
+    );
+    const note = h('p', { class: 'field-hint' }, border.width > 0
+      ? t('A border shows on screen and on paper.')
+      : t('No border: the link shows only while the Link tool is in hand.'));
+    // a link outside the part of the page that is shown can never be clicked
+    const page = doc?.page(pageId);
+    const view = page ? doc!.viewBox(page) : null;
+    const outside = !!view && (link.x + link.w < view.x || link.x > view.x + view.w
+      || link.y + link.h < view.y || link.y > view.y + view.h);
+    const cropped = outside ? h('p', { class: 'field-hint' }, t('This link sits outside the part of the page that is shown, so it can’t be clicked. Remove the crop, or move the link back into view.')) : null;
+    return [
+      this.section(msg('Goes to'), where, h('div', { class: 'insp-actions' }, change), cropped),
+      this.section(msg('Border'), thickness, note, style, highlight,
+        this.swatches(['#1a73e8', '#1a1a1a', '#d93025', '#188038'], border.color, (color) => this.editor.setLinkBorder({ color }), false)),
+    ];
+  }
+
+  /** Opens Create Link again, on a link that is already there. */
+  private async changeLink(pageId: string, link: LinkAnnot) {
+    const doc = this.getDoc();
+    if (!doc) return;
+    const source = doc.sources.get(doc.mainSource);
+    const named = source ? await namedDestinationsIn(source.pdf) : [];
+    const here = doc.page(pageId);
+    const choice = await linkDialog({
+      title: t('Edit link'),
+      target: link.target,
+      border: link.border,
+      pages: doc.pages.map((p, i) => ({ id: p.id, label: t('Page {n}', { n: i + 1 }) })),
+      named,
+      where: null,
+      onPageId: here ? pageId : null,
+    });
+    if (!choice) return;
+    doc.setLinkTarget(pageId, link.id, choice.target);
+    if (JSON.stringify(choice.border) !== JSON.stringify(link.border)) {
+      this.editor.select({ pageId, id: link.id });
+      this.editor.setLinkBorder(choice.border);
+    }
   }
 
   /** Name, choices and "required" for a form field being designed. */
@@ -515,10 +626,16 @@ export class Inspector {
     const editor = this.editor;
     const doc = this.getDoc();
     const list = h('div', { class: 'insp-actions' });
-    if (a.type === 'text' || a.type === 'replace') {
+    if (a.type === 'text' || a.type === 'replace' || a.type === 'callout') {
       list.append(this.actionButton('pencil', msg('Edit text'), () => editor.editSelectedText(), { hint: t('Dbl-click') }));
     }
     if (a.type === 'image') {
+      list.append(this.actionButton('image-up', msg('Replace picture…'), () => {
+        if (!editor.selection) return;
+        void pickImage().then((dataUrl) => {
+          if (dataUrl) void editor.replaceSelectedImage(dataUrl);
+        });
+      }));
       list.append(this.actionButton('rotate-cw', msg('Rotate 90°'), () => {
         if (!doc || !editor.selection) return;
         // turn clockwise on screen, keeping the image centred in place
@@ -581,6 +698,7 @@ function toolFor(type: Annot['type']): Tool {
     case 'ink': return 'pen';
     case 'replace': return 'edit-text';
     case 'text': return 'text';
+    case 'callout': return 'callout';
     case 'highlight':
     case 'markup': return 'highlight';
     case 'whiteout': return 'whiteout';
@@ -589,6 +707,8 @@ function toolFor(type: Annot['type']): Tool {
     case 'line': return 'line';
     case 'arrow': return 'arrow';
     case 'ellipse': return 'ellipse';
+    case 'cloud': return 'cloud';
+    case 'poly': return 'polygon';
     case 'note': return 'note';
     case 'stamp': return 'stamp';
     case 'field': return 'field';

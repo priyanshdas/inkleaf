@@ -83,11 +83,13 @@
         <button class="rail-tool" data-tool="rect" data-shapes title="Shapes (R)"><i data-icon="shapes"></i><span>Shapes</span></button>
         <span class="rail-sep"></span>
         <button class="rail-tool" data-tool="whiteout" title="White-out (W)"><i data-icon="rectangle-horizontal"></i><span>White-out</span></button>
+        <button class="rail-tool" data-tool="shade" title="Shading (S)"><i data-icon="paint-bucket"></i><span>Shading</span></button>
         <button class="rail-tool" data-tool="redact" title="Redact (B)"><i data-icon="eye-off"></i><span>Redact</span></button>
         <button class="rail-tool" data-tool="eraser" title="Eraser (X)"><i data-icon="eraser"></i><span>Erase</span></button>
         <span class="rail-sep"></span>
         <button class="rail-tool" data-tool="note" title="Comment (N)"><i data-icon="message-square"></i><span>Comment</span></button>
         <button class="rail-tool" data-tool="stamp" title="Stamp (K)"><i data-icon="stamp"></i><span>Stamp</span></button>
+        <button class="rail-tool" data-tool="link" title="Link (I)"><i data-icon="link"></i><span>Link</span></button>
         <button class="rail-tool" data-tool="sign" title="Sign"><i data-icon="signature"></i><span>Sign</span></button>
         <button class="rail-tool" data-tool="image" title="Insert image"><i data-icon="image"></i><span>Image</span></button>
       </nav>
@@ -99,6 +101,7 @@
             <button class="side-tab" role="tab" data-side="pages" title="Pages"><i data-icon="files"></i><span id="sidebar-count" class="panel-count"></span></button>
             <button class="side-tab" role="tab" data-side="bookmarks" title="Bookmarks"><i data-icon="bookmark"></i></button>
             <button class="side-tab" role="tab" data-side="comments" title="Comments"><i data-icon="message-square"></i><span id="comment-count" class="panel-count"></span></button>
+            <button class="side-tab side-tab-search" role="tab" data-side="search" title="Search a folder"><i data-icon="search"></i></button>
           </div>
           <span class="spacer"></span>
           <span class="side-only" data-for="pages">
@@ -111,6 +114,7 @@
         </div>
         <div id="bookmarks" class="sidebar-scroll side-pane" data-for="bookmarks"></div>
         <div id="comments" class="sidebar-scroll side-pane" data-for="comments"></div>
+        <div id="search-pane" class="sidebar-scroll side-pane" data-for="search"></div>
       </aside>
 
       <section id="viewport" class="viewport needs-doc" data-tool="select" tabindex="-1">

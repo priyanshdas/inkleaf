@@ -165,6 +165,7 @@ export function modal(options: ModalOptions): Promise<string> {
     const close = async (value: string) => {
       if (value !== dismiss && options.validate && !(await options.validate(value))) return;
       modalStack.splice(modalStack.indexOf(self), 1);
+      backdrop.classList.add('closing');
       backdrop.classList.remove('show');
       // let clicks through while it fades out
       backdrop.style.pointerEvents = 'none';

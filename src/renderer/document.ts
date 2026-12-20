@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { scriptsOf } from './xfa/scripting';
 import { t } from '../shared/i18n';
-import { newId } from './geometry';
+import { downThePage, newId } from './geometry';
+import { fileLinksIn, isLink, sameLink } from './link-targets';
 import { loadPdf, PageInfo, PDFDocumentProxy, readPageInfo } from './pdf';
 import { hideDeleted, otherMarksIn } from './other-marks';
 import { readOwnMarks } from './own-marks';
-import type { Annot, Box, Decor, FormValue, NoteAnnot, OtherAnnot, OutlineItem, PageRef, Snapshot } from './types';
+import type { Annot, Box, Decor, FormValue, LinkAnnot, LinkTarget, NoteAnnot, OtherAnnot, OutlineItem, PageRef, Snapshot } from './types';
 
 export interface Source {
   id: string;
@@ -79,6 +80,10 @@ export class EditorDoc extends EventTarget {
   private adoptedMarks = new Set<string>();
   /** Other apps' marks as they were in the file, by page id (other-marks.ts). */
   private othersFound = new Map<string, OtherAnnot[]>();
+  /** Pages whose links were read back from the file (link-targets.ts): the exporter replaces them. */
+  private adoptedLinks = new Set<string>();
+  /** The file's own links as they were, by page id, so a deleted one can go on save. */
+  private linksFound = new Map<string, LinkAnnot[]>();
   private savedAt!: Snapshot;
   private openedAt!: Snapshot;
 
@@ -163,6 +168,94 @@ export class EditorDoc extends EventTarget {
     if (others.size) hideDeleted(source.pdf, () => this.deletedOthers());
     this.resetHistory();
     this.emit({ kind: 'all' });
+  }
+
+  /**
+   * Picks up the links already in the file, so they can be followed, edited
+   * and deleted like any made here. Called once after opening, like
+   * adoptExistingNotes: if anything's been edited by the time they're read,
+   * they're left exactly as they are in the file.
+   *
+   * A link the app cannot follow (a JavaScript action, a file to open, a
+   * destination that no longer resolves) is not picked up at all, and so is
+   * never rewritten.
+   */
+  async adoptExistingLinks() {
+    const source = this.sources.get(this.mainSource);
+    if (!source || this.history.length !== 1) return;
+    const found = await fileLinksIn(source.pdf, {
+      srcId: this.mainSource,
+      pages: this.state.pages,
+      place: (index, left, top) => {
+        const page = this.state.pages.find((p) => p.src === this.mainSource && p.index === index);
+        if (!page) return null;
+        const down = downThePage(this.viewBox(page), this.displayRotation(page), left, top);
+        return down === undefined ? { pageId: page.id } : { pageId: page.id, down };
+      },
+    });
+    if (this.history.length !== 1 || !found.size) return;
+
+    const annots = { ...this.state.annots };
+    const adopted = new Set(this.adoptedLinks);
+    for (const page of this.state.pages) {
+      const here = found.get(page.id);
+      if (!here?.length) continue;
+      const links = here.map((l): LinkAnnot => ({
+        id: newId('link'), type: 'link', ...l.box, target: l.target, border: l.border, fileRef: l.fileRef,
+      }));
+      annots[page.id] = [...(annots[page.id] ?? []), ...links];
+      this.linksFound.set(page.id, links);
+      adopted.add(page.id);
+    }
+    this.adoptedLinks = adopted;
+    this.state = { ...this.state, annots };
+    this.resetHistory();
+    this.emit({ kind: 'annots', pageIds: [...found.keys()] });
+  }
+
+  /** True when this page's links were read back in, so the saved file may replace them. */
+  hasAdoptedLinks(pageId: string): boolean {
+    return this.adoptedLinks.has(pageId);
+  }
+
+  /**
+   * Changes where a link goes. The link keeps its id, and if the file came
+   * with a different destination its own annotation is replaced on save.
+   */
+  setLinkTarget(pageId: string, id: string, target: LinkTarget) {
+    const link = this.annots(pageId).find((a) => a.id === id);
+    if (!link || link.type !== 'link') return;
+    this.updateAnnot(pageId, { ...link, target });
+    this.commit();
+  }
+
+  /**
+   * The file's own links on one page that are no longer there, or that have
+   * been changed: deleted, or edited into a link of ours. They are taken out
+   * of the page on save, and a changed one is written again in its place.
+   */
+  deletedLinksOn(pageId: string): LinkAnnot[] {
+    const found = this.linksFound.get(pageId);
+    if (!found?.length) return [];
+    const present = new Map<string, LinkAnnot>();
+    for (const a of this.annots(pageId)) {
+      if (isLink(a) && a.fileRef) present.set(a.fileRef, a);
+    }
+    return found.filter((original) => {
+      const now = original.fileRef ? present.get(original.fileRef) : undefined;
+      return !now || !sameLink(now, original);
+    });
+  }
+
+  /**
+   * True when a link on the page is ours to write: made here, or changed from
+   * the one the file came with. A link still exactly as the file had it is
+   * left alone, so another app's annotation is never rewritten for nothing.
+   */
+  linkNeedsWriting(pageId: string, link: LinkAnnot): boolean {
+    if (!link.fileRef) return true;
+    const original = this.linksFound.get(pageId)?.find((a) => a.fileRef === link.fileRef);
+    return !original || !sameLink(link, original);
   }
 
   /** True when this page's InkLeaf marks were read back in, so the saved file redraws them. */
@@ -355,6 +448,15 @@ export class EditorDoc extends EventTarget {
     this.emit({ kind: 'annots', pageIds: [pageId] });
   }
 
+  /** Moves an annotation to the bottom of the stack on its page. */
+  sendToBack(pageId: string, id: string) {
+    const list = this.annots(pageId);
+    const target = list.find((a) => a.id === id);
+    if (!target) return;
+    this.state.annots[pageId] = [target, ...list.filter((a) => a.id !== id)];
+    this.emit({ kind: 'annots', pageIds: [pageId] });
+  }
+
   setForm(name: string, value: FormValue) {
     this.state.forms = { ...this.state.forms, [name]: value };
     this.emit({ kind: 'forms' });
@@ -426,7 +528,15 @@ export class EditorDoc extends EventTarget {
     const remove = new Set(ids);
     if (remove.size >= this.state.pages.length) throw new Error(t('A PDF needs at least one page.'));
     this.state.pages = this.state.pages.filter((p) => !remove.has(p.id));
-    for (const id of remove) delete this.state.annots[id];
+    // the links on those pages go with them, and so does every link that
+    // pointed at one: a link to a page that is gone has nowhere to go
+    const annots: Record<string, Annot[]> = { ...this.state.annots };
+    for (const id of remove) delete annots[id];
+    for (const [pageId, list] of Object.entries(annots)) {
+      const kept = list.filter((a) => !(isLink(a) && a.target.kind === 'page' && remove.has(a.target.pageId)));
+      if (kept.length !== list.length) annots[pageId] = kept;
+    }
+    this.state.annots = annots;
     this.emit({ kind: 'pages' });
     this.commit();
   }

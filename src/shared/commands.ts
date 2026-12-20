@@ -75,6 +75,9 @@ export const MENU: MenuSection[] = [
       'separator',
       { label: msg('Select All'), command: 'select-all', key: 'Mod+A' },
       { label: msg('Find…'), command: 'find', key: 'Mod+F' },
+      { label: msg('Search a Folder…'), command: 'search-folder', key: 'Mod+Shift+F' },
+      'separator',
+      { label: msg('Add Link'), command: 'link' },
     ],
   },
   {
@@ -132,6 +135,8 @@ export const MENU: MenuSection[] = [
     items: [
       { label: msg('Recognise Text (OCR)…'), command: 'ocr' },
       { label: msg('Compress…'), command: 'compress' },
+      { label: msg('Prepare to Send…'), command: 'prepare-to-send' },
+      { label: msg('Batch Steps…'), command: 'batch-steps' },
       { label: msg('Password Protect…'), command: 'protect' },
       { label: msg('Share Securely…'), command: 'secure-share' },
       { label: msg('My Receive Code…'), command: 'receive-code' },

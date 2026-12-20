@@ -36,6 +36,7 @@ export const HUB: { group: string; tools: HubTool[] }[] = [
     group: msg('Optimize'),
     tools: [
       { title: msg('Compress PDF'), detail: msg('Make the file smaller.'), icon: 'file-archive', command: 'compress' },
+      { title: msg('Batch steps'), detail: msg('Run the same steps on every PDF in a folder.'), icon: 'list-ordered', command: 'batch-steps', standalone: true },
       { title: msg('Repair PDF'), detail: msg('Rescue a damaged file.'), icon: 'wrench', command: 'repair', standalone: true },
       { title: msg('OCR PDF'), detail: msg('Make scanned text searchable.'), icon: 'scan-text', command: 'ocr' },
       { title: msg('Enhance PDF'), detail: msg('Sharper, clearer scans and faded pages.'), icon: 'contrast', command: 'enhance' },
@@ -71,6 +72,7 @@ export const HUB: { group: string; tools: HubTool[] }[] = [
       { title: msg('Repeated parts'), detail: msg('Hide or lighten what’s on every page, like a header band.'), icon: 'layers', command: 'repeated-parts' },
       { title: msg('Edit PDF'), detail: msg('Change the text that’s already there.'), icon: 'square-pen', command: 'edit-text' },
       { title: msg('PDF forms'), detail: msg('Add fields people can fill in.'), icon: 'text-cursor', command: 'form-builder' },
+      { title: msg('Links'), detail: msg('Make words or a box open a page, a web address or an email.'), icon: 'link', command: 'link' },
     ],
   },
   {
@@ -79,6 +81,7 @@ export const HUB: { group: string; tools: HubTool[] }[] = [
       { title: msg('Unlock PDF'), detail: msg('Remove a password you know.'), icon: 'lock-open', command: 'unlock', standalone: true },
       { title: msg('Protect PDF'), detail: msg('Add a password.'), icon: 'shield-check', command: 'protect' },
       { title: msg('Share securely'), detail: msg('Lock it with a code, or to one person’s device.'), icon: 'qr-code', command: 'secure-share' },
+      { title: msg('Prepare to Send'), detail: msg('A copy with the comments flattened and the sender’s details taken out.'), icon: 'send', command: 'prepare-to-send' },
       { title: msg('My receive code'), detail: msg('Let people lock PDFs just for you.'), icon: 'key-round', command: 'receive-code', standalone: true },
       { title: msg('Receive a file'), detail: msg('Enter or scan a pickup code someone gave you.'), icon: 'download', command: 'receive-file', standalone: true },
       { title: msg('Sign PDF'), detail: msg('Draw, type or add your signature.'), icon: 'signature', command: 'sign' },

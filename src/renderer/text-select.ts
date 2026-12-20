@@ -401,11 +401,18 @@ function joinLines(rects: DOMRect[]): DOMRect[] {
 
 /** Marks the selected words: set by the editor (see Editor.markSelectedText). */
 let markHook: ((kind: MarkupKind) => void) | null = null;
+/** Shades the selected words; set by the editor (see Editor.shadeSelectedText). */
+let shadeHook: (() => boolean) | null = null;
 /** Called when a selection is finished; true if it was used up (the Highlight tool marks it at once). */
 let selectedHook: (() => boolean) | null = null;
 export function onTextMarks(mark: (kind: MarkupKind) => void, selected: () => boolean) {
   markHook = mark;
   selectedHook = selected;
+}
+
+/** Told when the bar's Shade button is pressed. */
+export function onShadeSelection(shade: () => boolean) {
+  shadeHook = shade;
 }
 
 // --- the little Copy bar a touch selection gets ------------------------------------------------
@@ -432,6 +439,14 @@ function showCopyBar() {
       markHook?.(kind);
     },
   }, icon(iconName));
+  const act = (label: string, iconName: string, run: () => void) => h('button', {
+    type: 'button', title: label, 'aria-label': label, class: 'copy-bar-mark',
+    onpointerdown: keep, onmousedown: keep,
+    onclick: () => {
+      hideCopyBar();
+      run();
+    },
+  }, icon(iconName));
   bar = h('div', { class: 'copy-bar', role: 'toolbar', 'aria-label': t('Selected text') },
     h('button', {
       type: 'button',
@@ -446,7 +461,9 @@ function showCopyBar() {
     }, icon('copy'), t('Copy')),
     markHook ? mark('highlight', t('Highlight'), 'highlighter') : null,
     markHook ? mark('underline', t('Underline'), 'underline') : null,
-    markHook ? mark('strike', t('Strike out'), 'strikethrough') : null);
+    markHook ? mark('strike', t('Strike out'), 'strikethrough') : null,
+    markHook ? mark('squiggly', t('Squiggly'), 'waves') : null,
+    shadeHook ? act(t('Shade'), 'paint-bucket', () => shadeHook?.()) : null);
   document.body.append(bar);
   // above the words if there's room, otherwise below them
   const height = bar.offsetHeight;

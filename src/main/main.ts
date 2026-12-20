@@ -4,6 +4,8 @@ import { app, clipboard, nativeImage, safeStorage, BrowserWindow, dialog, ipcMai
 import os from 'node:os';
 import tls from 'node:tls';
 import fs from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { safeLink } from './safe-link';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -107,6 +109,11 @@ interface WindowContext {
   win: BrowserWindow;
   /** Paths this window may overwrite: ones the user opened or picked in Save As. */
   allowedPaths: Set<string>;
+  /** Folders picked for a folder search, and the PDFs found in them: the only ones it may list and read. */
+  searchFolders: Set<string>;
+  searchFiles: Set<string>;
+  /** The batch run in progress: the files it may read and the folder it writes into. */
+  batch: { files: Set<string>; folder: string; out: string | null } | null;
   hasDocument: boolean;
   dirty: boolean;
   dirtyCount: number;
@@ -255,6 +262,9 @@ function createWindow(fileToOpen?: OpenedFile): BrowserWindow {
   const ctx: WindowContext = {
     win,
     allowedPaths: new Set(),
+    searchFolders: new Set(),
+    searchFiles: new Set(),
+    batch: null,
     hasDocument: false,
     dirty: false,
     dirtyCount: 0,
@@ -703,6 +713,185 @@ function registerIpc() {
     return { files, failed };
   });
 
+  // --- searching a folder of PDFs (brought over from ASDW22A's fork) ---------------------------
+
+  /** The PDFs in a folder, subfolders included, up to 5000 of them. */
+  const listFolder = async (ctx: WindowContext, folder: string) => {
+    const files: { path: string; name: string; size: number; mtime: number }[] = [];
+    const walk = async (dir: string, depth: number) => {
+      if (depth > 12 || files.length >= 5000) return;
+      let entries: import('node:fs').Dirent[];
+      try {
+        entries = await fs.readdir(dir, { withFileTypes: true });
+      } catch {
+        return; // a folder it may not read is skipped, not fatal
+      }
+      for (const entry of entries) {
+        if (files.length >= 5000) return;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name.startsWith('.') || /^(node_modules|\$RECYCLE\.BIN|System Volume Information)$/i.test(entry.name)) continue;
+          await walk(full, depth + 1);
+        } else if (entry.isFile() && /\.pdf$/i.test(entry.name)) {
+          try {
+            const stat = await fs.stat(full);
+            ctx.searchFiles.add(full);
+            files.push({ path: full, name: entry.name, size: stat.size, mtime: Math.round(stat.mtimeMs) });
+          } catch {
+            // gone between the listing and the stat
+          }
+        }
+      }
+    };
+    const exists = await fs.stat(folder).then((s) => s.isDirectory()).catch(() => false);
+    if (exists) await walk(folder, 0);
+    return { folder, files, exists };
+  };
+
+  ipcMain.handle('folder:list', async (event) => {
+    const ctx = contextFor(event.sender);
+    const picked = await dialog.showOpenDialog(ctx.win, {
+      title: t('Choose a folder to search'),
+      properties: ['openDirectory'],
+      defaultPath: openFolder(),
+    });
+    if (picked.canceled || !picked.filePaths[0]) return null;
+    const folder = path.resolve(picked.filePaths[0]);
+    ctx.searchFolders.add(folder);
+    return listFolder(ctx, folder);
+  });
+
+  // listing it again for a later search: only a folder the person picked in this window
+  ipcMain.handle('folder:scan', async (event, folder: unknown) => {
+    const ctx = contextFor(event.sender);
+    const wanted = path.resolve(String(folder));
+    if (!ctx.searchFolders.has(wanted)) throw new Error('Not a folder picked for searching');
+    return listFolder(ctx, wanted);
+  });
+
+  // reading one of the files a listing found, and nothing else
+  ipcMain.handle('folder:read', async (event, file: unknown) => {
+    const ctx = contextFor(event.sender);
+    const wanted = path.resolve(String(file));
+    if (!ctx.searchFiles.has(wanted)) throw new Error('Not a file from the folder being searched');
+    return new Uint8Array(await fs.readFile(wanted));
+  });
+
+  /**
+   * The text of a folder's pages, so a second search of it doesn't read every
+   * file again. One file per folder in the app's own data folder, newest 20 kept.
+   */
+  const searchIndexDir = () => path.join(app.getPath('userData'), 'Folder Index');
+  const searchIndexFile = (folder: string) => path.join(searchIndexDir(), `${createHash('sha1').update(folder).digest('hex').slice(0, 16)}.json`);
+  const pruneSearchIndex = async () => {
+    try {
+      const names = (await fs.readdir(searchIndexDir())).filter((n) => n.endsWith('.json'));
+      if (names.length <= 20) return;
+      const stats = await Promise.all(names.map(async (n) => ({ n, t: (await fs.stat(path.join(searchIndexDir(), n))).mtimeMs })));
+      stats.sort((a, b) => b.t - a.t);
+      for (const old of stats.slice(20)) await fs.rm(path.join(searchIndexDir(), old.n), { force: true });
+    } catch {
+      // a cache it can't prune is still a cache it can read
+    }
+  };
+  ipcMain.handle('search:index-read', async (event, folder: unknown) => {
+    const wanted = path.resolve(String(folder));
+    if (!contextFor(event.sender).searchFolders.has(wanted)) return null;
+    try {
+      return await fs.readFile(searchIndexFile(wanted), 'utf8');
+    } catch {
+      return null;
+    }
+  });
+  ipcMain.handle('search:index-write', async (event, folder: unknown, json: unknown) => {
+    const wanted = path.resolve(String(folder));
+    if (!contextFor(event.sender).searchFolders.has(wanted)) return;
+    const text = String(json);
+    if (text.length > 40 * 1024 * 1024) return; // a folder too big to keep, not an error
+    try {
+      await fs.mkdir(searchIndexDir(), { recursive: true });
+      await fs.writeFile(searchIndexFile(wanted), text);
+      await pruneSearchIndex();
+    } catch {
+      // the index only saves time; losing it loses no answers
+    }
+  });
+  ipcMain.handle('search:index-clear', async () => {
+    await fs.rm(searchIndexDir(), { recursive: true, force: true }).catch(() => undefined);
+  });
+
+  // --- batch steps (brought over from ASDW22A's fork) ----------------------------------------
+  //
+  // A list of steps is one small JSON file in the app's own data folder. A run
+  // reads only the PDFs in the folder the person picked, and writes only into a
+  // new folder beside it, named after both: the inputs are never written to.
+
+  const macrosDir = () => path.join(app.getPath('userData'), 'Batch Steps');
+  const macroFile = (id: unknown) => path.join(macrosDir(), `${String(id).replace(/[^\w-]+/g, '_').slice(0, 80) || 'steps'}.json`);
+  ipcMain.handle('macros:list', async () => {
+    let names: string[] = [];
+    try {
+      names = (await fs.readdir(macrosDir())).filter((n) => n.endsWith('.json')).sort();
+    } catch {
+      return [];
+    }
+    const out: string[] = [];
+    for (const name of names) {
+      // a file that can't be read is left where it is, not deleted
+      const text = await fs.readFile(path.join(macrosDir(), name), 'utf8').catch(() => null);
+      if (text && text.length < 1024 * 1024) out.push(text);
+    }
+    return out;
+  });
+  ipcMain.handle('macros:write', async (_event, id: unknown, json: unknown) => {
+    const text = String(json);
+    if (text.length > 1024 * 1024) throw new Error(t('That list of steps is too large to keep.'));
+    await fs.mkdir(macrosDir(), { recursive: true });
+    await writeFileSafely(macroFile(id), Buffer.from(text, 'utf8'));
+  });
+  ipcMain.handle('macros:delete', async (_event, id: unknown) => {
+    await fs.rm(macroFile(id), { force: true });
+  });
+
+  ipcMain.handle('batch:pick-folder', async (event) => {
+    const ctx = contextFor(event.sender);
+    const picked = await dialog.showOpenDialog(ctx.win, {
+      title: t('Choose the folder of PDFs to run the steps on'),
+      properties: ['openDirectory'],
+      defaultPath: openFolder(),
+    });
+    if (picked.canceled || !picked.filePaths[0]) return null;
+    const folder = path.resolve(picked.filePaths[0]);
+    const listed = await listFolder(ctx, folder);
+    ctx.batch = { files: new Set(listed.files.map((f) => f.path)), folder, out: null };
+    return listed;
+  });
+  ipcMain.handle('batch:read', async (event, file: unknown) => {
+    const batch = contextFor(event.sender).batch;
+    const wanted = path.resolve(String(file));
+    if (!batch?.files.has(wanted)) throw new Error('Not a file from the folder being run');
+    return new Uint8Array(await fs.readFile(wanted));
+  });
+  // the output folder: "<folder> (<name of the steps>)" beside the folder, or "(2)", "(3)"… if that's taken
+  ipcMain.handle('batch:start', async (event, name: unknown) => {
+    const batch = contextFor(event.sender).batch;
+    if (!batch) throw new Error('Choose a folder first');
+    const label = safeFileName(String(name)).replace(/\.pdf$/i, '').slice(0, 60) || 'Batch';
+    const base = path.join(path.dirname(batch.folder), `${path.basename(batch.folder)} (${label})`);
+    let out = base;
+    for (let n = 2; existsSync(out); n++) out = `${base} (${n})`;
+    await fs.mkdir(out, { recursive: true });
+    batch.out = out;
+    return out;
+  });
+  ipcMain.handle('batch:write', async (event, name: unknown, data: unknown) => {
+    const batch = contextFor(event.sender).batch;
+    if (!batch?.out) throw new Error('No batch run is under way');
+    const target = path.join(batch.out, safeFileName(path.basename(String(name))));
+    if (path.dirname(target) !== batch.out || batch.files.has(target)) throw new Error(t('A batch run never writes over the files it was given.'));
+    await writeFileSafely(target, data as Uint8Array);
+  });
+
   ipcMain.handle('file:open-path', async (event, filePath: string) => {
     const ctx = contextFor(event.sender);
     const file = await readPdf(String(filePath));
@@ -1092,13 +1281,19 @@ function registerIpc() {
 
   ipcMain.on('app:open-external', (_event, url: string) => {
     const link = String(url);
-    // web pages; besides those, only InkLeaf's own review page in the Store
-    // app (Store version), and a new email in the person's email app (a
-    // share, or a form's "email this form" button they agreed to): only
-    // ever a draft, which they send themselves
+    // InkLeaf's own review page in the Store app (Store version), and a new
+    // email in the person's email app (a share, or a form's "email this form"
+    // button they agreed to): only ever a draft, which they send themselves
     const review = storeVersion() && /^ms-windows-store:\/\/review\/\?ProductId=[A-Z0-9]{12}$/.test(link);
     const email = link.length < 2000 && /^mailto:[A-Za-z0-9._%+@,-]*\?subject=[^&\s"<>]*&body=[^&\s"<>]*$/i.test(link);
-    if (/^https:\/\//i.test(link) || review || email) shell.openExternal(link);
+    if (review || email) {
+      shell.openExternal(link);
+      return;
+    }
+    // anything else is a link in a PDF: a web page or a new email, nothing
+    // else, however the document phrases it (safe-link.ts)
+    const safe = safeLink(link);
+    if (safe) shell.openExternal(safe);
   });
 
   // A picture on the system clipboard, for pasting onto a page: a copied

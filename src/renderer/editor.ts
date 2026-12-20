@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { clearPageText, holdToSelect, onTextMarks, selectedLines, selectWordAt, startTextSelect } from './text-select';
+import { clearPageText, holdToSelect, onShadeSelection, onTextMarks, selectedLines, selectWordAt, startTextSelect } from './text-select';
 import type { EditorDoc } from './document';
 import { annotBounds, clockwiseDegrees, dragHandle, handlesFor, hitTest, inkStrokes, moveAnnot, newId, normBox, Point, rubOut, strokeAt, tidyStroke, turnHandle, turnImage, withStrokes } from './geometry';
-import { turnGuide } from './render';
+import { linkLook, turnGuide } from './render';
 import { DEFAULT_STYLES, LINE_COLOUR, loadStyles, saveStyles, ToolStyles } from './styles';
 import { TextEditor } from './text-editor';
 import { originalFamily, replacementFor, runAt, runBox, textRuns, within } from './text-finder';
 import { lineWidth } from './fonts';
-import type { Annot, Box, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool } from './types';
+import type { Annot, Box, CalloutAnnot, FieldAnnot, FieldKind, ImageAnnot, InkAnnot, InkStroke, LinkBorder, MarkupAnnot, MarkupKind, NoteAnnot, StampAnnot, TextAnnot, Tool, WhiteoutAnnot } from './types';
 import { isModalOpen } from './ui';
+import { isMobile } from '../shared/platform';
 import type { PageView, Viewer } from './viewer';
 import { setWatermark, Watermark } from './watermark';
 
@@ -21,7 +22,8 @@ type Drag =
   | { kind: 'box'; view: PageView; id: string; start: Point }
   | { kind: 'line'; view: PageView; id: string; start: Point }
   | { kind: 'erase'; view: PageView; erased: number }
-  | { kind: 'crop'; view: PageView; start: Point; el: HTMLDivElement };
+  | { kind: 'crop'; view: PageView; start: Point; el: HTMLDivElement }
+  | { kind: 'linkbox'; view: PageView; start: Point; el: HTMLDivElement };
 
 /** Who new comments are from; set in the comments panel. */
 export function commentAuthor(): string {
@@ -36,6 +38,10 @@ export function commentAuthor(): string {
 const FIELD_SIZES: Record<FieldKind, [number, number]> = {
   text: [170, 22], multiline: [220, 64], checkbox: [14, 14], dropdown: [150, 22],
 };
+/** A link made with a click rather than a drag: about a line of text. */
+const DEFAULT_LINK_WIDTH = 180;
+const DEFAULT_LINK_HEIGHT = 18;
+
 const FIELD_NAMES: Record<FieldKind, string> = {
   text: 'Text', multiline: 'Comments', checkbox: 'Check', dropdown: 'Choice',
 };
@@ -50,7 +56,7 @@ export interface Placement {
   then: Tool;
 }
 
-const BOX_TOOLS = new Set<Tool>(['highlight', 'rect', 'ellipse', 'whiteout', 'redact', 'field']);
+const BOX_TOOLS = new Set<Tool>(['highlight', 'rect', 'ellipse', 'cloud', 'whiteout', 'shade', 'redact', 'field']);
 /** A pen stroke started within this long (ms) of the last one, close to it, joins it as one mark. */
 const JOIN_MS = 1500;
 
@@ -79,6 +85,8 @@ export class Editor extends EventTarget {
   canUseTool: (tool: Tool) => boolean = () => true;
 
   private drag: Drag | null = null;
+  /** A polygon being drawn: the page and mark it lives in, and the corners so far. */
+  private polygon: { pageId: string; id: string; points: Point[] } | null = null;
   private spaceDown = false;
   /** The last handwriting mark and when its last stroke ended, so the next stroke close by can join it. */
   private lastInk: { pageId: string; id: string; at: number } | null = null;
@@ -101,7 +109,7 @@ export class Editor extends EventTarget {
     this.text.onStarted = () => this.dispatchEvent(new CustomEvent('selectionchange'));
     this.text.onStyleKey = (name) => {
       const a = this.activeAnnot()?.annot;
-      if (a && (a.type === 'text' || a.type === 'replace')) this.applyStyle('text', { [name]: !a[name] });
+      if (a && (a.type === 'text' || a.type === 'replace' || a.type === 'callout')) this.applyStyle('text', { [name]: !a[name] });
     };
     this.attach();
     onTextMarks((kind) => this.markSelectedText(kind), () => {
@@ -109,6 +117,7 @@ export class Editor extends EventTarget {
       if (this.tool !== 'highlight') return false;
       return this.markSelectedText('highlight');
     });
+    onShadeSelection(() => this.shadeSelectedText());
   }
 
   /**
@@ -138,6 +147,37 @@ export class Editor extends EventTarget {
       };
       doc.addAnnot(view.ref.id, annot);
       last = { pageId: view.ref.id, id: annot.id };
+    }
+    if (!last) return false;
+    doc.commit();
+    clearPageText();
+    this.select(last);
+    return true;
+  }
+
+  /**
+   * Shades the selected words: a see-through box over each line of them, in the
+   * Shading tool's colour, so the page still shows through and the words stay
+   * readable. One box per line, so a selection down a paragraph follows the
+   * words instead of squaring off the gaps beside them.
+   */
+  shadeSelectedText(): boolean {
+    const doc = this.doc;
+    if (!doc || !this.canUseTool('shade')) return false;
+    const { color, opacity } = this.styles.shade;
+    let last: { pageId: string; id: string } | null = null;
+    for (const { page, lines } of selectedLines()) {
+      const view = this.viewer.viewAt(page);
+      if (!view?.viewport) continue;
+      for (const r of lines) {
+        const [x0, y0] = this.viewer.toUser(view, r.left, r.top);
+        const [x1, y1] = this.viewer.toUser(view, r.right, r.bottom);
+        const box = normBox(x0, y0, x1, y1);
+        if (box.w <= 0.5 || box.h <= 0.5) continue;
+        const annot: WhiteoutAnnot = { id: newId('sh'), type: 'whiteout', color, opacity, ...box };
+        doc.addAnnot(view.ref.id, annot);
+        last = { pageId: view.ref.id, id: annot.id };
+      }
     }
     if (!last) return false;
     doc.commit();
@@ -181,6 +221,8 @@ export class Editor extends EventTarget {
   // --- tool & selection --------------------------------------------------------
 
   setTool(tool: Tool) {
+    // leaving the Polygon tool keeps the corners placed so far
+    if (this.polygon && tool !== 'polygon') this.finishPolygon(false);
     if (!this.canUseTool(tool)) {
       this.dispatchEvent(new CustomEvent<Tool>('locked', { detail: tool }));
       return;
@@ -188,12 +230,29 @@ export class Editor extends EventTarget {
     if (this.text.active) this.text.finish();
     if (tool !== 'image' && tool !== 'sign') this.cancelPlacement();
     if (tool !== 'select') this.select(null);
+    const wasLink = this.tool === 'link';
     this.tool = tool;
+    // every link box shows while the Link tool is in hand: a link with no
+    // border is invisible otherwise, and nobody can check what they can't see
+    linkLook.tool = tool === 'link';
+    if (linkLook.tool || wasLink) this.viewer.redraw();
     this.viewer.container.dataset.tool = tool;
     this.viewer.setTextSelectable(tool === 'select' || tool === 'highlight');
     if (tool !== 'select') clearPageText();
     this.clearHover();
     this.dispatchEvent(new CustomEvent('toolchange'));
+  }
+
+  /**
+   * Follows the link under the pointer, if there is one: the app decides where
+   * it goes (a page here, or out to a browser), so this only says which link.
+   */
+  private openLinkAt(view: PageView, ux: number, uy: number): boolean {
+    const link = this.topmostAt(view, ux, uy, (a) => a.type === 'link');
+    if (!link) return false;
+    this.select({ pageId: view.ref.id, id: link.id });
+    this.dispatchEvent(new CustomEvent<{ pageId: string; id: string }>('link-open', { detail: { pageId: view.ref.id, id: link.id } }));
+    return true;
   }
 
   select(selection: Selection | null) {
@@ -245,6 +304,24 @@ export class Editor extends EventTarget {
       }
     }
     this.dispatchEvent(new CustomEvent('stylechange'));
+  }
+
+  /**
+   * Changes how a selected link looks. Its border lives in one object on the
+   * link, so it is not spread over the mark the way a colour is; and the same
+   * choice becomes the border of the next link made.
+   */
+  setLinkBorder(patch: Partial<LinkBorder>): boolean {
+    const doc = this.doc;
+    const active = this.activeAnnot();
+    if (!doc || active?.annot.type !== 'link') return false;
+    Object.assign(this.styles.link, patch);
+    saveStyles(this.styles);
+    const link = active.annot;
+    doc.updateAnnot(active.pageId, { ...link, border: { ...link.border, ...patch } });
+    doc.commit();
+    this.dispatchEvent(new CustomEvent('stylechange'));
+    return true;
   }
 
   resetStyles() {
@@ -315,6 +392,11 @@ export class Editor extends EventTarget {
 
   // --- deleting, copying -----------------------------------------------------------
 
+  /** Whether a copied mark is waiting to be pasted (the mark menu greys Paste out when not). */
+  get canPaste() {
+    return !!this.clipboard;
+  }
+
   deleteSelected() {
     const doc = this.doc;
     if (!doc || !this.selection) return false;
@@ -363,8 +445,26 @@ export class Editor extends EventTarget {
     return true;
   }
 
-  nudge(dxPx: number, dyPx: number) {
+  /**
+   * Swaps the picture in the selected image mark for another one, leaving the
+   * box exactly where it was, so a replaced picture keeps its place on the page.
+   */
+  async replaceSelectedImage(dataUrl: string): Promise<boolean> {
     const doc = this.doc;
+    const at = this.selection;
+    if (!doc || !at) return false;
+    const annot = doc.annots(at.pageId).find((a) => a.id === at.id);
+    if (!annot || annot.type !== 'image') return false;
+    const asset = await doc.addAsset(dataUrl);
+    // a turned picture no longer says its own shape through the box, so keep the ratio
+    const ratio = annot.angle % 90 !== 0 ? asset.width / asset.height : undefined;
+    doc.updateAnnot(at.pageId, { ...annot, asset: asset.id, ratio });
+    doc.commit();
+    this.select(at);
+    return true;
+  }
+
+  nudge(dxPx: number, dyPx: number) {    const doc = this.doc;
     const a = this.selectedAnnot();
     const view = this.selection && this.viewer.views.get(this.selection.pageId);
     if (!doc || !a || a.type === 'other' || !view?.viewport) return;
@@ -403,9 +503,22 @@ export class Editor extends EventTarget {
     root.addEventListener('pointercancel', () => this.cancelDrag());
     root.addEventListener('dblclick', (e) => this.onDoubleClick(e));
     // a held finger selects words our way (text-select.ts); the phone's own
-    // long-press menu and selection handles would fight it
+    // long-press menu and selection handles would fight it. On a computer a
+    // right-click on a mark picks it and asks app.ts for its menu; the page
+    // and the page list have no menu of their own yet.
     root.addEventListener('contextmenu', (e) => {
       if ((e.target as HTMLElement).closest('.page-text')) e.preventDefault();
+      if (isMobile()) return;
+      const view = this.viewer.viewAt(e.target);
+      if (!view?.viewport || !this.doc) return;
+      const [ux, uy] = this.viewer.toUser(view, e.clientX, e.clientY);
+      const hit = this.topmostAt(view, ux, uy);
+      if (!hit) return;
+      e.preventDefault();
+      this.select({ pageId: view.ref.id, id: hit.id });
+      this.dispatchEvent(new CustomEvent('mark-menu', {
+        detail: { pageId: view.ref.id, id: hit.id, clientX: e.clientX, clientY: e.clientY },
+      }));
     });
     root.addEventListener('pointerleave', () => {
       this.clearHover();
@@ -544,10 +657,18 @@ export class Editor extends EventTarget {
     const tool: Tool = penEraser ? 'eraser' : this.tool;
     switch (tool) {
       case 'hand':
+        // the Hand tool is how a link is followed, the way it is in a reader:
+        // dragging still moves the page, a click on a link opens it
+        if (this.openLinkAt(view, ux, uy)) return;
         this.startPan(e);
         return;
 
       case 'select': {
+        // Ctrl (or Cmd) turns a click into "go there", whatever is selected
+        if ((e.ctrlKey || e.metaKey) && this.openLinkAt(view, ux, uy)) {
+          e.preventDefault();
+          return;
+        }
         const turn = this.turnHandleAt(view, e.clientX, e.clientY);
         if (turn) {
           const [px, py] = this.viewer.local(view, e.clientX, e.clientY);
@@ -636,6 +757,19 @@ export class Editor extends EventTarget {
         return;
       }
 
+      case 'callout': {
+        // press on an existing callout to type in it again
+        const existing = this.topmostAt(view, ux, uy, (a) => a.type === 'callout');
+        if (existing) {
+          this.pressText(view, existing, ux, uy, capture);
+          return;
+        }
+        if (wasEditing) return; // that click just closed the editor
+        this.newCalloutAt(view, e.clientX, e.clientY);
+        e.preventDefault();
+        return;
+      }
+
       case 'text': {
         // the selected box's ends make it wider or narrower
         const handle = this.handleAt(view, e.clientX, e.clientY);
@@ -646,7 +780,7 @@ export class Editor extends EventTarget {
           return;
         }
         // press on a text box: drag moves it, a plain click types in it
-        const existing = this.topmostAt(view, ux, uy, (a) => a.type === 'text' || a.type === 'replace');
+        const existing = this.topmostAt(view, ux, uy, (a) => a.type === 'text' || a.type === 'replace' || a.type === 'callout');
         if (existing) {
           this.pressText(view, existing, ux, uy, capture);
           return;
@@ -664,7 +798,7 @@ export class Editor extends EventTarget {
       case 'edit-text': {
         if (wasEditing) return;
         e.preventDefault();
-        const existing = this.topmostAt(view, ux, uy, (a) => a.type === 'text' || a.type === 'replace');
+        const existing = this.topmostAt(view, ux, uy, (a) => a.type === 'text' || a.type === 'replace' || a.type === 'callout');
         if (existing) {
           this.pressText(view, existing, ux, uy, capture);
           return;
@@ -730,6 +864,18 @@ export class Editor extends EventTarget {
         return;
       }
 
+      case 'link': {
+        // a box, drawn the way a crop box is, and the dialog comes when it is
+        // finished: nothing is added to the document until it says where to
+        const el = document.createElement('div');
+        el.className = 'link-rect';
+        view.overlay.append(el);
+        this.drag = { kind: 'linkbox', view, start: [ux, uy], el };
+        capture();
+        e.preventDefault();
+        return;
+      }
+
       case 'crop': {
         const el = document.createElement('div');
         el.className = 'crop-rect';
@@ -737,6 +883,29 @@ export class Editor extends EventTarget {
         this.drag = { kind: 'crop', view, start: [ux, uy], el };
         capture();
         e.preventDefault();
+        return;
+      }
+
+      case 'polygon': {
+        const poly = this.polygon;
+        if (poly) {
+          const [fx, fy] = poly.points[0];
+          const backToStart = poly.points.length >= 3 && Math.hypot(ux - fx, uy - fy) <= this.tolerance() * 1.5;
+          if (backToStart) {
+            this.finishPolygon(true);
+            return;
+          }
+          const points = [...poly.points, [ux, uy] as Point];
+          this.polygon = { ...poly, points };
+          const mark = doc.annots(poly.pageId).find((a) => a.id === poly.id);
+          if (mark && mark.type === 'poly') doc.updateAnnot(poly.pageId, { ...mark, points });
+          return;
+        }
+        const style = this.styles.line;
+        const id = newId('poly');
+        doc.addAnnot(pageId, { id, type: 'poly', points: [[ux, uy]] as Point[], closed: false, color: style.color, width: style.width });
+        this.viewer.beginLive(pageId, id);
+        this.polygon = { pageId, id, points: [[ux, uy]] };
         return;
       }
 
@@ -771,10 +940,14 @@ export class Editor extends EventTarget {
         return { ...base, type: 'highlight', color: this.styles.highlight.color };
       case 'whiteout':
         return { ...base, type: 'whiteout', color: this.styles.whiteout.color };
+      case 'shade':
+        return { ...base, type: 'whiteout', color: this.styles.shade.color, opacity: this.styles.shade.opacity };
       case 'redact':
         return { ...base, type: 'redact', color: this.styles.redact.color };
       case 'ellipse':
         return { ...base, type: 'ellipse', ...this.styles.shape };
+      case 'cloud':
+        return { ...base, type: 'cloud', color: this.styles.shape.color, width: this.styles.shape.width };
       case 'field': {
         const kind = this.styles.field.kind;
         const field: FieldAnnot = { ...base, type: 'field', kind, name: this.fieldName(kind), options: kind === 'dropdown' ? ['Option 1', 'Option 2'] : [], required: false, angle: 0 };
@@ -783,6 +956,30 @@ export class Editor extends EventTarget {
       default:
         return { ...base, type: 'rect', ...this.styles.shape };
     }
+  }
+
+  /**
+   * Ends the polygon being drawn: closed joins the last corner to the first.
+   * Fewer than two corners is not a shape, so the mark is taken away again.
+   */
+  private finishPolygon(closed: boolean) {
+    const poly = this.polygon;
+    const doc = this.doc;
+    this.polygon = null;
+    if (!poly || !doc) return;
+    const mark = doc.annots(poly.pageId).find((a) => a.id === poly.id);
+    if (!mark || mark.type !== 'poly' || poly.points.length < 2) {
+      if (mark) doc.removeAnnot(poly.pageId, poly.id);
+      this.viewer.endLive();
+      doc.commit();
+      this.setTool('select');
+      return;
+    }
+    doc.updateAnnot(poly.pageId, { ...mark, closed });
+    this.viewer.endLive();
+    doc.commit();
+    this.setTool('select');
+    this.select({ pageId: poly.pageId, id: poly.id });
   }
 
   /** A name no other field in the document has yet: "Text 1", "Text 2"... */
@@ -989,6 +1186,7 @@ export class Editor extends EventTarget {
         // every sample, so a quick rub doesn't skip over strokes
         for (const ev of e.getCoalescedEvents?.() ?? [e]) this.eraseAt(view, ...this.viewer.toUser(view, ev.clientX, ev.clientY));
         break;
+      case 'linkbox':
       case 'crop': {
         const [ax, ay] = this.viewer.toLocal(view, drag.start[0], drag.start[1]);
         const [bx, by] = this.viewer.toLocal(view, ux, uy);
@@ -1001,7 +1199,7 @@ export class Editor extends EventTarget {
     }
   }
 
-  private onPointerUp(_e: PointerEvent) {
+  private onPointerUp(e: PointerEvent) {
     const doc = this.doc;
     const drag = this.drag;
     this.drag = null;
@@ -1010,8 +1208,21 @@ export class Editor extends EventTarget {
     if (!doc || !drag || drag.kind === 'pan') return;
     const pageId = drag.view.ref.id;
 
+    if (drag.kind === 'linkbox') {
+      drag.el.remove();
+      const [ux, uy] = this.viewer.toUser(drag.view, e.clientX, e.clientY);
+      let box = normBox(drag.start[0], drag.start[1], ux, uy);
+      if (box.w * this.viewer.scale < 4 || box.h * this.viewer.scale < 4) {
+        // a click with no drag makes a box the size of a line of text, the way
+        // a click with the form field tool does
+        box = { x: drag.start[0], y: drag.start[1] - DEFAULT_LINK_HEIGHT, w: DEFAULT_LINK_WIDTH, h: DEFAULT_LINK_HEIGHT };
+      }
+      this.dispatchEvent(new CustomEvent<{ pageId: string; box: Box }>('link-created', { detail: { pageId, box } }));
+      return;
+    }
+
     if (drag.kind === 'crop') {
-      const [ux, uy] = this.viewer.toUser(drag.view, _e.clientX, _e.clientY);
+      const [ux, uy] = this.viewer.toUser(drag.view, e.clientX, e.clientY);
       const box = normBox(drag.start[0], drag.start[1], ux, uy);
       if (box.w * this.viewer.scale < 12 || box.h * this.viewer.scale < 12) {
         drag.el.remove();
@@ -1080,7 +1291,7 @@ export class Editor extends EventTarget {
 
   cancelDrag() {
     turnGuide.active = false;
-    if (this.drag?.kind === 'crop') this.drag.el.remove();
+    if (this.drag?.kind === 'crop' || this.drag?.kind === 'linkbox') this.drag.el.remove();
     // a stroke the system interrupted keeps what was written so far
     else if (this.drag?.kind === 'ink') this.finishInk(this.drag);
     else if (this.drag && this.drag.kind !== 'pan') this.doc?.revert();
@@ -1101,13 +1312,28 @@ export class Editor extends EventTarget {
     this.text.start(view, annot, { isNew: true });
   }
 
+  /**
+   * A callout: the click is where the pointer touches, and the box floats up
+   * and to the left of it so the pointer has room to be seen.
+   */
+  private newCalloutAt(view: PageView, clientX: number, clientY: number) {
+    const doc = this.doc!;
+    const s = this.styles.text;
+    const angle = doc.displayRotation(view.ref);
+    const [tx, ty] = this.viewer.toUser(view, clientX, clientY);
+    const [ox, oy] = this.viewer.toUser(view, clientX - 150, clientY - s.size * this.viewer.scale * 3);
+    const annot: CalloutAnnot = { id: newId('cal'), type: 'callout', x: ox, y: oy, angle, text: '', tip: [tx, ty] as [number, number], ...s };
+    doc.addAnnot(view.ref.id, annot);
+    this.text.start(view, annot, { isNew: true });
+  }
+
   private onDoubleClick(e: MouseEvent) {
     if (this.tool !== 'select' || !this.doc || (e.target as HTMLElement).closest(TYPED_INTO)) return;
     const view = this.viewer.viewAt(e.target);
     if (!view?.viewport) return;
     const [ux, uy] = this.viewer.toUser(view, e.clientX, e.clientY);
-    const hit = this.topmostAt(view, ux, uy, (a) => a.type === 'text' || a.type === 'replace');
-    if (hit && (hit.type === 'text' || hit.type === 'replace')) {
+    const hit = this.topmostAt(view, ux, uy, (a) => a.type === 'text' || a.type === 'replace' || a.type === 'callout');
+    if (hit && (hit.type === 'text' || hit.type === 'replace' || hit.type === 'callout')) {
       this.select(null);
       this.text.start(view, hit);
       return;
@@ -1157,6 +1383,12 @@ export class Editor extends EventTarget {
       // a text box's handles only make it wider or narrower
       const sideways = onHandle && this.selectedAnnot()?.type === 'text';
       container.dataset.hover = onTurn ? 'turn' : sideways ? 'side' : onHandle ? 'handle' : onAnnot ? 'annot' : '';
+      return;
+    }
+
+    if (this.tool === 'hand' || this.tool === 'link') {
+      const onLink = !!this.topmostAt(view, ux, uy, (a) => a.type === 'link');
+      container.dataset.hover = onLink ? 'link' : '';
       return;
     }
 
@@ -1216,8 +1448,15 @@ export class Editor extends EventTarget {
       return;
     }
 
+    if (e.key === 'Enter' && this.polygon) {
+      this.finishPolygon(true);
+      e.preventDefault();
+      return;
+    }
+
     if (e.key === 'Escape') {
-      if (this.placement) this.setTool('select');
+      if (this.polygon) this.finishPolygon(false);
+      else if (this.placement) this.setTool('select');
       else if (this.selection) this.select(null);
       else if (this.tool !== 'select') this.setTool('select');
       return;
@@ -1270,14 +1509,17 @@ export function styleGroupFor(type: Annot['type']): keyof ToolStyles {
     case 'highlight':
     case 'markup': return 'highlight';
     case 'rect':
-    case 'ellipse': return 'shape';
+    case 'ellipse':
+    case 'cloud': return 'shape';
     case 'line':
-    case 'arrow': return 'line';
+    case 'arrow':
+    case 'poly': return 'line';
     case 'whiteout': return 'whiteout';
     case 'redact': return 'redact';
     case 'note': return 'note';
     case 'stamp': return 'stamp';
     case 'field': return 'field';
+    case 'link': return 'link';
     default: return 'text';
   }
 }
