@@ -5,3 +5,6 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    # only offer versions that have been out for at least two weeks
+    cooldown:
+      default-days: 14
