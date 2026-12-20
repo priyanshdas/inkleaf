@@ -364,7 +364,7 @@ export class Editor extends EventTarget {
     this.dispatchEvent(new CustomEvent('stylechange'));
   }
 
-  // --- the page's own objects (Edit object, E1) -----------------------------------
+  // --- the page's own objects (Edit object) ---------------------------------------
 
   /** The picked object, when it is on this page (the viewer draws its box). */
   objectSelectionFor(pageId: string): ObjectSelection | null {

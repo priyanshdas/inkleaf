@@ -180,7 +180,10 @@ const TABS: Tab[] = [
       {
         label: msg('Crop'),
         large: [{ label: msg('Crop pages'), icon: 'crop', command: 'crop' }],
-        small: [{ label: msg('Remove crop'), icon: 'maximize-2', command: 'uncrop-all' }],
+        small: [
+          { label: msg('By measurements'), icon: 'ruler', command: 'crop-exact' },
+          { label: msg('Remove crop'), icon: 'maximize-2', command: 'uncrop-all' },
+        ],
       },
       {
         label: msg('Scans'),

@@ -7,6 +7,7 @@
 import type { EditorDoc } from './document';
 import { measureText } from './fonts';
 import { rotateVec } from './geometry';
+import { inPageSet } from './page-range';
 import type { Band, Box, NumberStyle, PageRef, TextAlign, TextAnnot } from './types';
 
 /** Distance from the page edge to header, footer and page numbers, in points. */
@@ -77,31 +78,33 @@ export function decorTexts(doc: EditorDoc, ref: PageRef): TextAnnot[] {
   const values = { page: index + 1, total, file: doc.name };
 
   const band = (b: Band | null, where: 'header' | 'footer') => {
-    if (!b) return;
-    const y = where === 'header' ? MARGIN : ph - MARGIN;
+    if (!b || !inPageSet(b.pages, index, total)) return;
+    const edge = b.margin ?? MARGIN;
+    const colour = b.color ?? '#444444';
+    const y = where === 'header' ? edge : ph - edge;
     const valign = where === 'header' ? 'top' : 'bottom';
-    place(`${where}-l`, fill(b.left, values), b.size, '#444444', 1, { x: MARGIN, y }, 'left', valign);
-    place(`${where}-c`, fill(b.center, values), b.size, '#444444', 1, { x: pw / 2, y }, 'center', valign);
-    place(`${where}-r`, fill(b.right, values), b.size, '#444444', 1, { x: pw - MARGIN, y }, 'right', valign);
+    place(`${where}-l`, fill(b.left, values), b.size, colour, 1, { x: edge, y }, 'left', valign);
+    place(`${where}-c`, fill(b.center, values), b.size, colour, 1, { x: pw / 2, y }, 'center', valign);
+    place(`${where}-r`, fill(b.right, values), b.size, colour, 1, { x: pw - edge, y }, 'right', valign);
   };
   band(decor.header, 'header');
   band(decor.footer, 'footer');
 
   const numbers = decor.numbers;
-  if (numbers && !(numbers.skipFirst && index === 0)) {
+  if (numbers && !(numbers.skipFirst && index === 0) && inPageSet(numbers.pages, index, total)) {
     const n = numbers.start + index - (numbers.skipFirst ? 1 : 0);
     const shownTotal = total - (numbers.skipFirst ? 1 : 0) + numbers.start - 1;
     const x = numbers.align === 'left' ? MARGIN : numbers.align === 'right' ? pw - MARGIN : pw / 2;
     // keep clear of a header or footer on the same edge
     const sharing = numbers.vertical === 'top' ? decor.header : decor.footer;
-    const shift = sharing ? sharing.size * 1.6 : 0;
+    const shift = sharing && inPageSet(sharing.pages, index, total) ? sharing.size * 1.6 + (sharing.margin ?? MARGIN) - MARGIN : 0;
     const y = numbers.vertical === 'top' ? MARGIN + shift : ph - MARGIN - shift;
     place('number', pageLabel(numbers.style, n, shownTotal), numbers.size, '#333333', 1, { x, y }, numbers.align,
       numbers.vertical === 'top' ? 'top' : 'bottom');
   }
 
   const w = decor.watermark;
-  if (w?.text.trim()) {
+  if (w?.text.trim() && inPageSet(w.pages, index, total)) {
     // diagonal from bottom-left to top-right, whatever the page's shape
     const turn = w.diagonal ? (Math.atan2(ph, pw) * 180) / Math.PI : 0;
     // shrink to fit small (or cropped) pages rather than run off the edge

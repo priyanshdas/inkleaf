@@ -554,7 +554,7 @@ export function drawSelection(ctx: CanvasRenderingContext2D, transform: Transfor
  * corner marks. The halo and the tint are what keep it readable on white
  * paper, on a dark picture and on a busy page alike.
  *
- * It has no grab handles, because E1 does not move or resize page content.
+ * It has no grab handles, because the pick itself is not moved or resized: a picture is, once it is picked up as a mark.
  * An object inside a Form XObject is drawn grey, since it cannot be edited.
  */
 export function drawObjectSelection(ctx: CanvasRenderingContext2D, transform: Transform, box: Box, dpr: number, unavailable = false) {

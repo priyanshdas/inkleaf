@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { cropWindow } from './crop-window';
 import { currentLocale, isRtl, msg, t } from '../shared/i18n';
 import { TextToolbar } from './text-toolbar';
 import { onFontsChanged } from './custom-fonts';
@@ -159,7 +160,7 @@ onWholePageText(async (pageId) => {
 });
 let userName = '';
 const comments = new CommentsPanel($('#comments'), editor, viewer, getDoc, () => userName);
-const bookmarks = new OutlinePanel($('#bookmarks'), viewer, getDoc);
+const bookmarks = new OutlinePanel($('#bookmarks'), viewer, getDoc, { busy: (m, w) => withBusy(m, w), progress: (m) => progress(m) });
 new NotePopup(editor, viewer, getDoc);
 
 // a font finishing loading changes how text measures and looks
@@ -1671,6 +1672,11 @@ async function run(command: Command) {
       if (viewer.currentPageId) doc!.setCrop([viewer.currentPageId], null);
       return;
     case 'uncrop-all': return doc!.setCrop(doc!.pages.map((p) => p.id), null);
+    case 'crop-exact': {
+      const pageId = viewer.currentPageId ?? doc!.pages[0]?.id;
+      if (pageId) void cropWindow(doc!, pageId);
+      return;
+    }
     case 'mode-continuous':
     case 'mode-spread':
     case 'mode-single': {
@@ -2126,18 +2132,10 @@ function waitFor(test: () => boolean, ms: number): Promise<void> {
 
 editor.addEventListener('crop', async (event) => {
   const { pageId, box, el } = (event as CustomEvent<{ pageId: string; box: Box; el: HTMLElement }>).detail;
-  const choice = await modal({
-    title: t('Crop pages'),
-    body: t('Keep just the area you marked. Nothing is deleted: you can remove the crop again from the Organize menu.'),
-    buttons: [
-      { label: t('Cancel'), value: 'cancel' },
-      { label: t('All pages'), value: 'all' },
-      { label: t('This page'), value: 'one', primary: true },
-    ],
-  });
+  // the drawn box fills the margins in; the window takes exact numbers and pages
+  const done = doc ? await cropWindow(doc, pageId, box) : false;
   el.remove();
-  if (!doc || choice === 'cancel') return;
-  doc.setCrop(choice === 'all' ? doc.pages.map((p) => p.id) : [pageId], box);
+  if (!done) return;
   editor.setTool('select');
   requestAnimationFrame(() => viewer.scrollToPage(pageId, false));
 });
@@ -2682,6 +2680,7 @@ const menus: Record<string, () => MenuItems | Promise<MenuItems>> = {
       { label: t('Split document…'), icon: 'scissors', command: 'split', action: () => run('split') },
       'separator',
       { label: t('Crop pages'), icon: 'crop', command: 'crop', action: () => run('crop') },
+      { label: t('Crop by measurements…'), icon: 'ruler', command: 'crop-exact', action: () => run('crop-exact') },
       { label: t('Remove crop from all pages'), icon: 'maximize-2', disabled: !doc?.pages.some((p) => p.crop), command: 'uncrop-all', action: () => run('uncrop-all') },
     ];
   },

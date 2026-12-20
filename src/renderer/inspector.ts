@@ -203,6 +203,7 @@ export class Inspector {
     if (active?.annot.type === 'field') parts.push(...this.fieldProperties(active.pageId, active.annot));
     if (active?.annot.type === 'link') parts.push(...this.linkProperties(active.pageId, active.annot));
     if (!active && tool === 'crop') parts.push(this.section(msg('Crop'), h('div', { class: 'insp-actions' },
+      this.actionButton('ruler', msg('Crop by measurements…'), () => this.run('crop-exact')),
       this.actionButton('maximize-2', msg('Remove crop from this page'), () => this.run('uncrop-page')),
       this.actionButton('files', msg('Remove crop from all pages'), () => this.run('uncrop-all')),
     )));

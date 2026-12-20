@@ -90,7 +90,7 @@ const iconNames = [
   'key-round', 'lock', 'image-up', 'panel-left-open', 'panel-left-close', 'message-circle-question',
   'smartphone', 'qr-code', 'share-2', 'send', 'menu', 'more-vertical', 'shield-check', 'badge-check', 'shield-alert', 'shield-x', 'star', 'mail', 'link', 'git-compare', 'droplets', 'file-image', 'images', 'file-type', 'hash', 'wrench', 'refresh-cw',
   'arrow-up', 'arrow-down', 'book-open', 'rectangle-vertical', 'columns-2', 'case-sensitive', 'pen-tool', 'download', 'contrast',
-  'scan-line', 'camera', 'aperture', 'maximize', 'sliders-horizontal', 'sparkles', 'languages', 'file-minus', 'layout-grid', 'sheet', 'archive', 'list-ordered',
+  'scan-line', 'camera', 'aperture', 'maximize', 'ruler', 'sliders-horizontal', 'sparkles', 'languages', 'file-minus', 'layout-grid', 'sheet', 'archive', 'list-ordered',
   'corner-down-right', 'chevrons-down-up', 'chevrons-up-down', 'arrow-right-left',
   'clipboard-paste', 'chevron-up', 'ratio', 'app-window', 'fullscreen', 'settings-2', 'file-down',
   'git-branch', 'message-circle', 'messages-square',

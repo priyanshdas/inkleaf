@@ -2,6 +2,7 @@
 // The Tools menu: compress, password-protect, watermark and page numbers,
 // and converting between PDFs, pictures and Word.
 
+import { pageRangeControl, type PageRangeControl, type PageSet } from './page-range';
 import { msg, t } from '../shared/i18n';
 import { core, CompressLevel } from './core';
 import { NO_DECOR, type EditorDoc } from './document';
@@ -193,10 +194,14 @@ export async function decorDialog(doc: EditorDoc) {
   }));
   const wmOpacity = h('input', { type: 'range', min: '5', max: '60', step: '1', value: String(Math.round(wm.opacity * 100)) });
   const wmDiagonal = h('input', { type: 'checkbox', checked: wm.diagonal });
+  // which pages each part goes on
+  const total = doc.pages.length;
+  const wmPages = pageRangeControl({ set: wm.pages, total });
   const wmSection = h('div', { class: 'indent grid-2' },
     field(msg('Text'), wmText), field(msg('Size (pt)'), wmSize),
     field(msg('Colour'), wmSwatches), field(msg('Strength'), wmOpacity),
-    h('label', { class: 'check' }, wmDiagonal, t(' Diagonal')));
+    h('label', { class: 'check' }, wmDiagonal, t(' Diagonal')),
+    h('div', { class: 'grid-2-wide' }, wmPages.el));
   const wmToggle = toggle(!!d.watermark, msg('Watermark'), wmSection);
 
   // page numbers
@@ -209,9 +214,11 @@ export async function decorDialog(doc: EditorDoc) {
   const pnStart = number(pn.start, 0, 9999);
   const pnSize = number(pn.size, 6, 36);
   const pnSkip = h('input', { type: 'checkbox', checked: pn.skipFirst });
+  const pnPages = pageRangeControl({ set: pn.pages, total });
   const pnSection = h('div', { class: 'indent grid-2' },
     field(msg('Style'), pnStyle), field(msg('Position'), pnWhere), field(msg('Start at'), pnStart), field(msg('Size (pt)'), pnSize),
-    h('label', { class: 'check' }, pnSkip, t(' Don’t number the first page (a cover)')));
+    h('label', { class: 'check' }, pnSkip, t(' Don’t number the first page (a cover)')),
+    h('div', { class: 'grid-2-wide' }, pnPages.el));
   const pnToggle = toggle(!!d.numbers, msg('Page numbers'), pnSection);
 
   // header and footer
@@ -222,12 +229,18 @@ export async function decorDialog(doc: EditorDoc) {
       center: h('input', { class: 'field-input', value: v.center, placeholder: t('Centre') }),
       right: h('input', { class: 'field-input', value: v.right, placeholder: t('Right') }),
       size: number(v.size, 6, 24),
+      color: h('input', { class: 'colour-input', type: 'color', value: v.color ?? '#444444', 'aria-label': t('Colour') }),
+      margin: number(v.margin ?? 28, 0, 200),
+      pages: pageRangeControl({ set: v.pages, total }),
     };
   };
   const head = bandInputs(d.header, { left: '{file}', center: '', right: '{date}', size: 9 });
   const foot = bandInputs(d.footer, { left: '', center: '', right: '', size: 9 });
   const bandSection = (b: ReturnType<typeof bandInputs>) =>
-    h('div', { class: 'indent' }, h('div', { class: 'band-row' }, b.left, b.center, b.right), field(msg('Size (pt)'), b.size));
+    h('div', { class: 'indent' }, h('div', { class: 'band-row' }, b.left, b.center, b.right),
+      h('div', { class: 'grid-2 band-style' },
+        field(msg('Size (pt)'), b.size), field(msg('Colour'), b.color),
+        field(msg('Distance from the edge (pt)'), b.margin), b.pages.el));
   const headSection = bandSection(head);
   const footSection = bandSection(foot);
   const headToggle = toggle(!!d.header, msg('Header'), headSection);
@@ -241,7 +254,7 @@ export async function decorDialog(doc: EditorDoc) {
       pnToggle.row, pnSection,
       headToggle.row, headSection,
       footToggle.row, footSection,
-      h('p', { class: 'field-hint' }, t('In headers and footers, {page}, {total}, {date} and {file} are filled in for each page. Everything here is applied to every page and saved into the file.'))),
+      h('p', { class: 'field-hint' }, t('In headers and footers, {page}, {total}, {date} and {file} are filled in for each page. Each part goes on the pages you choose and is saved into the file.'))),
     buttons: [
       { label: t('Remove all'), value: 'clear', danger: true },
       { label: t('Cancel'), value: 'cancel' },
@@ -255,17 +268,33 @@ export async function decorDialog(doc: EditorDoc) {
   if (choice !== 'ok') return;
 
   const num = (el: HTMLInputElement, fallback: number, min: number, max: number) => Math.max(min, Math.min(max, Number(el.value) || fallback));
+  // a page list that can't be read goes on every page rather than nowhere
+  if ([wmPages, pnPages, head.pages, foot.pages].some((c) => c.value() === null)) {
+    toast(t('A list of pages couldn’t be read, so that part goes on every page. Open this window again to change it.'), 'error', 6000);
+  }
+  const pagesOf = (c: PageRangeControl): PageSet | undefined => {
+    const set = c.value();
+    return set && set.kind !== 'all' ? set : undefined;
+  };
   const band = (b: ReturnType<typeof bandInputs>): Band | null => {
-    const out = { left: b.left.value, center: b.center.value, right: b.right.value, size: num(b.size, 9, 6, 24) };
+    const margin = Number(b.margin.value);
+    const out: Band = {
+      left: b.left.value, center: b.center.value, right: b.right.value, size: num(b.size, 9, 6, 24),
+      ...(b.color.value.toLowerCase() !== '#444444' ? { color: b.color.value } : {}),
+      ...(Number.isFinite(margin) && margin !== 28 ? { margin: Math.max(0, Math.min(200, margin)) } : {}),
+      ...(pagesOf(b.pages) ? { pages: pagesOf(b.pages) } : {}),
+    };
     return out.left.trim() || out.center.trim() || out.right.trim() ? out : null;
   };
   const [vertical, align] = pnWhere.value.split('-') as ['top' | 'bottom', TextAlign];
   const next: Decor = {
     watermark: wmToggle.box.checked && wmText.value.trim()
-      ? { text: wmText.value.trim(), size: num(wmSize, 72, 12, 200), color: wmColour, opacity: Number(wmOpacity.value) / 100, diagonal: wmDiagonal.checked }
+      ? { text: wmText.value.trim(), size: num(wmSize, 72, 12, 200), color: wmColour, opacity: Number(wmOpacity.value) / 100, diagonal: wmDiagonal.checked,
+        ...(pagesOf(wmPages) ? { pages: pagesOf(wmPages) } : {}) }
       : null,
     numbers: pnToggle.box.checked
-      ? { style: pnStyle.value as NumberStyle, vertical, align, size: num(pnSize, 10, 6, 36), start: num(pnStart, 1, 0, 9999), skipFirst: pnSkip.checked }
+      ? { style: pnStyle.value as NumberStyle, vertical, align, size: num(pnSize, 10, 6, 36), start: num(pnStart, 1, 0, 9999), skipFirst: pnSkip.checked,
+        ...(pagesOf(pnPages) ? { pages: pagesOf(pnPages) } : {}) }
       : null,
     header: headToggle.box.checked ? band(head) : null,
     footer: footToggle.box.checked ? band(foot) : null,

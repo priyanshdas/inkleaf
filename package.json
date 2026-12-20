@@ -22,6 +22,7 @@
     "dev": "node scripts/build.mjs --watch",
     "typecheck": "tsc --noEmit -p .",
     "test:move-layer": "node scripts/build.mjs && xvfb-run -a node tests/picture-move-layer.mjs",
+    "test:bookmarks": "node scripts/build.mjs && xvfb-run -a node tests/bookmark-headings.mjs",
     "test:cover-content": "node scripts/build.mjs && xvfb-run -a node tests/picture-cover-keeps-content.mjs",
     "i18n": "node scripts/i18n.mjs",
     "test": "node scripts/build.mjs && node tests/smoke.mjs",

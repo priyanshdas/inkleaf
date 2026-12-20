@@ -660,8 +660,8 @@ w.write(sys.argv[2])
   await at(win, 2, 230, 560);
   const c1 = await pos(win, 2, 60, 700), c2 = await pos(win, 2, 400, 420);
   await drag(win, c1, c2);
-  await win.waitForSelector('.modal');
-  await modalButton(win, 'This page');
+  await win.waitForSelector('.modal .crop-exact');
+  await modalButton(win, 'Crop');
   await win.waitForTimeout(300);
   const crop = await win.evaluate(() => window.__inkleaf.getDoc().pages[2].crop);
   check('crop applied to the page', !!crop && crop.w > 300 && crop.w < 360, JSON.stringify(crop));
@@ -6462,7 +6462,7 @@ print(' '.join(out))
   await quit(app2, win2);
 }
 
-// --- Edit object (Phase 2, E1) ------------------------------------------------
+// --- Edit object -------------------------------------------------------------
 
 async function objectToolTest() {
   console.log('\nEdit object on objects.pdf');
@@ -6661,6 +6661,84 @@ async function pictureRedrawTest() {
   await quit(app, win);
 }
 
+
+// --- page tools: which pages, and crops by measurement -----------------------
+
+async function pageToolsTest() {
+  console.log('\nPage tools: pages to decorate, and crops by measurement (sample.pdf)');
+  const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'));
+  await waitForPages(win);
+
+  // a footer on odd pages only, in its own colour and further from the edge
+  await win.evaluate(() => { void window.__inkleaf.run('decor'); });
+  await win.waitForSelector('.decor-dialog');
+  await win.click('.decor-dialog .check.strong:has-text("Footer") input');
+  const footer = win.locator('.decor-dialog .indent').nth(3);
+  await footer.locator('.band-row input').nth(1).fill('FOOTMARK {page}');
+  await footer.locator('.range-kind').selectOption('odd');
+  await footer.locator('input[type="color"]').evaluate((el) => { el.value = '#1d3f91'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await footer.locator('.band-style input[type="number"]').nth(1).fill('60');
+  // a typed list that can't be read says so while it is typed
+  await win.click('.decor-dialog .check.strong:has-text("Page numbers") input');
+  const numbers = win.locator('.decor-dialog .indent').nth(1);
+  await numbers.locator('.range-kind').selectOption('list');
+  await numbers.locator('.range-list').fill('2-x');
+  check('a list that can’t be read is pointed out', await numbers.locator('.range-note.warn').count() === 1);
+  await numbers.locator('.range-list').fill('2-3');
+  check('a list that can be read counts its pages', /2 pages/.test(await numbers.locator('.range-note').textContent()));
+  await modalButton(win, 'Apply');
+  await win.waitForTimeout(400);
+  const decor = await win.evaluate(() => window.__inkleaf.getDoc().decor);
+  check('the footer keeps its pages, colour and distance', decor.footer?.pages?.kind === 'odd' && decor.footer.color === '#1d3f91' && decor.footer.margin === 60, JSON.stringify(decor.footer));
+  check('the page numbers keep their list', decor.numbers?.pages?.kind === 'list' && decor.numbers.pages.list === '2-3', JSON.stringify(decor.numbers));
+
+  const decorated = path.join(os.tmpdir(), `inkleaf-pagetools-${process.pid}.pdf`);
+  await save(win, decorated);
+  const pageText = (n) => execFileSync('pdftotext', ['-f', String(n), '-l', String(n), decorated, '-']).toString();
+  check('the footer is on pages 1 and 3', pageText(1).includes('FOOTMARK 1') && pageText(3).includes('FOOTMARK 3'), pageText(3).slice(-120));
+  check('and not on page 2', !pageText(2).includes('FOOTMARK'));
+  check('page 1 has no page number, pages 2 and 3 do', !/Page 1 of/.test(pageText(1)) && /Page 2 of/.test(pageText(2)) && /Page 3 of/.test(pageText(3)));
+
+  // crop by measurement: 20 mm off the top of pages 2 and 3 only
+  await win.evaluate(() => { void window.__inkleaf.run('crop-exact'); });
+  await win.waitForSelector('.modal .crop-exact');
+  await win.locator('.crop-exact .crop-unit-select').selectOption('mm');
+  const nums = win.locator('.crop-exact .crop-num');
+  for (let i = 0; i < 4; i++) await nums.nth(i).fill(i === 0 ? '20' : '0');
+  await win.locator('.crop-exact .range-kind').selectOption('list');
+  await win.locator('.crop-exact .range-list').fill('2-3');
+  check('the window says what the page will measure', /after cropping/.test(await win.locator('.crop-result').textContent()));
+  await modalButton(win, 'Crop');
+  await win.waitForTimeout(300);
+  const crops = await win.evaluate(() => {
+    const doc = window.__inkleaf.getDoc();
+    return doc.pages.map((p) => ({ crop: p.crop ?? null, h: doc.info(p).view[3] - doc.info(p).view[1] }));
+  });
+  const cut = (20 * 72) / 25.4;
+  check('page 1 is left whole', crops[0].crop === null, JSON.stringify(crops[0]));
+  check('pages 2 and 3 lose 20 mm off the top', [1, 2].every((i) => crops[i].crop && Math.abs(crops[i].h - crops[i].crop.h - cut) < 0.5 && Math.abs(crops[i].crop.y) < 0.5),
+    JSON.stringify(crops.slice(1)));
+  await win.evaluate(() => void window.__inkleaf.run('undo'));
+  check('one undo takes the crop off every page', await win.evaluate(() => window.__inkleaf.getDoc().pages.every((p) => !p.crop)));
+
+  // the top you see is the top that is cut, whatever way the page is turned
+  const turned = await win.evaluate(() => {
+    const doc = window.__inkleaf.getDoc();
+    const page = doc.pages[0];
+    doc.rotatePages([page.id], 90);
+    const p = doc.pages[0];
+    doc.setCropMargins([p.id], { top: 50, right: 0, bottom: 0, left: 0 });
+    const q = doc.pages[0];
+    const [x0] = doc.info(q).view;
+    return { rotation: doc.displayRotation(q), crop: q.crop, x0, back: doc.cropMargins(q) };
+  });
+  check('on a page turned a quarter, the top you see is the page’s own left edge',
+    turned.rotation % 180 !== 0 && Math.abs(turned.crop.x - turned.x0 - 50) < 0.5 && Math.abs(turned.back.top - 50) < 0.5, JSON.stringify(turned));
+
+  check('no errors', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
 // ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace, qat, objecttool, textgrip, gripescape) runs just that part.
 // A name that is not one of them exits 2 and prints the list: an unknown
 // name used to run nothing and still print "All good". A section that throws
@@ -6670,7 +6748,7 @@ async function pictureRedrawTest() {
 // ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findreplace, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, picturewatermark, bookmarkbuttons, preparetosend, foldersearch, batchsteps, links, shapes, scaninsert, recoveryrace) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  imagemove: imageMoveTest, objecttool: objectToolTest, picredraw: pictureRedrawTest,
+  imagemove: imageMoveTest, objecttool: objectToolTest, picredraw: pictureRedrawTest, pagetools: pageToolsTest,
   editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, picturewatermark: pictureWatermarkTest, bookmarkbuttons: bookmarkButtonsTest, preparetosend: prepareToSendTest, foldersearch: folderSearchTest, batchsteps: batchStepsTest, links: linksTest, shapes: shapesTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();

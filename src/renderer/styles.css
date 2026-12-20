@@ -3210,3 +3210,127 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
   text-overflow: clip;
   line-height: 1.45;
 }
+
+/* Bookmarks from headings (bookmark-review.ts) ------------------------------
+   The sheet that lists the headings a document was read for, before any of
+   them is written. Rows are indented by --depth, which the level buttons move. */
+.bm-build { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.bm-build-lead { margin: 0; color: var(--ink); font-weight: 600; }
+.bm-build-notes:empty { display: none; }
+.bm-build-note {
+  margin: 2px 0 0;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.bm-build-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+  border-top: 1px solid var(--line);
+}
+.bm-build-count { margin-inline-start: auto; color: var(--ink-2); font-size: 12.5px; }
+.bm-build-sure { width: auto; flex: none; }
+
+.bm-build-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: min(52vh, 460px);
+  overflow-y: auto;
+  padding: 4px 2px 6px;
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+.bm-build-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 3px calc(8px + var(--depth, 0) * 18px);
+  border-radius: 6px;
+}
+.bm-build-row:hover { background: var(--panel-3, rgb(0 0 0 / 0.05)); }
+.bm-build-row.off .bm-build-title { opacity: 0.55; }
+.bm-build-box { flex: none; margin: 0; }
+.bm-build-level {
+  flex: none;
+  width: 20px;
+  height: 22px;
+  padding: 0;
+  font: inherit;
+  line-height: 1;
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.bm-build-level:hover { color: var(--ink); border-color: var(--line); background: var(--panel); }
+.bm-build-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: inherit;
+  padding: 3px 6px;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+}
+.bm-build-title:hover { border-color: var(--line); }
+.bm-build-title:focus { outline: none; border-color: var(--accent); background: var(--panel); }
+.bm-build-go {
+  flex: none;
+  min-width: 30px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  padding: 3px 6px;
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.bm-build-go:hover { color: var(--accent); border-color: var(--line); background: var(--panel); }
+.bm-build-marks {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--ink-3, var(--ink-2));
+}
+.bm-build-unsure {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--panel);
+  background: var(--ink-3, var(--ink-2));
+}
+/* the sheet needs the width: a row is a title, a page and two arrows */
+.bm-build-title { min-width: 140px; }
+
+/* Which pages a decoration or crop goes on (page-range.ts) */
+.range-control { display: grid; gap: 4px; margin-top: 6px; }
+.range-row { display: flex; gap: 8px; align-items: center; }
+.range-row .range-kind { flex: 0 1 auto; min-width: 0; }
+.range-row .range-list { flex: 1 1 120px; min-width: 0; text-align: left; }
+.range-row .range-list[hidden] { display: none; }
+.range-note.warn { color: var(--danger); }
+.grid-2-wide { grid-column: 1 / -1; }
+.band-style { margin-top: 6px; align-items: start; }
+
+/* Crop by measurements (crop-window.ts) */
+.crop-exact { display: grid; gap: 10px; min-width: 0; }
+.crop-exact .field-input { width: 100%; min-width: 0; box-sizing: border-box; }
+.crop-exact .range-row .range-kind { width: auto; }
+.crop-exact-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
+.crop-exact-grid .crop-num { font-variant-numeric: tabular-nums; }
+.crop-result { margin: 0; font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.crop-result.warn { color: var(--danger); }
+.band-row .field-input { min-width: 0; }

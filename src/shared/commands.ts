@@ -127,6 +127,7 @@ export const MENU: MenuSection[] = [
       { label: msg('Select All Pages'), command: 'select-all-pages' },
       'separator',
       { label: msg('Crop Pages'), command: 'crop' },
+      { label: msg('Crop by Measurements…'), command: 'crop-exact' },
       { label: msg('Remove Crop From All Pages'), command: 'uncrop-all' },
     ],
   },

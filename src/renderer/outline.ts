@@ -7,11 +7,22 @@
 // something is edited, the file's own outline is left exactly as it was.
 
 import { t } from '../shared/i18n';
+import { buildOutline, classify, readDocument, type HeadingCandidate } from './bookmark-scan';
+import { reviewHeadings } from './bookmark-review';
 import type { EditorDoc } from './document';
 import { downThePage, newId } from './geometry';
 import type { OutlineItem } from './types';
-import { h, icon, promptDialog } from './ui';
+import { h, icon, promptDialog, toast } from './ui';
 import type { Viewer } from './viewer';
+
+/** How the panel shows that long work is running, when the app hands it over. */
+export interface PanelWork {
+  busy: <T>(message: string, work: () => Promise<T>) => Promise<T>;
+  progress: (message: string) => void;
+}
+
+/** Every bookmark in a tree, however deep. */
+const countAll = (list: readonly OutlineItem[]): number => list.reduce((n, it) => n + 1 + countAll(it.children), 0);
 
 interface PdfOutlineNode {
   title: string;
@@ -191,7 +202,12 @@ export class OutlinePanel {
   /** Show long names on several lines instead of cutting them off. */
   private wrap = remembered(WRAP_KEY);
 
-  constructor(private root: HTMLElement, private viewer: Viewer, private getDoc: () => EditorDoc | null) {
+  constructor(
+    private root: HTMLElement,
+    private viewer: Viewer,
+    private getDoc: () => EditorDoc | null,
+    private work?: PanelWork,
+  ) {
     viewer.addEventListener('pagechange', () => this.markCurrent(true));
     // a line under the buttons once the list has slid under them
     root.addEventListener('scroll', () => root.classList.toggle('scrolled', root.scrollTop > 0), { passive: true });
@@ -259,6 +275,11 @@ export class OutlinePanel {
     const items = this.items(doc);
     const add = h('button', { class: 'btn small' }, icon('plus'), t('Add bookmark'));
     add.addEventListener('click', () => this.add(null));
+    const build = h('button', {
+      class: 'btn small icon-only', 'data-build': 'headings',
+      title: t('Build bookmarks from the headings'), 'aria-label': t('Build bookmarks from the headings'),
+    }, icon('sparkles'));
+    build.addEventListener('click', () => void this.build());
 
     // expand or collapse every bookmark that holds others
     const parents: string[] = [];
@@ -308,7 +329,7 @@ export class OutlinePanel {
         : h('span', { class: 'bm-toggle' });
       toggle.addEventListener('click', () => this.setOpen(it.id, !open));
       const go = h('button', {
-        class: 'bm-title', title: it.title, 'data-id': it.id,
+        class: 'bm-title', title: it.title, 'data-id': it.id, dir: 'auto',
         'aria-expanded': it.children.length ? String(open) : undefined,
         'aria-disabled': !it.pageId || doc.pageIndex(it.pageId) < 0 ? 'true' : undefined,
       }, it.title);
@@ -327,7 +348,7 @@ export class OutlinePanel {
     });
 
     this.root.replaceChildren(
-      h('div', { class: 'side-actions-row', role: 'toolbar', 'aria-label': t('Bookmarks') }, add, items.length ? followBtn : null, items.length ? wrapBtn : null, parents.length ? fold : null),
+      h('div', { class: 'side-actions-row', role: 'toolbar', 'aria-label': t('Bookmarks') }, add, build, items.length ? followBtn : null, items.length ? wrapBtn : null, parents.length ? fold : null),
       items.length
         ? h('div', { class: `bm-list${this.wrap ? ' wrap' : ''}`, role: 'tree' }, ...tree(items, 0))
         : h('div', { class: 'side-empty' }, icon('bookmark'), h('p', {}, t('This PDF has no bookmarks yet. Add one for the page you’re on, and it’s saved with the file.'))),
@@ -479,5 +500,53 @@ export class OutlinePanel {
     const doc = this.getDoc();
     if (!doc) return;
     this.edit(mapTree(this.items(doc), (x) => (x.id === item.id ? null : x)));
+  }
+
+  /**
+   * Reads the document for its headings and offers them as bookmarks. Nothing
+   * is written until you have seen the list and pressed the button; what the file
+   * already has is kept, and the new bookmarks go after it.
+   */
+  private async build() {
+    const doc = this.getDoc();
+    if (!doc || !doc.pages.length) return;
+    const busy = this.work?.busy ?? (<T>(_message: string, work: () => Promise<T>) => work());
+
+    let read;
+    try {
+      read = await busy(t('Looking for headings…'), () => readDocument(doc, (state) => {
+        this.work?.progress(t('Reading page {n} of {total}…', { n: state.page, total: state.total }));
+      }));
+    } catch {
+      toast(t('The document could not be read. Nothing was changed.'), 'error');
+      return;
+    }
+
+    const candidates: HeadingCandidate[] = classify(read);
+    if (candidates.length < 3) {
+      toast(t('No headings found in this PDF. It may be a scan, or all its text may be one size.'));
+      return;
+    }
+
+    const existing = this.items(doc);
+    const kept = await reviewHeadings({
+      candidates,
+      stats: read.stats,
+      pageNumber: (id) => doc.pageIndex(id) + 1,
+      existing: countAll(existing),
+      strictness: 1,
+      onShow: (candidate) => {
+        if (candidate.pageId) this.viewer.scrollToPage(candidate.pageId, true, candidate.down);
+      },
+    });
+    if (!kept?.length) return;
+
+    const made = buildOutline(kept);
+    const added = countAll(made);
+    // your own bookmarks are never lost: the new ones go after them
+    this.collapsed.clear();
+    this.focusAfter = made[0]?.id ?? null;
+    doc.setOutline([...copyTree(existing), ...made]);
+    toast(t('Added {count, plural, one {# bookmark} other {# bookmarks}}. Press Ctrl+Z to undo.', { count: added }));
   }
 }

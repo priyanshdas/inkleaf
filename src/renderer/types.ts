@@ -4,6 +4,7 @@
 // measured against the page *before* any rotation is applied. That way an
 // annotation stays glued to the content when someone rotates the page.
 
+import type { PageSet } from './page-range';
 import type { PlacedWatermark } from './watermark';
 
 export type FontFamily = 'sans' | 'serif' | 'mono';
@@ -355,6 +356,8 @@ export interface Watermark {
   /** 0–1 */
   opacity: number;
   diagonal: boolean;
+  /** The pages it goes on; every page when missing. */
+  pages?: PageSet;
 }
 
 export type NumberStyle = 'n' | 'n-of-total' | 'page-n' | 'page-n-of-total';
@@ -368,6 +371,8 @@ export interface PageNumbers {
   start: number;
   /** Leave the first page (a cover) unnumbered. */
   skipFirst: boolean;
+  /** The pages that show a number; every page when missing. */
+  pages?: PageSet;
 }
 
 /** Text across the top or bottom margin. {page}, {total}, {date}, {file} are filled in. */
@@ -376,6 +381,12 @@ export interface Band {
   center: string;
   right: string;
   size: number;
+  /** Text colour; dark grey when missing. */
+  color?: string;
+  /** Distance from the edge of the page, in points; 28 when missing. */
+  margin?: number;
+  /** The pages it goes on; every page when missing. */
+  pages?: PageSet;
 }
 
 export interface Decor {

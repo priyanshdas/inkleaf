@@ -35,6 +35,36 @@ export interface ChangeDetail {
 
 const MAX_HISTORY = 200;
 
+/** Distances in points from each edge of a page, as the page is shown. */
+export interface CropMargins {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+/**
+ * Turning a page clockwise moves its edges round: on a page turned 90°, the
+ * edge you see at the top is the page's own left edge, and so on.
+ */
+function userMargins(m: CropMargins, rotation: number): CropMargins {
+  switch (rotation) {
+    case 90: return { left: m.top, top: m.right, right: m.bottom, bottom: m.left };
+    case 180: return { bottom: m.top, left: m.right, top: m.bottom, right: m.left };
+    case 270: return { right: m.top, bottom: m.right, left: m.bottom, top: m.left };
+    default: return m;
+  }
+}
+
+function displayMargins(u: CropMargins, rotation: number): CropMargins {
+  switch (rotation) {
+    case 90: return { top: u.left, right: u.top, bottom: u.right, left: u.bottom };
+    case 180: return { top: u.bottom, right: u.left, bottom: u.top, left: u.right };
+    case 270: return { top: u.right, right: u.bottom, bottom: u.left, left: u.top };
+    default: return u;
+  }
+}
+
 export const NO_DECOR: Decor = { watermark: null, numbers: null, header: null, footer: null };
 
 function shallowEqual(a: object, b: object): boolean {
@@ -584,6 +614,42 @@ export class EditorDoc extends EventTarget {
     this.state.pages = pages;
     this.emit({ kind: 'pages' });
     this.commit();
+  }
+
+  /**
+   * Crops each page in `ids` by the same margins, measured in points from the
+   * edges of the whole page as it is shown (top is the top you see, whatever
+   * the page's rotation). Pages of different sizes each keep their own size
+   * less the margins. One undo step for all of them.
+   */
+  setCropMargins(ids: string[], m: CropMargins) {
+    const targets = new Set(ids);
+    const pages = this.state.pages.map((p) => {
+      if (!targets.has(p.id)) return p;
+      const [x0, y0, x1, y1] = this.info(p).view;
+      const u = userMargins(m, this.displayRotation(p));
+      const box = { x: x0 + u.left, y: y0 + u.bottom, w: x1 - x0 - u.left - u.right, h: y1 - y0 - u.bottom - u.top };
+      if (box.w < 10 || box.h < 10) return p; // nothing would be left of this page
+      const whole = u.left <= 0 && u.right <= 0 && u.top <= 0 && u.bottom <= 0;
+      if (whole) {
+        if (!p.crop) return p;
+        const { crop: _, ...rest } = p;
+        return rest;
+      }
+      return { ...p, crop: box };
+    });
+    if (pages.every((p, i) => p === this.state.pages[i])) return false;
+    this.state.pages = pages;
+    this.emit({ kind: 'pages' });
+    this.commit();
+    return true;
+  }
+
+  /** A page's crop as margins from the edges of the whole page, as shown. */
+  cropMargins(page: PageRef, box: Box = this.viewBox(page)): CropMargins {
+    const [x0, y0, x1, y1] = this.info(page).view;
+    const u = { left: box.x - x0, bottom: box.y - y0, right: x1 - (box.x + box.w), top: y1 - (box.y + box.h) };
+    return displayMargins(u, this.displayRotation(page));
   }
 
   // --- page edits (each is its own undo step) ---------------------------------

@@ -536,6 +536,98 @@ def objects(path):
     c.save()
 
 
+BODY = [
+    "This paragraph is ordinary body text, set in the body face at the body",
+    "size, so that it is what every other line is measured against. It runs on",
+    "for a few lines, which is what makes the size of the body text the size",
+    "that carries most of the words on the page.",
+]
+
+
+def paragraph(c, x, y, lines, size=10.5, leading=13.5):
+    c.setFont("Helvetica", size)
+    for line in lines:
+        c.drawString(x, y, line)
+        y -= leading
+    return y
+
+
+# --- bookmarks built from headings ------------------------------------------------
+
+
+def headings(path):
+    c = canvas.Canvas(str(path), pagesize=A4)
+    c.setTitle("Annual Report on Something")
+
+    def chrome(n):
+        # a running head and a page number: both repeat on every page, and
+        # neither is a heading
+        c.setFont("Helvetica-Bold", 11.5)
+        c.drawString(72, 800, "Annual Report on Something")
+        c.setFont("Helvetica", 9)
+        c.drawRightString(523, 40, str(n))
+
+    chrome(1)
+    c.setFont("Helvetica-Bold", 20)
+    c.drawString(72, 735, "Annual Report on Something")
+    c.setFont("Helvetica", 10.5)
+    c.drawString(72, 712, "Prepared by the Office of Reports, 2026")
+    # a heading told apart only by its weight, at the body's own size
+    c.setFont("Helvetica-Bold", 10.5)
+    c.drawString(72, 682, "Abstract")
+    y = paragraph(c, 72, 664, BODY)
+    c.setFont("Helvetica-Bold", 15)
+    c.drawString(72, y - 12, "1 Introduction")
+    y = paragraph(c, 72, y - 34, BODY)
+    c.setFont("Helvetica-Bold", 15)
+    c.drawString(72, y - 12, "2 Background")
+    paragraph(c, 72, y - 34, BODY[:3])
+    c.showPage()
+
+    chrome(2)
+    # two columns, each with its own heading: without a gutter split the two
+    # headings would be read as one line
+    c.setFont("Helvetica-Bold", 12)
+    c.drawString(72, 760, "2.1 Earlier work")
+    paragraph(c, 72, 742, ["The left column carries its own", "heading and its own words, and", "the right column carries a", "different one."])
+    c.setFont("Helvetica-Bold", 12)
+    c.drawString(310, 760, "2.2 Later work")
+    paragraph(c, 310, 742, ["The right column is set apart", "from the left by a gutter, and", "its heading belongs to it", "alone."])
+    c.showPage()
+
+    chrome(3)
+    c.setFont("Helvetica-Bold", 15)
+    c.drawString(72, 780, "3 Method")
+    c.setFont("Helvetica-Bold", 12)
+    c.drawString(72, 748, "3.1 The first part")
+    y = paragraph(c, 72, 730, BODY)
+    # a row of figures: numbers, but not a numbered heading
+    c.setFont("Helvetica", 10.5)
+    c.drawString(72, y - 16, "12 768 12 3.99 84.4 77.9 79.8 88.4")
+    c.setFont("Helvetica-Bold", 15)
+    c.drawString(72, y - 46, "4 Results")
+    y = paragraph(c, 72, y - 68, BODY)
+    c.setFont("Helvetica-Bold", 15)
+    c.drawString(72, y - 12, "5 Conclusion")
+    paragraph(c, 72, y - 34, BODY[:2])
+    c.save()
+
+
+def flat_text(path):
+    c = canvas.Canvas(str(path), pagesize=A4)
+    c.setTitle("A letter with no headings")
+    c.setFont("Helvetica", 11)
+    y = 780
+    for i in range(30):
+        c.drawString(72, y, f"Line {i + 1} of an ordinary letter, with no heading anywhere in it at all.")
+        y -= 15
+    c.save()
+
+
+headings(out / "headings.pdf")
+flat_text(out / "flat-text.pdf")
+
+
 sample(out / "sample.pdf")
 objects(out / "objects.pdf")
 office(out)
@@ -554,4 +646,6 @@ subprocess.run(["qpdf", "--encrypt", "", "owner-secret", "256", "--modify=none",
                 str(out / "sample.pdf"), str(out / "owner-locked.pdf")], check=True)
 subprocess.run(["qpdf", "--encrypt", "open-sesame", "owner-secret", "256", "--",
                 str(out / "sample.pdf"), str(out / "password.pdf")], check=True)
+headings(out / "headings.pdf")
+flat_text(out / "flat-text.pdf")
 print("fixtures written to", out)
