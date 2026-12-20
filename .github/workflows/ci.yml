@@ -40,6 +40,12 @@ jobs:
 
       - name: End-to-end tests
         run: xvfb-run -a npm test
+        
+      - name: Picture editing and bookmarks from headings
+        run: |
+          xvfb-run -a node tests/picture-move-layer.mjs
+          xvfb-run -a node tests/picture-cover-keeps-content.mjs
+          xvfb-run -a node tests/bookmark-headings.mjs        
 
   # the Android app's screens and native code, tested without a phone
   android:
