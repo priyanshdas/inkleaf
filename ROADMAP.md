@@ -128,7 +128,12 @@ writing on PDFs quicker.
       a file opens again exactly where you left it. Bookmarks you add or edit
       keep their spot when saved.
 
-## Next
+## Next for 3.x: 3.5.0
+
+The biggest 3.x update yet. Much of it started in
+[ASDW22A](https://github.com/ASDW22A)'s fork of InkLeaf
+([#63](https://github.com/priyanshdas/inkleaf/issues/63)) and was brought over
+and fitted to InkLeaf PDF.
 
 - [x] **A watermark on just a picture or signature** ([#56](https://github.com/priyanshdas/inkleaf/issues/56)), so an
       ID photo or a signature placed in a PDF always shows what it was for
@@ -151,14 +156,51 @@ writing on PDFs quicker.
 - [x] **Bookmark buttons stay in view** ([#58](https://github.com/priyanshdas/inkleaf/issues/58)).
       Add bookmark, Follow the page, Show long names and Collapse all stay at
       the top of the bookmarks panel while a long list scrolls under them.
+- [x] **Edit the pictures already in a PDF.** Drag one to move it, pull a
+      corner to resize it, turn it, replace it or delete it, with Select or
+      the new Edit object tool (G).
+  - [x] The picture keeps its own bytes, so moving it loses no quality
+  - [x] A deleted or replaced picture leaves the file whole: the words and
+        drawings it was over stay
+  - [x] Edit object picks words, pictures, shapes and shadings the PDF drew,
+        shows what each one is (pixel size, format, position, dpi), and
+        deletes them
+- [x] **Prepare to Send**: a clean copy to hand on, with comments and forms
+      drawn into the pages and scripts, attachments, hidden notes and author
+      details taken out
+- [x] **Search a folder** for a word across every PDF in it, with a button to
+      forget the folders searched
+- [x] **Batch steps**: save a list of steps (recognise text, watermark and page
+      numbers, rotate, crop, compress, Prepare to Send, convert) and run it
+      over a folder; results go into a new folder, never over your files
+- [x] **Find & Replace**, saved into the file
+- [x] **Links**: add links to web pages, pages or named places, and follow
+      them with the Hand tool or Ctrl+click
+- [x] **New shapes and marks**: cloud, polygon, callout, squiggly underline
+      and shading, a shapes gallery, and a right-click menu on every mark
+- [x] **Page tools**:
+  - [x] Each watermark, page number, header and footer goes on the pages you
+        choose: all, odd, even or a list like `1-3, 7`
+  - [x] Headers and footers get a colour and a distance from the edge
+  - [x] Crop by measurements: an exact amount off each edge, in mm, inches or
+        points, on the pages you choose
+  - [x] Bookmarks from headings: InkLeaf reads the document's titles, you
+        check the list, and they're added in one go
+- [x] **Text recognition fully offline** on the desktop: all 56 languages
+      built in
+- [x] Translated into all 30 languages
+
+## Next
+
 - [ ] **Flathub.** InkLeaf PDF has been submitted; the reviewers asked to look
       at it again once the app has been out a little longer. Until then the
       Flatpak on the website keeps itself up to date.
 - [ ] **Signed Windows installers** through SignPath Foundation, so the
       installer from GitHub no longer shows a SmartScreen warning. The
       Microsoft Store version already installs without one.
-- [ ] **Share securely on the phone**: lock, send and receive files with a
-      pickup code, as the desktop app can.
+- [x] **Share securely on the phone**: lock, send and receive files with a
+      pickup code, as the desktop app can. A phone sends through the relay,
+      since Android pauses apps in the background.
 - [ ] **Form fields on merged pages.** Pages merged in from another PDF keep
       their fields' look but can't be filled yet.
 

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Phase 2, E1 only: enumerate native PDF objects on a page without any
+// Lists the objects the PDF itself drew on a page, without any
 // content-stream surgery. Only the top-level content stream is selectable;
 // objects painted through a Form XObject (paintXObject) are reported but
-// left unavailable (greyed) — Foxit parity.
+// left unavailable (greyed) — the way other PDF editors show them.
 //
 // Non-text objects come from the pdf.js operator list: a PDFOperatorList
 // ({ fnArray, argsArray }), whose fnArray holds numeric OPS codes, not
@@ -25,7 +25,7 @@ export interface PageObject {
   box: Box;
   /** Index within the scanned operator/run list — never persisted. */
   opIndex: number;
-  /** True for objects we can see but E1 cannot edit (inside a Form XObject). */
+  /** True for objects we can see but cannot edit (inside a Form XObject). */
   unavailable?: boolean;
   /**
    * Images only: intrinsic pixel size when the operator list carries it, and
@@ -110,7 +110,7 @@ function imageInfo(args: unknown[]): PageObject['image'] {
 }
 
 /**
- * Enumerate the native objects on one page. This is the only E1 entry
+ * Enumerate the native objects on one page. This is the only entry
  * point: callers act on the results immediately (see the header note on
  * opIndex lifetimes).
  */
@@ -278,7 +278,7 @@ async function scanNonText(page: PDFPageProxy): Promise<PageObject[]> {
       }
       case OPS.paintXObject:
         // A Form XObject: its contents are not in this operator list, so
-        // E1 can show where it lands but cannot edit inside it.
+        // we can show where it lands but cannot edit inside it.
         objects.push({ kind: 'image', box: unitBox(ctm), opIndex: i, unavailable: true });
         break;
       default:

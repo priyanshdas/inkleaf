@@ -3,7 +3,7 @@
 //
 //   npm run android:apk        a debug APK you can install on your own phone
 //   npm run android:release    the release APK and Play Store bundle (.aab), signed when the
-//                              INKLEAF_KEYSTORE_* variables are set (see the README)
+//                              INKLEAF_KEYSTORE_* variables are set (see docs/DEVELOPING.md)
 //
 // Needs the Android SDK (Android Studio installs it) and JDK 21.
 

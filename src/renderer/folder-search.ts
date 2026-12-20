@@ -62,6 +62,8 @@ const INDEX_VERSION = 1;
 export interface IndexStore {
   read(folder: string): Promise<string | null>;
   write(folder: string, json: string): Promise<void>;
+  /** Deletes every folder's saved words. */
+  clear?(): Promise<void>;
 }
 
 const CONCURRENCY = 2;
@@ -108,6 +110,14 @@ export class FolderSearch extends EventTarget {
     this.cancel();
     this.results.clear();
     this.dispatchEvent(new Event('change'));
+  }
+
+  /** Forgets every folder's words, here and on disk, so nothing of them is left behind. */
+  async forget() {
+    this.reset();
+    this.cache.clear();
+    this.index.clear();
+    await this.store?.clear?.();
   }
 
   /** Starts a run over these files for this needle, cancelling any run in flight. */

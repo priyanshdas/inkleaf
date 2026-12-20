@@ -2071,6 +2071,8 @@
   "1rsbb51": "Questi margini non lasciano nulla della pagina {n}.",
   "0395z5n": "Questa pagina ({n})",
   "0ykszpo": "Questo PDF ha già {count, plural, one {# segnalibro} other {# segnalibri}}. Restano, e i nuovi vengono dopo.",
-  "1p4ax4c": "Usa numeri di pagina da 1 a {total}, come 1-3, 7."
+  "1p4ax4c": "Usa numeri di pagina da 1 a {total}, come 1-3, 7.",
+  "0uuiphg": "Dimentica le cartelle cercate",
+  "0mddxx2": "Le parole conservate dalle cartelle cercate sono state eliminate."
  }
 }

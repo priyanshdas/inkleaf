@@ -173,6 +173,9 @@ button:disabled { cursor: default; }
 #app {
   display: grid;
   grid-template-rows: var(--titlebar) auto 1fr;
+  /* one column the width of the window: a ribbon wider than a narrow window
+     scrolls inside itself instead of making everything below it wider */
+  grid-template-columns: minmax(0, 1fr);
   height: 100vh;
 }
 
@@ -3113,7 +3116,8 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
   z-index: auto;
   flex-wrap: wrap;
   row-gap: 4px;
-  width: 352px;
+  /* wide enough for the second row's last button (delete) to stay on it */
+  width: 392px;
   padding: 0;
   background: transparent;
   box-shadow: none;
@@ -3334,3 +3338,17 @@ html.mobile .lang-option.local-model > .local-progress { margin-inline-start: au
 .crop-result { margin: 0; font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .crop-result.warn { color: var(--danger); }
 .band-row .field-input { min-width: 0; }
+
+/* the button that deletes the words kept from searched folders (search-panel.ts) */
+.search-forget {
+  align-self: flex-start;
+  margin-top: 6px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font: 12px var(--font);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.search-forget:hover { color: var(--ink); }

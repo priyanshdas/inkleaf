@@ -6,8 +6,7 @@
 // changed, and takes out what the sender should not carry along: scripts,
 // attached files, hidden comments, the author and program strings, the file's
 // identifier, this app's own description of the marks it drew, and the objects
-// nothing points at any more. pdf-clean.ts does the work; the reasoning is in
-// docs/prepare-to-send.md.
+// nothing points at any more. pdf-clean.ts does the work.
 //
 // Two things are never touched: the pages themselves, and the original file.
 

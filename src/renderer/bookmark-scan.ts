@@ -662,6 +662,9 @@ export function classify(read: DocRead): HeadingCandidate[] {
     // a heading starts with a letter or a number, not with punctuation or a
     // bullet: that is a line of a list, or an email address in a title block
     if (!/^[\p{L}\p{N}]/u.test(text)) continue;
+    // a price, a total or a figure ("Rs 320", "€ 12.50", "84.4%") is mostly
+    // numbers: a heading is mostly words, even a numbered one
+    if (!numberingOf(text) && (text.match(/\p{N}/gu)?.length ?? 0) > (text.match(/\p{L}/gu)?.length ?? 0)) continue;
     // a heading is never smaller than the body text
     if (line.size < body * 0.95) continue;
 

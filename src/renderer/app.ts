@@ -131,7 +131,7 @@ const searchPanel = new SearchPanel(
   () => api.pickFolder(),
   (file, page) => void openFromSearch(file.path, page),
   // the text of a searched folder, kept in the app's own data folder
-  { read: (folder) => api.readSearchIndex(folder), write: (folder, json) => api.writeSearchIndex(folder, json) },
+  { read: (folder) => api.readSearchIndex(folder), write: (folder, json) => api.writeSearchIndex(folder, json), clear: () => api.clearSearchIndex() },
   (folder) => api.scanFolder(folder),
 );
 

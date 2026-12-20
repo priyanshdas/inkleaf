@@ -5334,6 +5334,11 @@ async function folderSearchTest() {
   await win.waitForFunction(() => window.__inkleaf.searchState().state === 'error', null, { timeout: 15000 }).catch(() => {});
   const gone = await state();
   check('a folder that’s been deleted says so', gone.state === 'error' && /not there any more/.test(gone.progress), `${gone.state}: ${gone.progress}`);
+
+  // and the kept words can be thrown away
+  await win.click('.search-forget');
+  await win.waitForFunction(() => /deleted/.test(document.querySelector('.toast')?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {});
+  check('Forget searched folders deletes the kept words', !fs.existsSync(index) || fs.readdirSync(index).length === 0);
   check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
   await quit(app, win);
 }

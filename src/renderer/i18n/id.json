@@ -2071,6 +2071,8 @@
   "1rsbb51": "Margin ini tidak menyisakan apa pun dari halaman {n}.",
   "0395z5n": "Halaman ini ({n})",
   "0ykszpo": "PDF ini sudah punya {count, plural, other {# penanda}}. Semuanya dipertahankan, dan yang baru ditaruh setelahnya.",
-  "1p4ax4c": "Gunakan nomor halaman dari 1 sampai {total}, seperti 1-3, 7."
+  "1p4ax4c": "Gunakan nomor halaman dari 1 sampai {total}, seperti 1-3, 7.",
+  "0uuiphg": "Lupakan folder yang dicari",
+  "0mddxx2": "Kata-kata yang disimpan dari folder yang dicari sudah dihapus."
  }
 }

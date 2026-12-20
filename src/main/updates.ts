@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Keeps Inkleaf up to date. New versions are published as GitHub releases
-// (see "Publishing an update" in the README); the installed app checks for
+// (see "Publishing an update" in docs/DEVELOPING.md); the installed app checks for
 // one a little after start-up, downloads it quietly, and offers a restart.
 //
 // Only the installed Windows/macOS/Linux builds can update themselves. The

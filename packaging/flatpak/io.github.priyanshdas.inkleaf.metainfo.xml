@@ -60,7 +60,24 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
-  <release version="3.4.1" date="2026-12-07">
+    <release version="3.5.0" date="2026-12-21">
+      <description>
+        <p>Edit the pictures already in a PDF, page tools, and batch work across folders.</p>
+        <ul>
+          <li>Move, resize, turn, replace or delete a picture that's already in the PDF, without losing quality</li>
+          <li>The Edit object tool picks words, pictures, shapes and shadings the PDF drew, shows what they are, and deletes them</li>
+          <li>Prepare to Send makes a clean copy to hand on, with scripts, attachments, hidden notes and author details taken out</li>
+          <li>Search every PDF in a folder for a word</li>
+          <li>Batch steps run a saved list of jobs, like text recognition, watermarks or compression, over a whole folder</li>
+          <li>Find and Replace, links you can add and follow, and new shapes: clouds, polygons, callouts, squiggly underlines and shading</li>
+          <li>Watermarks, page numbers, headers and footers on just the pages you choose, and crops to exact sizes in mm, inches or points</li>
+          <li>Bookmarks built from a document's own headings</li>
+          <li>Put a watermark on a single picture or signature, and bookmark buttons stay in view while a long list scrolls</li>
+          <li>Text recognition in all 56 languages works offline</li>
+        </ul>
+      </description>
+    </release>
+    <release version="3.4.1" date="2026-12-07">
       <description>
         <p>Your own keyboard shortcuts, smoother handwriting, and quicker ways to read and mark up.</p>
         <ul>

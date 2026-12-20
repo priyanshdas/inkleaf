@@ -1,6 +1,6 @@
 # InkLeaf PDF Privacy Policy
 
-Last updated: 13 November 2026
+Last updated: 20 December 2026
 
 Short version: InkLeaf PDF doesn't collect anything about you. There's no
 account, no tracking, no analytics, no ads and no crash reports sent
@@ -39,7 +39,11 @@ own private storage on your phone (and nowhere else):
 - which files you had open, and on which page, so they can reopen next
   time (switch this off in Settings);
 - the scanner you used last, and the settings you chose for each scanner
-  (colour, resolution, page size, brightness and contrast).
+  (colour, resolution, page size, brightness and contrast);
+- on a computer, a word index of the folders you've searched with Search a
+  folder, so searching them again is quick (the newest 20 folders; clear it
+  from the search panel);
+- on a computer, the lists of batch steps you've saved.
 
 You can delete any of this by removing a file from the recent list,
 clearing the backups folder, removing your API keys in AI settings, or
@@ -125,10 +129,11 @@ Only in these cases, and never with your files unless you ask:
 | Ask this PDF, AI Summarizer, Translate PDF | With the built-in AI, nothing: it runs on your computer or phone. With a cloud service, the document's text (for Ask this PDF, only the parts that match your question), and your API key, to the AI service you chose in AI settings (Anthropic, OpenAI, Google, xAI, Perplexity or a service you entered). With "AI on this computer", nothing leaves your computer; on a phone, the text goes over your Wi-Fi to the AI app on your own computer | Only when you run one of them |
 | Built-in AI download | A download request to GitHub (llama.cpp, computer app only) and to Hugging Face (the model file). Nothing about you or your documents is sent | Only when you press Download in AI settings |
 | Web page to PDF | A normal page request to the website you typed | Only when you use it |
-| Language packs | A download request to jsDelivr | The first time you use a language that isn't built in |
+| Language packs | A download request to jsDelivr. On a computer every text-recognition language is built in, so this is only for the Chinese, Japanese and Korean fonts; on a phone it's also for text-recognition languages other than English, Hindi, Bengali and Italian | The first time you use a language that isn't built in |
 | Updates | A request to GitHub for the latest version (the computer app, and the Android app when it was installed from the APK; copies from an app store are updated by the store) | When InkLeaf PDF checks for updates, at most once a day |
 | Send with a pickup code (Share securely) | The file, encrypted on your computer first, to the InkLeaf PDF relay (a small service run by me on Vercel, source in `relay/`). The key is only in the pickup code, which never goes to the relay, so the relay can't read the file. It's deleted as soon as it's picked up, or after 7 days | Only when you choose to send with a pickup code |
 | Receive a File | A request to the InkLeaf PDF relay for the encrypted file, then a request to delete it once it's opened | Only when you receive a file that isn't on your Wi-Fi |
+| Links in a PDF | Opened in your own web browser or email app. Only web and email links are followed, and only when you click them; a PDF can never open anything else on your computer | When you click one |
 | Links (Ko-fi, GitHub, the Microsoft Store review page, sharing on WhatsApp, X, Reddit, Facebook, LinkedIn or email) | Opened in your own web browser, the Store app or your email app | When you click them. The Microsoft Store version asks once, after your fifth save, whether you'd like to rate it; InkLeaf PDF only counts saves on your computer and sends nothing |
 
 Like any website, these services can see your IP address and basic

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Phase 2 (E1): helpers for the Edit object tool. It picks native PDF objects
+// Helpers for the Edit object tool. It picks native PDF objects
 // from object-scan.ts. A pick is a kind plus a box plus the page it is on;
 // the scan's opIndex is deliberately dropped here, because it is only valid
 // for one scan of one page and must never be stored or reused (see
@@ -25,7 +25,7 @@ export interface ObjectSelection {
   pageId: string;
   kind: PageObject['kind'];
   box: Box;
-  /** Picked inside a Form XObject: shown, but E1 cannot change it. */
+  /** Picked inside a Form XObject: shown, but cannot be changed. */
   unavailable: boolean;
   /** Images only: the picture's own pixel size, read from the page's operators. */
   image?: { widthPx?: number; heightPx?: number };

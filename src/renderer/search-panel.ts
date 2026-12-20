@@ -5,7 +5,7 @@
 
 import { t } from '../shared/i18n';
 import { FolderSearch, type FolderFile, type FileResult, type IndexStore, type Reason } from './folder-search';
-import { h, liveStatus } from './ui';
+import { h, liveStatus, toast } from './ui';
 
 /** A file's hit pages, as the panel writes them: “p. 1, p. 4”. Six, then a count. */
 function pageList(pages: { page: number }[]): string {
@@ -70,6 +70,12 @@ export class SearchPanel {
     this.list = h('div', { class: 'search-results', role: 'list' });
     this.footer = h('div', { class: 'search-footer' });
     this.stopButton = h('button', { class: 'search-stop', type: 'button', hidden: true }, t('Stop'));
+    // the words of searched folders are kept so a second search is quick; this
+    // is how they're thrown away
+    const forget = h('button', { class: 'search-forget', type: 'button' }, t('Forget searched folders'));
+    forget.addEventListener('click', () => {
+      void this.search.forget().then(() => toast(t('The words kept from searched folders are deleted.'), 'success'));
+    });
 
     this.el = h('div', { class: 'search-panel' },
       h('div', { class: 'search-head' }, this.folderLabel, this.choose),
@@ -79,6 +85,7 @@ export class SearchPanel {
       this.list,
       this.footer,
       this.stopButton,
+      forget,
     );
 
     this.choose.addEventListener('click', () => void this.pick());

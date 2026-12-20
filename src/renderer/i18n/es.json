@@ -2071,6 +2071,8 @@
   "1rsbb51": "Estos márgenes no dejan nada de la página {n}.",
   "0395z5n": "Esta página ({n})",
   "0ykszpo": "Este PDF ya tiene {count, plural, one {# marcador} other {# marcadores}}. Se conservan y los nuevos van después.",
-  "1p4ax4c": "Usa números de página del 1 al {total}, como 1-3, 7."
+  "1p4ax4c": "Usa números de página del 1 al {total}, como 1-3, 7.",
+  "0uuiphg": "Olvidar las carpetas buscadas",
+  "0mddxx2": "Se borraron las palabras guardadas de las carpetas buscadas."
  }
 }

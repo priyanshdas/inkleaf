@@ -36,7 +36,7 @@ cd core && cargo test
 ```
 
 The end-to-end tests need `python3` with `pypdf`, plus `poppler-utils` and
-`qpdf`. `README.md` explains how the app is put together.
+`qpdf`. [docs/DEVELOPING.md](docs/DEVELOPING.md) explains how the app is put together.
 
 ### Pull requests
 

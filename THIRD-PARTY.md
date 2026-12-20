@@ -20,7 +20,7 @@ must travel with any copy of InkLeaf PDF you share.
 | [jpeg-decoder](https://github.com/image-rs/jpeg-decoder), [jpeg-encoder](https://github.com/vstroebel/jpeg-encoder) | Compressing photos | MIT / Apache-2.0 |
 | [sha2](https://github.com/RustCrypto/hashes), [flate2](https://github.com/rust-lang/flate2-rs), [serde](https://serde.rs) | Rust core helpers | MIT / Apache-2.0 |
 | [Tesseract](https://github.com/tesseract-ocr/tesseract) and [tesseract.js](https://github.com/naptha/tesseract.js) | Text recognition (OCR) | Apache-2.0 |
-| [tessdata](https://github.com/tesseract-ocr/tessdata_best) language models | OCR in English, Hindi, Bengali, Italian | Apache-2.0 |
+| [tessdata](https://github.com/tesseract-ocr/tessdata_best) language models, packaged as [@tesseract.js-data](https://github.com/naptha/tessdata) | OCR in all 56 languages on a computer; English, Hindi, Bengali and Italian built into the phone app | Apache-2.0 (models), MIT (packaging) |
 | [docx](https://github.com/dolanmiu/docx) | Exporting to Word | MIT |
 | [mammoth](https://github.com/mwilliamson/mammoth.js) | Reading Word files | BSD-2-Clause |
 | [ExcelJS](https://github.com/exceljs/exceljs) | Reading and writing Excel files | MIT |
@@ -52,3 +52,12 @@ Test files only (in the source code, not in the app):
 
 The full licence texts ship inside each package (`node_modules/<name>/LICENSE`
 when building from source) and next to the bundled files in the app.
+
+## Contributors' code
+
+Prepare to Send, Search a folder, batch steps, Find & Replace, links, the
+cloud, polygon, callout, squiggly and shading marks, editing the pictures
+already in a PDF (with the Rust core's picture moving), and bookmarks from
+headings were brought over from [ASDW22A](https://github.com/ASDW22A)'s fork,
+[inkleaf-pdf-editor](https://github.com/ASDW22A/inkleaf-pdf-editor), under the
+same GPL-3.0-or-later licence, and adapted to InkLeaf PDF.
