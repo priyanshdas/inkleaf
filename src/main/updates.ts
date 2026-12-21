@@ -6,10 +6,13 @@
 // Only the installed Windows/macOS/Linux builds can update themselves. The
 // portable .exe and runs from source just report that updates aren't
 // available, so "Check for updates" can say something useful; the Microsoft
-// Store and Flatpak versions are updated by the Store and by Flatpak.
+// Store and Flatpak versions are updated by the Store and by Flatpak, and the
+// Arch Linux (AUR) package by the system's package manager.
 
 import { t } from '../shared/i18n';
 import { app } from 'electron';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import type { UpdateState } from '../shared/api';
 
 type Updater = typeof import('electron-updater').autoUpdater;
@@ -19,10 +22,24 @@ let report: (state: UpdateState) => void = () => {};
 let manual = false;
 let ready = false;
 
+/**
+ * Linux packages say what they are in resources/package-type. The AUR package
+ * writes "aur" there: pacman keeps that copy up to date, so the app mustn't
+ * try to install a .deb over it.
+ */
+function packageType(): string {
+  try {
+    return readFileSync(path.join(process.resourcesPath, 'package-type'), 'utf8').trim();
+  } catch {
+    return '';
+  }
+}
+
 function why(): string | null {
   if (!app.isPackaged) return t('Updates only work in the installed app.');
   if (process.windowsStore) return t('Updates for the Microsoft Store version are handled by Microsoft Store.');
   if (process.env.FLATPAK_ID) return t('Updates for the Flatpak version are handled by Flatpak.');
+  if (process.platform === 'linux' && packageType() === 'aur') return t('Updates for this version come through your system’s package manager.');
   if (process.env.PORTABLE_EXECUTABLE_DIR) return t('The portable version can’t update itself. Download the new version from the releases page instead.');
   return null;
 }

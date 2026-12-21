@@ -18,9 +18,30 @@ function formatDate(date) {
   return `${date.getUTCMonth() + 1}/${date.getUTCDate()}/${date.getUTCFullYear()}`;
 }
 
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+// Microsoft allows only a few requests a second and answers 429 ("Try again
+// in 2 seconds") past that, so wait as long as it asks and try again.
+function retryDelay(response, body) {
+  const header = Number(response.headers.get("retry-after"));
+  if (Number.isFinite(header) && header > 0) return header * 1000;
+  const said = /try again in (\d+) second/i.exec(body);
+  return said ? Number(said[1]) * 1000 : 5000;
+}
+
 async function requestJson(url, options = {}) {
-  const response = await fetch(url, options);
-  const body = await response.text();
+  let response;
+  let body;
+
+  for (let attempt = 1; ; attempt++) {
+    response = await fetch(url, options);
+    body = await response.text();
+    if (response.status !== 429 || attempt === 5) break;
+
+    const wait = retryDelay(response, body) + 1000;
+    console.log(`Microsoft asked us to slow down; trying again in ${wait / 1000} s`);
+    await sleep(wait);
+  }
 
   if (!response.ok) {
     throw new Error(
