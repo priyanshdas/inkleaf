@@ -63,26 +63,66 @@ async function getAccessToken() {
   return result.access_token;
 }
 
-async function getAnalytics(token) {
-  const end = new Date();
-  const start = new Date(
-    end.getTime() - 89 * 24 * 60 * 60 * 1000
-  );
+const end = new Date();
+const start = new Date(
+  end.getTime() - 89 * 24 * 60 * 60 * 1000
+);
 
+function analyticsUrl(endpoint) {
   const url = new URL(
-    "https://manage.devcenter.microsoft.com/v1.0/my/analytics/funnel"
+    `https://manage.devcenter.microsoft.com/v1.0/my/analytics/${endpoint}`
   );
 
   url.searchParams.set("applicationId", process.env.MS_STORE_ID);
   url.searchParams.set("startDate", formatDate(start));
   url.searchParams.set("endDate", formatDate(end));
 
+  return url;
+}
+
+function fetchAnalytics(url, token) {
   return requestJson(url, {
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: "application/json",
     },
   });
+}
+
+async function getAnalytics(token) {
+  return fetchAnalytics(analyticsUrl("funnel"), token);
+}
+
+// The funnel counts people at each step. The Installs number in
+// Partner Center counts every successful install, so add those up
+// from the installs report, one row per day, following every page.
+async function getTotalInstalls(token) {
+  const url = analyticsUrl("installs");
+  url.searchParams.set("aggregationLevel", "day");
+  url.searchParams.set("top", "10000");
+
+  let next = url.toString();
+  let total = 0;
+
+  while (next) {
+    const page = await fetchAnalytics(next, token);
+
+    if (!Array.isArray(page.Value)) {
+      throw new Error("Unexpected Microsoft installs response.");
+    }
+
+    for (const row of page.Value) {
+      const count = Number(row.successfulInstallCount);
+      if (Number.isFinite(count)) total += count;
+    }
+
+    const link = page["@nextLink"];
+    next = link
+      ? new URL(link, "https://manage.devcenter.microsoft.com/v1.0/my/").toString()
+      : null;
+  }
+
+  return total;
 }
 
 function createBadge(label, value) {
@@ -148,9 +188,11 @@ if (!Array.isArray(result.Value)) {
 const metrics = new Map();
 
 for (const row of result.Value) {
+  // Microsoft spells one of these "Acqusition", so match both
   const metricType = String(row.MetricType ?? "")
     .trim()
-    .toLowerCase();
+    .toLowerCase()
+    .replace(/^acqusition$/, "acquisition");
 
   const userCount = Number(row.UserCount);
 
@@ -167,15 +209,27 @@ const getMetric = (name) =>
   metrics.has(name) ? metrics.get(name) : null;
 
 const pageViews = getMetric("pageview");
-const installs = getMetric("install");
+const installUsers = getMetric("install");
+
+let installs = installUsers;
+
+try {
+  installs = await getTotalInstalls(token);
+  console.log(`Total successful installs: ${installs}`);
+} catch (error) {
+  console.warn(
+    `Could not read the installs report, using the funnel instead: ${error.message}`
+  );
+}
 const acquisitions = getMetric("acquisition");
 const usage = getMetric("usage");
 
+// Both sides come from the funnel, so it compares people with people
 const conversion =
   pageViews !== null &&
-  installs !== null &&
+  installUsers !== null &&
   pageViews > 0
-    ? `${((installs / pageViews) * 100).toFixed(2)}%`
+    ? `${((installUsers / pageViews) * 100).toFixed(2)}%`
     : "N/A";
 
 console.log("\nMicrosoft Store Analytics (90 days):");
