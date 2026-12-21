@@ -1,31 +1,49 @@
 <div align="center">
 
-<img src="website/icon-180.png" alt="InkLeaf PDF" width="128">
+<img src="website/icon-180.png" alt="Inkleaf" width="180">
 
-# InkLeaf PDF
+# Inkleaf PDF
 
-### Change the words already in a PDF. Sign it, fill it, fix it. Offline, free, and yours.
-
-A free, open-source PDF editor for Windows, Linux and Android.<br>
-No account, no subscription, no upload. Your files stay on your computer unless you choose to send one.
-
-[![Download from GitHub](https://img.shields.io/badge/Download-GitHub_Releases-1f6f4a?style=for-the-badge&logo=github&logoColor=white)](https://github.com/priyanshdas/inkleaf-releases/releases)
-[![Get it from Microsoft Store](https://img.shields.io/badge/Microsoft_Store-Get_it-0078D4?style=for-the-badge&logo=microsoftstore&logoColor=white)](https://apps.microsoft.com/detail/9NKC5ZQ6P2JR)
-[![Get it from the Snap Store](https://img.shields.io/badge/Snap_Store-Install-E95420?style=for-the-badge&logo=snapcraft&logoColor=white)](https://snapcraft.io/inkleaf)
-
-![Windows](https://img.shields.io/badge/Windows-Supported-00C853?style=flat-square&logo=windows&logoColor=white)
-![Linux](https://img.shields.io/badge/Linux-Supported-3DDC84?style=flat-square&logo=linux&logoColor=black)
-![Android](https://img.shields.io/badge/Android-Supported-3DDC84?style=flat-square&logo=android&logoColor=white)
-![macOS](https://img.shields.io/badge/macOS-Coming_soon-9CA3AF?style=flat-square&logo=apple&logoColor=white)
-![iOS](https://img.shields.io/badge/iOS-Coming_soon-9CA3AF?style=flat-square&logo=apple&logoColor=white)
-
-[![Latest release](https://img.shields.io/github/v/release/priyanshdas/inkleaf-releases?style=flat-square&label=Latest%20release)](https://github.com/priyanshdas/inkleaf-releases/releases)
-[![Total downloads](https://img.shields.io/github/downloads/priyanshdas/inkleaf-releases/total?style=flat-square&label=Downloads)](https://github.com/priyanshdas/inkleaf-releases/releases)
+**A free, open-source PDF editor for Windows, macOS, Linux and Android that
+works entirely offline. Open a PDF, change it, save it. Your files stay on
+your computer unless you choose to send one, there are no accounts, and
+every tool is free. Built by Priyansh Das.**
+<br>
+## Supported Platforms
+![Windows](https://img.shields.io/badge/WINDOWS-SUPPORTED-00C853?style=for-the-badge&logo=windows&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-Supported-3DDC84?style=for-the-badge&logo=linux&logoColor=black)
+![macOS](https://img.shields.io/badge/macOS-Coming_Soon-FF0000?style=for-the-badge&logo=apple&logoColor=white)
+![IOS](https://img.shields.io/badge/IOS-Coming_Soon-FF0000?style=for-the-badge&logo=apple&logoColor=white)
+![Android](https://img.shields.io/badge/Android-Supported-3DDC84?style=for-the-badge&logo=android&logoColor=white)
+<br>
+## Download URLs
+[![Github](https://img.shields.io/badge/GITHUB-InkLeaf_Releases-0078D4?style=flat-square&logo=github&logoColor=white)](https://www.github.com/priyanshdas/inkleaf-releases/releases)
+[![Microsoft Store](https://img.shields.io/badge/Microsoft_Store-Download-0078D4?style=flat-square&logo=microsoftstore&logoColor=white)](https://apps.microsoft.com/detail/9NKC5ZQ6P2JR)
+[![Snapcraft](https://img.shields.io/badge/Snapcraft-Install-E95420?style=flat-square&logo=snapcraft&logoColor=white)](https://snapcraft.io/inkleaf)
+## Microsoft Store Analytics
+![Page Views](badges/store-page-views.svg)
+![Installs](badges/store-installs.svg)
+![Acquisitions](badges/store-acquisitions.svg)
+![Conversion](badges/store-conversion.svg)
+## Project Information
 [![CI](https://img.shields.io/github/actions/workflow/status/priyanshdas/inkleaf/.github/workflows/ci.yml?style=flat-square&label=CI)](https://github.com/priyanshdas/inkleaf/actions)
 [![License](https://img.shields.io/badge/License-GPL--3.0--or--later-blue?style=flat-square)](LICENSE)
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-Buy_me_a_coffee-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/inkleaf)
-
+[![Latest Release](https://img.shields.io/github/v/release/priyanshdas/inkleaf-releases?style=flat-square&label=Latest%20Release)](https://github.com/priyanshdas/inkleaf-releases/releases)
+[![Total Downloads](https://img.shields.io/github/downloads/priyanshdas/inkleaf-releases/total?style=flat-square&label=Total%20Downloads)](https://github.com/priyanshdas/inkleaf-releases/releases)
 <br>
+![Offline](https://img.shields.io/badge/Offline-First-16A34A?style=flat-square&logo=wifi&logoColor=white)
+![Privacy](https://img.shields.io/badge/Privacy-First-16A34A?style=flat-square&logo=shield&logoColor=white)
+![PDF 2.0](https://img.shields.io/badge/PDF-2.0-DC2626?style=flat-square)
+![XFA](https://img.shields.io/badge/XFA-Supported-2563EB?style=flat-square)
+![Local AI](https://img.shields.io/badge/Local%20AI-Supported-8B5CF6?style=flat-square)
+![OCR](https://img.shields.io/badge/OCR-Supported-0D9488?style=flat-square)
+<br>
+
+# Buy Me A Ko-Fi
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/inkleaf)
+</div>
+
+<div align="center">
 
 <img src="docs/screenshots/edit-text.webp" alt="InkLeaf PDF changing a line of a restaurant menu in place, with the text toolbar open" width="900">
 
@@ -238,13 +256,6 @@ Cloud AI is the only thing in InkLeaf PDF that sends your document anywhere, and
 | **Any other Linux** | `.AppImage` from [GitHub Releases](https://github.com/priyanshdas/inkleaf-releases/releases): make it executable, then run it |
 | **Android** | `Inkleaf-Android.apk` from [GitHub Releases](https://github.com/priyanshdas/inkleaf-releases/releases) |
 | **macOS and iPhone** | Coming soon |
-
-### Microsoft Store numbers
-
-![Page Views](badges/store-page-views.svg)
-![Installs](badges/store-installs.svg)
-![Acquisitions](badges/store-acquisitions.svg)
-![Conversion](badges/store-conversion.svg)
 
 ## Why another PDF editor?
 
