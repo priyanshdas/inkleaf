@@ -245,12 +245,14 @@ try {
 const acquisitions = getMetric("acquisition");
 const usage = getMetric("usage");
 
-// Both sides come from the funnel, so it compares people with people
+// People who got the app out of people who saw its page. Both come from
+// the funnel, so it compares people with people (installs are a count of
+// installs, which can be more than the people who viewed the page).
 const conversion =
   pageViews !== null &&
-  installUsers !== null &&
+  acquisitions !== null &&
   pageViews > 0
-    ? `${((installUsers / pageViews) * 100).toFixed(2)}%`
+    ? `${((acquisitions / pageViews) * 100).toFixed(2)}%`
     : "N/A";
 
 console.log("\nMicrosoft Store Analytics (90 days):");
