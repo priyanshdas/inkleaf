@@ -1,9 +1,38 @@
 name: CI
 
+# Changes that never reach the app (the README, docs, the website, the
+# Store badges, other workflows) don't need the full test run. PRIVACY.md,
+# TERMS.md and THIRD-PARTY.md are built into the app, so they still run it.
 on:
   push:
     branches: [main]
+    paths-ignore: &skip
+      - "README.md"
+      - "ROADMAP.md"
+      - "CONTRIBUTING.md"
+      - "CODE_OF_CONDUCT.md"
+      - "SECURITY.md"
+      - "docs/**"
+      - "badges/**"
+      - "website/**"
+      - "snapcraft.yaml"
+      - "scripts/update-store-badges.mjs"
+      - "scripts/website-*.mjs"
+      - ".github/workflows/pages.yml"
+      - ".github/workflows/store-analytics.yml"
+      - ".github/workflows/release.yml"
+      - ".github/workflows/flatpak.yml"
+      - ".github/workflows/build-snap.yml"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/FUNDING.yml"
   pull_request:
+    paths-ignore: *skip
+
+# A newer push to the same branch or pull request cancels the older run,
+# so quick fix-up commits don't queue three full runs
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 # the jobs only read the repository
 permissions:
