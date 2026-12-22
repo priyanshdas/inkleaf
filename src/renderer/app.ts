@@ -50,6 +50,7 @@ import { confirmDialog, h, hydrateIcons, icon, imageFileToDataUrl, localizeStati
 import { EnhancedView, NEUTRAL, enhancePanel, enhancedCopy, isNeutral, type Enhance } from './enhance';
 import { Viewer } from './viewer';
 import { lastPage, rememberPage } from './reading-place';
+import { rotateWindow } from './rotate-window';
 
 const api = window.inkleaf;
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -1549,6 +1550,11 @@ async function run(command: Command) {
       return splitDocument(doc!).catch((err) => showError(t('Couldn’t split the document'), err));
     case 'rotate-left': return doc!.rotatePages(thumbs.chosenPages(), -90);
     case 'rotate-right': return doc!.rotatePages(thumbs.chosenPages(), 90);
+    case 'rotate-pages': {
+      const pageId = viewer.currentPageId ?? doc!.pages[0]?.id;
+      if (pageId) void rotateWindow(doc!, pageId, thumbs.chosenPages());
+      return;
+    }
     case 'delete-pages': return deletePages(thumbs.chosenPages());
 
     case 'prev-page':

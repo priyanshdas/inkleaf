@@ -6674,6 +6674,125 @@ async function pictureRedrawTest() {
 
 // --- page tools: which pages, and crops by measurement -----------------------
 
+async function rotateAndBookmarkTest() {
+  console.log('\nRotate PDF picks its pages (#65), and a bookmark takes its name from picked words (#64)');
+  const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'));
+  await waitForPages(win);
+  const turns = () => win.evaluate(() => window.__inkleaf.getDoc().pages.map((p) => p.rotation));
+
+  // All tools > Rotate PDF opens a window instead of turning the page at once
+  await win.evaluate(() => { void window.__inkleaf.run('all-tools'); });
+  const card = win.locator('[data-hub="rotate-pages"]');
+  await card.waitFor({ timeout: 5000 });
+  check('the Rotate PDF card says the pages are chosen', /pages you choose/.test(await card.getAttribute('title') ?? ''), await card.getAttribute('title'));
+  await card.click();
+  await win.waitForSelector('.modal .rotate-pages');
+  check('opening it turns nothing yet', (await turns()).every((r) => r === 0), JSON.stringify(await turns()));
+
+  // upside down, on pages 1 and 3 typed as a list
+  await win.locator('.rotate-pages select').first().selectOption('180');
+  await win.locator('.rotate-pages .range-kind').selectOption('list');
+  await win.locator('.rotate-pages .range-list').fill('1, 3');
+  await modalButton(win, 'Rotate');
+  await win.waitForTimeout(300);
+  check('pages 1 and 3 are upside down, page 2 is not', JSON.stringify(await turns()) === '[180,0,180]', JSON.stringify(await turns()));
+
+  // a quarter turn left on every page; one undo puts it back
+  await win.evaluate(() => { void window.__inkleaf.run('rotate-pages'); });
+  await win.waitForSelector('.modal .rotate-pages');
+  await win.locator('.rotate-pages select').first().selectOption('-90');
+  await win.locator('.rotate-pages .range-kind').selectOption('all');
+  await modalButton(win, 'Rotate');
+  await win.waitForTimeout(300);
+  check('every page turned a quarter left', JSON.stringify(await turns()) === '[90,270,90]', JSON.stringify(await turns()));
+  await win.evaluate(() => window.__inkleaf.run('undo'));
+  await win.waitForTimeout(300);
+  check('and one undo takes it back', JSON.stringify(await turns()) === '[180,0,180]', JSON.stringify(await turns()));
+
+  // a list that can't be read turns nothing and says so
+  await win.evaluate(() => { void window.__inkleaf.run('rotate-pages'); });
+  await win.waitForSelector('.modal .rotate-pages');
+  await win.locator('.rotate-pages .range-kind').selectOption('list');
+  await win.locator('.rotate-pages .range-list').fill('9-x');
+  await modalButton(win, 'Rotate');
+  await win.waitForTimeout(300);
+  check('an unreadable list turns nothing', JSON.stringify(await turns()) === '[180,0,180]', JSON.stringify(await turns()));
+  check('and says why', (await win.locator('.toast').allTextContents()).some((x) => /couldn’t be read/.test(x)));
+  await win.evaluate(() => window.__inkleaf.run('undo'));
+  await win.waitForTimeout(300);
+
+  // pages picked in the thumbnails start out chosen in the window
+  await win.evaluate(() => window.__inkleaf.getDoc().rotatePages(window.__inkleaf.getDoc().pages.map((p) => p.id), 0));
+  await win.click('.thumb:nth-child(2)');
+  await win.click('.thumb:nth-child(3)', { modifiers: ['Shift'] });
+  await win.evaluate(() => { void window.__inkleaf.run('rotate-pages'); });
+  await win.waitForSelector('.modal .rotate-pages');
+  const start = await win.evaluate(() => ({
+    kind: document.querySelector('.rotate-pages .range-kind').value,
+    list: document.querySelector('.rotate-pages .range-list').value,
+  }));
+  check('pages picked in the thumbnails are filled in', start.kind === 'list' && start.list === '2-3', JSON.stringify(start));
+  await modalButton(win, 'Cancel');
+  await win.waitForTimeout(200);
+
+  // #64: pick the heading on page 2, then Add bookmark
+  await win.evaluate(() => { void window.__inkleaf.run('show-bookmarks'); });
+  await win.evaluate(() => window.__inkleaf.run('undo')); // back to no turns, so the page text is upright
+  await win.waitForTimeout(300);
+  const picked = await win.evaluate(async () => {
+    const page = document.querySelectorAll('.pages > .page')[1];
+    page.scrollIntoView();
+    for (let i = 0; i < 50 && !page.querySelector('.page-text span'); i++) await new Promise((r) => setTimeout(r, 100));
+    const spans = [...page.querySelectorAll('.page-text span')].filter((s) => s.textContent.trim());
+    const first = spans.find((s) => /Page/.test(s.textContent)) ?? spans[0];
+    const last = spans.find((s) => /heading/.test(s.textContent)) ?? first;
+    const range = document.createRange();
+    range.setStart(first.firstChild, 0);
+    range.setEnd(last.firstChild, last.firstChild.length);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+    return window.getSelection().toString();
+  });
+  await win.click('#bookmarks button:has-text("Add bookmark")');
+  const name = await win.inputValue('.modal .field-input');
+  check('the picked words fill in the name, on one line', name === picked.replace(/\s+/g, ' ').trim() && /Page two heading/.test(name), `${JSON.stringify(name)} from ${JSON.stringify(picked)}`);
+  await modalButton(win, 'OK');
+  await win.waitForTimeout(200);
+  const made = await win.evaluate(() => {
+    const doc = window.__inkleaf.getDoc();
+    const b = (doc.outline ?? []).at(-1);
+    return b && { title: b.title, page: doc.pageIndex(b.pageId) + 1, down: b.down };
+  });
+  check('the bookmark is for page 2, where the words are', made?.page === 2 && made.title === name, JSON.stringify(made));
+
+  // nothing picked: the page number, as before
+  await win.evaluate(() => window.getSelection().removeAllRanges());
+  await win.click('#bookmarks button:has-text("Add bookmark")');
+  check('with nothing picked it is still named after the page', /^Page \d+$/.test(await win.inputValue('.modal .field-input')), await win.inputValue('.modal .field-input'));
+  await modalButton(win, 'Cancel');
+  await win.waitForSelector('.modal', { state: 'detached' });
+
+  // a long passage is cut at a word, with an ellipsis (the heading's own
+  // words, made long, so they're still text the page lets you pick)
+  const long = await win.evaluate(() => {
+    const span = [...document.querySelectorAll('.pages > .page')[1].querySelectorAll('.page-text span')].find((x) => /heading/.test(x.textContent));
+    if (!span) return false;
+    span.textContent = 'word '.repeat(60);
+    const range = document.createRange();
+    range.selectNodeContents(span);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+    return window.getSelection().toString().length > 200;
+  });
+  await win.click('#bookmarks button:has-text("Add bookmark")');
+  const cut = await win.inputValue('.modal .field-input');
+  check('a long passage is cut short at a word', long && cut.endsWith('word…') && Array.from(cut).length <= 101, `${cut.length}: ${cut.slice(-20)}`);
+  await modalButton(win, 'Cancel');
+
+  check('no errors', errors.length === 0, errors.join('\n'));
+  await quit(app, win);
+}
+
 async function pageToolsTest() {
   console.log('\nPage tools: pages to decorate, and crops by measurement (sample.pdf)');
   const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'));
@@ -6758,7 +6877,7 @@ async function pageToolsTest() {
 // ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findreplace, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, picturewatermark, bookmarkbuttons, preparetosend, foldersearch, batchsteps, links, shapes, scaninsert, recoveryrace) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  imagemove: imageMoveTest, objecttool: objectToolTest, picredraw: pictureRedrawTest, pagetools: pageToolsTest,
+  imagemove: imageMoveTest, objecttool: objectToolTest, picredraw: pictureRedrawTest, pagetools: pageToolsTest, rotatebm: rotateAndBookmarkTest,
   editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, picturewatermark: pictureWatermarkTest, bookmarkbuttons: bookmarkButtonsTest, preparetosend: prepareToSendTest, foldersearch: folderSearchTest, batchsteps: batchStepsTest, links: linksTest, shapes: shapesTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();

@@ -2074,6 +2074,10 @@
   "0ykszpo": "PDF này đã có {count, plural, other {# dấu trang}}. Chúng được giữ lại, và dấu trang mới nằm sau chúng.",
   "1p4ax4c": "Dùng số trang từ 1 đến {total}, như 1-3, 7.",
   "0uuiphg": "Quên các thư mục đã tìm",
-  "0mddxx2": "Đã xóa các từ được giữ lại từ những thư mục đã tìm."
+  "0mddxx2": "Đã xóa các từ được giữ lại từ những thư mục đã tìm.",
+  "1thqa0a": "Xoay",
+  "05j8yhm": "Hướng xoay",
+  "0r6hxt3": "Xoay các trang bạn chọn.",
+  "1m02ot6": "Không đọc được danh sách trang đó, nên không xoay gì."
  }
 }

@@ -2074,6 +2074,10 @@
   "0ykszpo": "Deze pdf heeft al {count, plural, one {# bladwijzer} other {# bladwijzers}}. Ze blijven, en de nieuwe komen erna.",
   "1p4ax4c": "Gebruik paginanummers van 1 tot {total}, zoals 1-3, 7.",
   "0uuiphg": "Doorzochte mappen vergeten",
-  "0mddxx2": "De bewaarde woorden uit doorzochte mappen zijn verwijderd."
+  "0mddxx2": "De bewaarde woorden uit doorzochte mappen zijn verwijderd.",
+  "1thqa0a": "Draaien",
+  "05j8yhm": "Draaiing",
+  "0r6hxt3": "Draai de pagina’s die je kiest.",
+  "1m02ot6": "Die lijst met pagina’s kon niet worden gelezen, dus er is niets gedraaid."
  }
 }

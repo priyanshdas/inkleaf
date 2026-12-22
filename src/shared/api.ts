@@ -98,7 +98,7 @@ export type MenuCommand =
   | 'new' | 'open' | 'save' | 'save-as' | 'save-regular' | 'close' | 'repeated-parts' | 'form-data-import' | 'form-data-export'
   | 'undo' | 'redo' | 'copy' | 'cut' | 'paste' | 'delete' | 'duplicate' | 'select-all' | 'select-all-pages'
   | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'zoom-fit-width' | 'zoom-fit-page' | 'toggle-sidebar'
-  | 'insert-pdf' | 'insert-blank' | 'insert-scan' | 'extract' | 'split' | 'rotate-left' | 'rotate-right' | 'delete-pages'
+  | 'insert-pdf' | 'insert-blank' | 'insert-scan' | 'extract' | 'split' | 'rotate-left' | 'rotate-right' | 'rotate-pages' | 'delete-pages'
   | 'shortcuts' | 'about' | 'next-tab' | 'prev-tab' | 'close-tab'
   | 'theme-system' | 'theme-light' | 'theme-dark' | 'toggle-inspector'
   | 'find' | 'search-folder' | 'print' | 'enhance' | 'compress' | 'prepare-to-send' | 'batch-steps' | 'protect' | 'ocr' | 'compare' | 'decor' | 'remove-decor'

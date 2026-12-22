@@ -11,6 +11,7 @@ import { buildOutline, classify, readDocument, type HeadingCandidate } from './b
 import { reviewHeadings } from './bookmark-review';
 import type { EditorDoc } from './document';
 import { downThePage, newId } from './geometry';
+import { pageTextSelection } from './text-select';
 import type { OutlineItem } from './types';
 import { h, icon, promptDialog, toast } from './ui';
 import type { Viewer } from './viewer';
@@ -186,6 +187,41 @@ export function bookmarkFor(items: readonly OutlineItem[], pageIndex: (id: strin
   };
   walk(items);
   return best;
+}
+
+/** The longest bookmark name taken from picked words, so the list stays readable. */
+const NAME_LIMIT = 100;
+
+/**
+ * Words picked on the pages, ready to name a bookmark: on one line, trimmed,
+ * and cut at a word when long. Also the page they start on and how far down
+ * it they are (0 is the top). Nothing when no words are picked, or when Ctrl+A
+ * picked every page.
+ */
+function pickedPassage(): { title: string; pageId: string; down: number } | null {
+  if (!pageTextSelection().trim()) return null;
+  const selection = window.getSelection();
+  if (!selection?.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  const start = range.startContainer;
+  // Ctrl+A starts on the holder of all the pages, which isn't one page
+  const page = (start instanceof Element ? start : start.parentElement)?.closest<HTMLElement>('[data-page-id]');
+  const pageId = page?.dataset.pageId;
+  if (!page || !pageId) return null;
+  const words = selection.toString().replace(/\s+/g, ' ').trim();
+  if (!words) return null;
+  // counted in characters, so a Chinese or emoji name isn't cut in half
+  const chars = Array.from(words);
+  let title = words;
+  if (chars.length > NAME_LIMIT) {
+    const cut = chars.slice(0, NAME_LIMIT).join('');
+    const space = cut.lastIndexOf(' ');
+    title = `${(space > NAME_LIMIT / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+  }
+  const box = page.getBoundingClientRect();
+  const line = [...range.getClientRects()].find((r) => r.height > 0);
+  const down = line && box.height > 0 ? Math.min(1, Math.max(0, (line.top - box.top) / box.height)) : 0;
+  return { title, pageId, down };
 }
 
 export class OutlinePanel {
@@ -464,17 +500,29 @@ export class OutlinePanel {
     });
   }
 
-  /** Adds a bookmark for the page on screen, where you are on it: at the top level in page order, or inside `parent`. */
+  /**
+   * Adds a bookmark at the top level in page order, or inside `parent`. With
+   * words picked on the page it's named after them and opens where they are;
+   * otherwise it's for the page on screen, where you are on it.
+   */
   private async add(parent: OutlineItem | null) {
     const doc = this.getDoc();
-    const pageId = this.viewer.currentPageId ?? doc?.pages[0]?.id;
-    if (!doc || !pageId) return;
-    const title = await promptDialog(parent ? t('Add bookmark inside') : t('Add bookmark'), t('Bookmark name'), { value: t('Page {n}', { n: doc.pageIndex(pageId) + 1 }) });
+    if (!doc) return;
+    // read before the name box opens: typing in it ends the selection
+    const picked = pickedPassage();
+    const pageId = picked && doc.pageIndex(picked.pageId) >= 0 ? picked.pageId : this.viewer.currentPageId ?? doc.pages[0]?.id;
+    if (!pageId) return;
+    const name = picked?.title ?? t('Page {n}', { n: doc.pageIndex(pageId) + 1 });
+    const title = await promptDialog(parent ? t('Add bookmark inside') : t('Add bookmark'), t('Bookmark name'), { value: name });
     if (!title?.trim()) return;
     const made: OutlineItem = { id: newId('bm'), title: title.trim(), pageId, children: [] };
-    // it opens where you are on that page, not just at its top
-    const place = this.viewer.readingPlace();
-    if (place !== null && Math.floor(place) === doc.pageIndex(pageId) && place % 1 > 0) made.down = place % 1;
+    if (picked?.pageId === pageId) {
+      if (picked.down > 0) made.down = picked.down;
+    } else {
+      // it opens where you are on that page, not just at its top
+      const place = this.viewer.readingPlace();
+      if (place !== null && Math.floor(place) === doc.pageIndex(pageId) && place % 1 > 0) made.down = place % 1;
+    }
     const tree = copyTree(this.items(doc));
     const list = parent ? locate(tree, parent.id)?.list[locate(tree, parent.id)!.index].children : tree;
     if (!list) return;

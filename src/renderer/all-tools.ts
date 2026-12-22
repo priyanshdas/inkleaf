@@ -65,7 +65,7 @@ export const HUB: { group: string; tools: HubTool[] }[] = [
   {
     group: msg('Edit'),
     tools: [
-      { title: msg('Rotate PDF'), detail: msg('Turn the selected pages.'), icon: 'rotate-cw', command: 'rotate-right' },
+      { title: msg('Rotate PDF'), detail: msg('Turn the pages you choose.'), icon: 'rotate-cw', command: 'rotate-pages' },
       { title: msg('Add page numbers'), detail: msg('Numbers, headers and footers.'), icon: 'list-ordered', command: 'decor' },
       { title: msg('Add watermark'), detail: msg('Text across every page.'), icon: 'droplets', command: 'decor' },
       { title: msg('Crop PDF'), detail: msg('Trim the edges of pages.'), icon: 'crop', command: 'crop' },
