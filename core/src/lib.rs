@@ -93,6 +93,12 @@ pub struct RedactJob {
     /// Zero-based page index.
     pub page: usize,
     pub rects: Vec<Rect>,
+    /// Boxes that take the comments, links and form fields they touch out of
+    /// the file along with the words under them: a redaction box, where what it
+    /// covers must not survive anywhere. A text edit's cover is not one of
+    /// these, so the file's annotations stay (exporter.ts, `eraseAnnots`).
+    #[serde(default, rename = "eraseAnnots")]
+    pub erase_annots: Vec<Rect>,
     /// Boxes that take pictures out and leave the rest of the page alone: the
     /// white box a replaced or deleted picture carries. Words under such a box
     /// stay in the file (exporter.ts, `pictureRects`).
@@ -125,11 +131,13 @@ pub fn redact(bytes: &[u8], jobs: &[RedactJob]) -> CoreResult<(Vec<u8>, RedactRe
 
     // Merge jobs per page so each page is gone through once.
     let mut by_page: BTreeMap<usize, Vec<Rect>> = BTreeMap::new();
+    let mut erase_boxes: BTreeMap<usize, Vec<Rect>> = BTreeMap::new();
     let mut picture_boxes: BTreeMap<usize, Vec<Rect>> = BTreeMap::new();
     let mut moves: BTreeMap<usize, Vec<crate::redact::Placement>> = BTreeMap::new();
     let mut drop_marks: BTreeMap<usize, bool> = BTreeMap::new();
     for job in jobs {
         by_page.entry(job.page).or_default().extend(job.rects.iter().copied());
+        erase_boxes.entry(job.page).or_default().extend(job.erase_annots.iter().copied());
         picture_boxes.entry(job.page).or_default().extend(job.picture_rects.iter().copied());
         moves.entry(job.page).or_default().extend(job.placements.iter().cloned());
         *drop_marks.entry(job.page).or_default() |= job.drop_own_marks;
@@ -146,7 +154,8 @@ pub fn redact(bytes: &[u8], jobs: &[RedactJob]) -> CoreResult<(Vec<u8>, RedactRe
         let no_moves: Vec<crate::redact::Placement> = Vec::new();
         let placements = moves.get(&page_index).unwrap_or(&no_moves);
         let pictures = picture_boxes.get(&page_index).unwrap_or(&no_rects);
-        let outcome = redact_doc::redact_page_edits(&mut doc, page_id, &rects, pictures, placements);
+        let erase = erase_boxes.get(&page_index).unwrap_or(&no_rects);
+        let outcome = redact_doc::redact_page_edits(&mut doc, page_id, &rects, erase, pictures, placements);
         if !outcome.unplaced.is_empty() {
             problems.push(format!(
                 "{} picture{} it was asked to move {} not where it was said to be",

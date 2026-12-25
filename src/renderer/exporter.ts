@@ -611,12 +611,20 @@ function redactionJobs(doc: EditorDoc, pages: readonly PageRef[]): Map<string, R
     const rects = annots
       .flatMap((a) => (a.type === 'replace' ? [a.cover] : a.type === 'redact' && !picturesOnly(a) ? [a] : []))
       .map(box);
+    // The boxes that take the file's own comments, links and form fields with
+    // them: a redaction box and nothing else. What sits under one must not be
+    // left anywhere in the file, so everything touching it goes. A text edit's
+    // cover is a different matter: it takes out the words under it and leaves
+    // those annotations alone, because they are separate objects from the page's
+    // drawing, and someone changing a line means to change that line - not to
+    // delete a link, a comment or a form field that happens to sit over it.
+    const eraseAnnots = annots.flatMap((a) => (a.type === 'redact' && !a.objectDelete ? [a] : [])).map(box);
     const pictureRects = annots.filter(picturesOnly).map((a) => box(a as Box));
     // pictures the file drew, which the save moves instead of drawing again
     const placements = placementsOn(annots);
     if (!rects.length && !pictureRects.length && !placements.length) continue;
     const jobs = bySource.get(page.src) ?? [];
-    jobs.push({ page: page.index, rects, pictureRects, placements, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
+    jobs.push({ page: page.index, rects, eraseAnnots, pictureRects, placements, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
     bySource.set(page.src, jobs);
   }
   return bySource;
@@ -752,7 +760,10 @@ function marksClearOfRedactions(annots: readonly Annot[]): Annot[] {
  */
 function notesClearOfRedactions(annots: readonly Annot[]): NoteAnnot[] {
   const notes = annots.filter((a): a is NoteAnnot => a.type === 'note');
-  const boxes = annots.flatMap((a) => (a.type === 'replace' ? [a.cover] : a.type === 'redact' && !picturesOnly(a) ? [a] : []));
+  // only a redaction box does this: a comment over a line whose words were
+  // edited, or over a picture that was replaced, is somebody's note about the
+  // page, and the edit changed what is under it, not the note itself
+  const boxes = annots.flatMap((a) => (a.type === 'redact' && !a.objectDelete ? [a] : []));
   if (!boxes.length) return notes;
   const touches = (n: NoteAnnot) => boxes.some((b) => n.x <= b.x + b.w && n.x + n.w >= b.x && n.y <= b.y + b.h && n.y + n.h >= b.y);
   const dropped = new Set(notes.filter(touches));
