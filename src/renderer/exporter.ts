@@ -43,7 +43,7 @@ import { removeFromPage } from './other-marks';
 import type { EditorDoc } from './document';
 import { getFamily } from './custom-fonts';
 import {
-  activeFace, BASELINE, fitsStandardFont, LINE_HEIGHT, lineOffsets, lineRuns, lineWidth, loadFontMetrics, measureText,
+  activeFace, BASELINE, fitsStandardFont, LINE_HEIGHT, lineOffsets, lineRuns, lineWidth, loadFontMetrics, measureText, partlyCovered,
   needsShaping, prepareFonts, runWidth, shape, standardFontName, boxLines, TextRun,
 } from './fonts';
 import type { Face } from './custom-fonts';
@@ -402,7 +402,10 @@ class Writer {
   }
 
   async drawText(page: PDFPage, a: Annot & TextStyle & { x: number; y: number; angle: number }) {
-    if (needsShaping(a.text)) {
+    // Mixed scripts, or a face that holds only some of the line's letters (a
+    // subset the file was saved with): drawn run by run, so the words the
+    // person did not touch keep the face the file has for them.
+    if (needsShaping(a.text) || partlyCovered(a, a.text)) {
       await prepareFonts(a, a.text);
       return this.drawMixedText(page, a);
     }
