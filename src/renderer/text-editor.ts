@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { t } from '../shared/i18n';
 import type { EditorDoc } from './document';
+import { keyOf } from './shortcuts';
 import { cssFont, LINE_HEIGHT, measureText } from './fonts';
 import { roomAlong } from './geometry';
 import type { CalloutAnnot, ReplaceAnnot, TextAnnot } from './types';
@@ -74,9 +75,12 @@ export class TextEditor {
         e.stopPropagation();
         this.finish(true);
       }
-      const mod = e.metaKey || e.ctrlKey;
-      const style = ({ b: 'bold', i: 'italic', u: 'underline' } as const)[e.key.toLowerCase() as 'b' | 'i' | 'u'];
-      if (mod && !e.altKey && !e.shiftKey && style) {
+      // Read the way the rest of the app reads them (keyOf): on a keyboard
+      // whose layout types another letter for B, I or U, e.key is that letter,
+      // so Ctrl+B did nothing at all there.
+      const key = keyOf(e);
+      const style = ({ 'Mod+B': 'bold', 'Mod+I': 'italic', 'Mod+U': 'underline' } as const)[key as 'Mod+B' | 'Mod+I' | 'Mod+U'];
+      if (style) {
         e.preventDefault();
         this.onStyleKey?.(style);
       }
