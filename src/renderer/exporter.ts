@@ -352,8 +352,14 @@ class Writer {
     // rounded rectangle in pdf-lib's SVG convention (y down), around the centre
     const path = `M ${x0 + r} ${y0} H ${x0 + w - r} Q ${x0 + w} ${y0} ${x0 + w} ${y0 + r} V ${y0 + h - r} Q ${x0 + w} ${y0 + h} ${x0 + w - r} ${y0 + h} H ${x0 + r} Q ${x0} ${y0 + h} ${x0} ${y0 + h - r} V ${y0 + r} Q ${x0} ${y0} ${x0 + r} ${y0} Z`;
     page.drawSvgPath(path, { x: cx, y: cy, rotate: degrees(a.angle), color: c, opacity: 0.07, borderColor: c, borderWidth: L.border, borderOpacity: 0.92 });
-    const bold = await this.standard(StandardFonts.HelveticaBold);
-    const regular = await this.standard(StandardFonts.Helvetica);
+    // A stamp's label is words the person typed, and its date line is written
+    // in the machine's own language: on a Windows set to Arabic that date is
+    // Arabic, which the built-in Helvetica cannot encode, so the whole save
+    // failed with "WinAnsi cannot encode". standardFont falls back to the
+    // Unicode font for text the standard fonts cannot hold, so the stamp saves
+    // on any locale instead of stopping the file.
+    const bold = await this.standardFont({ font: 'sans', bold: true, italic: false, text: a.label, size: L.labelSize, color: a.color });
+    const regular = await this.standardFont({ font: 'sans', bold: false, italic: false, text: a.date ?? '', size: L.dateSize, color: a.color });
     const label = at(-L.labelWidth / 2, L.labelMid + L.labelSize * STAMP_BASELINE);
     page.drawText(a.label, { ...label, size: L.labelSize, font: bold, color: c, opacity: 0.92, rotate: degrees(a.angle) });
     if (a.date) {
