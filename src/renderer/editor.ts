@@ -614,6 +614,27 @@ export class Editor extends EventTarget {
     });
   }
 
+  /**
+   * Drops the marks that move the page's own picture at this box.
+   *
+   * Deleting or replacing that picture puts a box in the file that strips it
+   * out. A mark that also moves it would send the save a move for a picture the
+   * file no longer draws where the move says, and the save refuses the whole
+   * file rather than write something it cannot honour. The delete or the
+   * replacement wins, so those marks go with it.
+   */
+  private dropMovesFor(pageId: string, box: Box): void {
+    const doc = this.doc;
+    if (!doc) return;
+    const same = (a: number, b: number) => Math.abs(a - b) <= 0.5;
+    for (const a of doc.annots(pageId)) {
+      if (a.type !== 'image' || !a.native) continue;
+      const at = a.native;
+      if (!same(at.x, box.x) || !same(at.y, box.y) || !same(at.w, box.w) || !same(at.h, box.h)) continue;
+      doc.removeAnnot(pageId, a.id);
+    }
+  }
+
   deleteObject(): boolean {
     const sel = this.objectSelection;
     const doc = this.doc;
@@ -623,6 +644,7 @@ export class Editor extends EventTarget {
       id: newId('obj'), type: 'redact', x: box.x, y: box.y, w: box.w, h: box.h, color: '#000000', objectDelete: true,
       objectKind: sel.kind,
     });
+    this.dropMovesFor(sel.pageId, box);
     doc.commit();
     this.objectCache.delete(sel.pageId);
     this.setObjectSelection(null);
@@ -649,6 +671,7 @@ export class Editor extends EventTarget {
       id: newId('obj'), type: 'redact', x: box.x, y: box.y, w: box.w, h: box.h, color: '#000000', objectDelete: true,
       objectKind: 'image',
     });
+    this.dropMovesFor(sel.pageId, box);
     doc.commit();
     this.objectCache.delete(sel.pageId);
     this.setObjectSelection(null);

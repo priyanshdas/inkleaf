@@ -268,14 +268,13 @@ async function scanNonText(page: PDFPageProxy): Promise<PageObject[]> {
         }
         break;
       }
-      case OPS.paintInlineImageXObject: {
-        const m = isMat(args[1]) ? args[1] : ctm;
-        const box = unitBox(m);
-        if (box.w > 0 && box.h > 0) {
-          objects.push({ kind: 'image', box, opIndex: i, image: imageInfo(args) });
-        }
+      case OPS.paintInlineImageXObject:
+        // An inline picture (BI ... EI) is drawn inside the page's content
+        // stream, not through a named XObject, so the save has nothing to
+        // point at when it is asked to move or remove one: it either leaves
+        // the picture where it was or refuses the file. Left out of what can
+        // be picked until it can be edited for real.
         break;
-      }
       case OPS.paintXObject:
         // A Form XObject: its contents are not in this operator list, so
         // we can show where it lands but cannot edit inside it.
