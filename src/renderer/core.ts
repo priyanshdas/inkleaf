@@ -11,6 +11,14 @@ export interface RedactJob {
   page: number;
   rects: { x0: number; y0: number; x1: number; y1: number }[];
   /**
+   * Boxes that take the file's own comments, links and form fields out with
+   * them, along with the words under them: a redaction box, where what it
+   * covers must not survive in the file at all. A text edit's cover is not one
+   * of these, so the annotations it passes over stay (see redactionJobs in
+   * exporter.ts).
+   */
+  eraseAnnots?: { x0: number; y0: number; x1: number; y1: number }[];
+  /**
    * Boxes that take pictures out and leave the rest of the page alone: a
    * deleted or replaced picture. Words under such a box stay in the file.
    */

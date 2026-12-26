@@ -643,7 +643,7 @@ pub fn settle_own_marks(doc: &mut Document, page: ObjectId, drop: bool) {
 
 /// Redacts everything on one page under `rects`.
 pub fn redact_page(doc: &mut Document, page: ObjectId, rects: &[Rect]) -> PageOutcome {
-    redact_page_edits(doc, page, rects, &[], &[])
+    redact_page_edits(doc, page, rects, rects, &[], &[])
 }
 
 /// Redacts under `rects` and draws the placed pictures somewhere else.
@@ -713,7 +713,21 @@ fn append_content(doc: &mut Document, page: ObjectId, bytes: Vec<u8>) {
     }
 }
 
-pub fn redact_page_edits(doc: &mut Document, page: ObjectId, rects: &[Rect], pictures: &[Rect], placements: &[Placement]) -> PageOutcome {
+/// `rects` take out what the page itself draws under them: words, shapes,
+/// shadings. `erase_annots` are the boxes that also take out the comments,
+/// links and form fields they touch, and they are only ever redaction boxes: a
+/// text edit's cover (a `replace` in exporter.ts) clears the words it covers and
+/// leaves the file's annotations alone. They are separate objects from the
+/// page's drawing, and someone editing a line means to change that line, not to
+/// delete a link, a comment or a form field that happens to sit over it.
+pub fn redact_page_edits(
+    doc: &mut Document,
+    page: ObjectId,
+    rects: &[Rect],
+    erase_annots: &[Rect],
+    pictures: &[Rect],
+    placements: &[Placement],
+) -> PageOutcome {
     let mut out = PageOutcome::default();
     let mut used = vec![false; placements.len()];
     let resources = page_resources(doc, page);
@@ -738,7 +752,7 @@ pub fn redact_page_edits(doc: &mut Document, page: ObjectId, rects: &[Rect], pic
         }
     }
     lift_pictures(doc, page, &out.lifted, out.unclosed_saves);
-    remove_annotations(doc, page, rects, &mut out);
+    remove_annotations(doc, page, erase_annots, &mut out);
     let mcids = std::mem::take(&mut out.touched_mcids);
     strip_tag_text(doc, page, &mcids);
     if out.changed() {
@@ -810,6 +824,74 @@ mod tests {
         assert!(content.contains("/Fm_r0 Do") && content.contains("/Fm Do"), "{content}");
     }
 
+    /// The subtypes of the annotations the page still lists, in order.
+    fn annots_on(doc: &Document, page: ObjectId) -> String {
+        let list = doc
+            .get_object(page)
+            .ok()
+            .and_then(|o| o.as_dict().ok())
+            .and_then(|d| d.get(b"Annots").ok())
+            .and_then(|a| a.as_array().ok())
+            .cloned()
+            .unwrap_or_default();
+        let kinds: Vec<String> = list
+            .iter()
+            .filter_map(|o| {
+                let d = doc.get_object(o.as_reference().ok()?).ok()?.as_dict().ok()?;
+                Some(String::from_utf8_lossy(d.get(b"Subtype").ok()?.as_name().ok()?).to_string())
+            })
+            .collect();
+        kinds.join(",")
+    }
+
+    /// The sample page with a link, a comment and a form field over the words
+    /// the top form draws.
+    fn sample_with_annots() -> (Document, ObjectId) {
+        let (mut doc, page) = sample();
+        let link = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Link",
+            "Rect" => vec![10.into(), 695.into(), 200.into(), 715.into()],
+            "A" => dictionary! { "S" => "URI", "URI" => "https://example.com/invoice" },
+        });
+        let note = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Text",
+            "Rect" => vec![220.into(), 700.into(), 240.into(), 720.into()],
+            "Contents" => "Check this line", "T" => "Reviewer",
+        });
+        let widget = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Widget",
+            "Rect" => vec![260.into(), 695.into(), 380.into(), 715.into()],
+            "FT" => "Tx", "T" => "Guest name", "V" => "Priya",
+        });
+        doc.get_object_mut(page)
+            .unwrap()
+            .as_dict_mut()
+            .unwrap()
+            .set("Annots", vec![Object::Reference(link), Object::Reference(note), Object::Reference(widget)]);
+        (doc, page)
+    }
+
+    #[test]
+    fn a_text_edit_takes_out_the_line_and_leaves_the_annotations_over_it() {
+        let (mut doc, page) = sample_with_annots();
+        // a text edit's cover (exporter.ts, a `replace`): the words under it go,
+        // the file's own link, comment and form field stay where they are
+        let cover = [Rect { x0: 0.0, y0: 690.0, x1: 400.0, y1: 760.0 }];
+        let out = redact_page_edits(&mut doc, page, &cover, &[], &[], &[]);
+        assert_eq!(out.removed_glyphs, 6, "the line itself is taken out");
+        assert_eq!(out.removed_annots, 0);
+        assert_eq!(annots_on(&doc, page), "Link,Text,Widget");
+    }
+
+    #[test]
+    fn a_redaction_box_still_takes_the_annotations_it_covers_with_it() {
+        let (mut doc, page) = sample_with_annots();
+        let box_ = [Rect { x0: 0.0, y0: 690.0, x1: 400.0, y1: 760.0 }];
+        let out = redact_page_edits(&mut doc, page, &box_, &box_, &[], &[]);
+        assert_eq!(out.removed_annots, 3);
+        assert_eq!(annots_on(&doc, page), "");
+    }
+
     #[test]
     fn a_picture_loses_only_the_pixels_under_the_box() {
         let (mut doc, page) = sample();
@@ -875,7 +957,7 @@ mod tests {
         };
         // it sits at 250 400 100x100 and should move to 0 600 100x100
         let moves = [placement([250.0, 400.0, 350.0, 500.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &[], &moves);
+        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves);
         assert_eq!(out.placed, 1);
         assert!(out.unplaced.is_empty());
         assert_eq!(out.removed_glyphs, 0);
@@ -901,7 +983,7 @@ mod tests {
         let content = doc.add_object(Stream::new(dictionary! {}, b"q 1 0 0 1 50 20 cm q 100 0 0 100 250 400 cm /Im Do Q Q".to_vec()));
         doc.get_object_mut(page).unwrap().as_dict_mut().unwrap().set("Contents", content);
         let moves = [placement([300.0, 420.0, 400.0, 520.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &[], &moves);
+        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves);
         assert_eq!(out.placed, 1);
         let content = String::from_utf8(doc.get_page_content(page)).unwrap();
         assert!(!content.contains("/Im Do"), "{content}");
@@ -916,7 +998,7 @@ mod tests {
         let content = doc.add_object(Stream::new(dictionary! {}, b"q 250 400 20 20 re W n q 100 0 0 100 250 400 cm /Im Do Q".to_vec()));
         doc.get_object_mut(page).unwrap().as_dict_mut().unwrap().set("Contents", content);
         let moves = [placement([250.0, 400.0, 350.0, 500.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &[], &moves);
+        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves);
         assert_eq!(out.placed, 1);
         assert_eq!(out.unclosed_saves, 1);
         let content = String::from_utf8(doc.get_page_content(page)).unwrap();
@@ -931,7 +1013,7 @@ mod tests {
         let (mut doc, page) = sample();
         let before = doc.get_page_content(page);
         let moves = [placement([0.0, 0.0, 10.0, 10.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &[], &moves);
+        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves);
         assert_eq!(out.placed, 0);
         assert_eq!(out.unplaced.len(), 1);
         assert_eq!(before, doc.get_page_content(page), "nothing is written when nothing moved");
@@ -958,7 +1040,7 @@ mod tests {
         }
         // inside the form it sits at 0,0 100x100; drawn at 0,300 that is 0 300 100 400
         let moves = [placement([0.0, 300.0, 100.0, 400.0], [100.0, 0.0, 0.0, 100.0, 200.0, 500.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &[], &moves);
+        let out = redact_page_edits(&mut doc, page, &[], &[], &[], &moves);
         assert_eq!(out.placed, 1, "the form is opened for a picture that has to move");
         // the page draws the picture itself now, above its own content
         let content = String::from_utf8(doc.get_page_content(page)).unwrap();

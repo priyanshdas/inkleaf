@@ -165,13 +165,32 @@ function chosenFace(style: StyleLike): Face | null {
   return face;
 }
 
+/** True when the face the person chose holds only some of this text. */
+export function partlyCovered(style: StyleLike, text: string): boolean {
+  const face = chosenFace(style);
+  return !!face && !covers(face, text);
+}
+
 const runCache = new Map<string, TextRun[]>();
 
 /** Splits a line into runs in visual (left to right) order. */
 export function lineRuns(style: StyleLike, line: string): TextRun[] {
   if (!needsShaping(line)) {
-    const custom = activeFace({ ...style, text: line });
-    return [{ text: line, face: custom?.face ?? null, rtl: false }];
+    const face = chosenFace(style);
+    if (!face || covers(face, line)) return [{ text: line, face, rtl: false }];
+    // The face is missing some of the line's letters - a subset the file was
+    // saved with, usually. The letters it has stay in it and the rest go to
+    // the standard font, which is what the screen already shows: a stack that
+    // falls back letter by letter. A line is not thrown into one face or the
+    // other as a whole, so editing one word cannot change the face of the rest.
+    const runs: TextRun[] = [];
+    for (const ch of line) {
+      const want = face.coverage?.has(ch.codePointAt(0)!) ? face : null;
+      const last = runs[runs.length - 1];
+      if (last && last.face === want) last.text += ch;
+      else runs.push({ text: ch, face: want, rtl: false });
+    }
+    return runs;
   }
   const chosen = chosenFace(style);
   const key = `${chosen?.key ?? ''}|${style.bold ? 1 : 0}${style.italic ? 1 : 0}|${hanScript()}|${line}`;

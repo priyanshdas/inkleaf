@@ -119,10 +119,17 @@ export function keyOf(e: KeyboardEvent): string {
   if (e.shiftKey) mods.push('Shift');
   // with Alt (or on a Mac's Option) the key gives a special letter, and with
   // Shift a digit gives a symbol, so letters and digits are read from where
-  // they are on the keyboard; other keys go by what they type
+  // they are on the keyboard; other keys go by what they type.
+  //
+  // Ctrl and Cmd are the same: a shortcut is the key's place on the keyboard,
+  // not the letter it types. On an Arabic, Russian or Greek layout the Z key
+  // types a letter of that alphabet, and reading that letter would mean
+  // Ctrl+Z did nothing at all there. So whenever a command key is held, the
+  // letter comes from the keyboard's own code.
   let main = e.key;
-  if (/^Digit\d$/.test(e.code) && (e.altKey || e.shiftKey || main.length !== 1)) main = e.code.slice(5);
-  else if (/^Key[A-Z]$/.test(e.code) && (e.altKey || main.length !== 1 || !/\p{L}/u.test(main))) main = e.code.slice(3);
+  const command = isMac ? e.metaKey : e.ctrlKey;
+  if (/^Digit\d$/.test(e.code) && (e.altKey || e.shiftKey || command || main.length !== 1)) main = e.code.slice(5);
+  else if (/^Key[A-Z]$/.test(e.code) && (e.altKey || command || main.length !== 1 || !/\p{L}/u.test(main))) main = e.code.slice(3);
   if (main === ' ') main = 'Space';
   return normalKey([...mods, main].join('+'));
 }

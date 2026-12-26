@@ -6868,6 +6868,158 @@ async function pageToolsTest() {
   await quit(app, win);
 }
 
+
+/** A stamp's words save on a machine whose language is not Latin (#68). */
+async function stampLocaleTest() {
+  console.log('\nA stamp saves its words on an Arabic machine');
+  const blank = path.join(out, 'stamp-blank.pdf');
+  py(`
+import pypdf, sys
+w = pypdf.PdfWriter()
+w.add_blank_page(width=595, height=842)
+w.write(sys.argv[1])
+`, blank);
+  // the date line is written in the machine's own language, so the app is
+  // started on an Arabic one: the date is Arabic, and the built-in PDF fonts
+  // hold only Western European letters
+  const { app, win, errors } = await launch(blank, { env: { LANG: 'ar_EG.UTF-8', LC_ALL: 'ar_EG.UTF-8' } });
+  await waitForPages(win);
+  await win.evaluate(() => { const ed = window.__inkleaf.editor; ed.styles.stamp = { ...ed.styles.stamp, date: true }; });
+  await win.click('[data-tool="stamp"]');
+  const p = await at(win, 0, 250, 400);
+  await win.mouse.click(p.x, p.y);
+  await win.waitForTimeout(300);
+  const stamp = await win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    return d.pages.flatMap((pg) => d.annots(pg.id)).find((a) => a.type === 'stamp');
+  });
+  check('a stamp is placed', !!stamp, JSON.stringify(stamp));
+  check('its date line is in the machine\u2019s language', /[\u0600-\u06ff]/.test(stamp?.date ?? ''), String(stamp?.date));
+  const file = path.join(out, 'stamp-arabic.pdf');
+  let wrote = true;
+  try {
+    await save(win, file);
+  } catch (err) {
+    wrote = false;
+    console.log(`      the save threw: ${err.message}`);
+  }
+  check('the file saves at all', wrote && fs.existsSync(file) && fs.statSync(file).size > 0);
+  const words = wrote ? `${text(file)}\n${py(`
+import pypdf, sys
+print(pypdf.PdfReader(sys.argv[1]).pages[0].extract_text())
+`, file)}`.replace(/[\s\u200e\u200f\u202a-\u202e]/g, '') : '';
+  // a right-to-left run may read back in visual order, so either order counts
+  const letters = (stamp?.date ?? '').replace(/[^\u0600-\u06ff]/g, '');
+  check('the date\u2019s own words are in the file',
+    letters.length > 2 && (words.includes(letters) || words.includes([...letters].reverse().join(''))),
+    `${stamp?.date} / ${words.slice(0, 60)}`);
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
+const FACE_COUNTER = String.raw`
+import json, re, sys
+import pypdf
+
+pdf = pypdf.PdfReader(sys.argv[1])
+page = pdf.pages[0]
+fonts = {}
+for name, ref in page['/Resources']['/Font'].items():
+    fonts[str(name).lstrip('/')] = str(ref.get_object().get('/BaseFont'))
+
+contents = page.get('/Contents')
+streams = contents if isinstance(contents, pypdf.generic.ArrayObject) else [contents]
+counts = {}
+pattern = re.compile(r'/([^\s/]+)\s+[\d.]+\s+Tf|\(([^)]*)\)\s*Tj|<([0-9A-Fa-f\s]*)>\s*Tj|\[([^\]]*)\]\s*TJ')
+for stream in streams:
+    data = stream.get_object().get_data().decode('latin-1')
+    current = None
+    for token in pattern.finditer(data):
+        if token.group(1):
+            current = fonts.get(token.group(1), token.group(1))
+            counts.setdefault(current, 0)
+        elif current is not None:
+            if token.group(2) is not None:
+                counts[current] += len(token.group(2))
+            elif token.group(3) is not None:
+                counts[current] += len(re.sub(r'\s', '', token.group(3))) // 4
+            else:
+                inner = token.group(4)
+                counts[current] += len(re.findall(r'<[0-9A-Fa-f\s]*>', inner))
+                counts[current] += len(re.findall(r'\([^)]*\)', inner))
+print(json.dumps(counts))
+`;
+
+/** Editing a line keeps the face of the words nobody touched (#68). */
+async function lineFaceTest() {
+  console.log('\nAn edited line keeps the face of the words nobody touched');
+  const { app, win, errors } = await launch(path.join(fixtures, 'chrome.pdf'));
+  await waitForPages(win);
+  await win.click('[data-tool="edit-text"]');
+  const p = await at(win, 0, 100, 729);
+  await win.mouse.move(p.x, p.y);
+  await win.waitForTimeout(400); // hovering warms up the font
+  await win.mouse.click(p.x, p.y);
+  await win.waitForSelector('.text-editor');
+  const original = await win.inputValue('.text-editor');
+  check('edit-text picks up the line', original.startsWith('Reservation 7741'), `got "${original}"`);
+  // letters this line's subset font does not have: the screen falls back for
+  // those letters alone, so the file must do the same instead of putting the
+  // whole line into a standard font
+  await win.fill('.text-editor', `${original} ZZQQ`);
+  await win.keyboard.press('Escape');
+  await win.waitForTimeout(200);
+  const file = path.join(out, 'line-face.pdf');
+  await save(win, file);
+  check('saved', fs.existsSync(file) && fs.statSync(file).size > 0);
+  // what the save drew on the page, face by face: how many glyphs each face carries
+  const facesPy = path.join(out, 'faces.py');
+  fs.writeFileSync(facesPy, FACE_COUNTER);
+  const drawn = JSON.parse(execFileSync('python3', [facesPy, file]).toString());
+  const faces = Object.keys(drawn);
+  const untouched = faces.filter((f) => /DejaVuSans/.test(f));
+  // the face the new letters fall back to: a standard one, added by the save
+  const fallback = faces.filter((f) => /Helvetica/.test(f));
+  check('the words nobody touched are drawn in the file\u2019s own face',
+    untouched.some((f) => drawn[f] > 20), JSON.stringify(drawn));
+  check('and only the new letters are drawn in another face',
+    fallback.length > 0 && fallback.every((f) => drawn[f] <= 8), JSON.stringify(drawn));
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
+/** The text box reads Ctrl+B, I and U from the keyboard, not from the letter typed (#68). */
+async function textBoxKeysTest() {
+  console.log('\nThe text box takes its shortcuts from the keyboard, not the letter');
+  const { app, win, errors } = await launch(path.join(fixtures, 'sample.pdf'));
+  await waitForPages(win);
+  await win.keyboard.press('t');
+  const p = await at(win, 0, 200, 500);
+  await win.mouse.click(p.x, p.y);
+  await win.waitForSelector('.text-editor');
+  await win.keyboard.type('Bold words');
+  const box = () => win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    return d.pages.flatMap((pg) => d.annots(pg.id)).find((a) => a.type === 'text');
+  });
+  check('the box starts plain', (await box())?.bold !== true, JSON.stringify(await box()));
+  // an Arabic layout types a different letter for the same key: the key press
+  // is Ctrl+B, the character is not "b"
+  const press = (key, code) => win.evaluate(([key, code]) => {
+    const area = document.querySelector('.text-editor');
+    area.dispatchEvent(new KeyboardEvent('keydown', { key, code, ctrlKey: true, bubbles: true, cancelable: true }));
+  }, [key, code]);
+  await press('\u0628', 'KeyB');
+  await win.waitForTimeout(150);
+  check('Ctrl+B makes the words bold there too', (await box())?.bold === true, JSON.stringify(await box()));
+  await press('\u0637', 'KeyU');
+  await win.waitForTimeout(150);
+  check('and Ctrl+U underlines them', (await box())?.underline === true, JSON.stringify(await box()));
+  check('the words themselves are untouched', (await win.inputValue('.text-editor')) === 'Bold words');
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
 // ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, scaninsert, recoveryrace, qat, objecttool, textgrip, gripescape) runs just that part.
 // A name that is not one of them exits 2 and prints the list: an unknown
 // name used to run nothing and still print "All good". A section that throws
@@ -6877,6 +7029,7 @@ async function pageToolsTest() {
 // ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findreplace, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, picturewatermark, bookmarkbuttons, preparetosend, foldersearch, batchsteps, links, shapes, scaninsert, recoveryrace) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
+  stamplocale: stampLocaleTest, lineface: lineFaceTest, textboxkeys: textBoxKeysTest,
   imagemove: imageMoveTest, objecttool: objectToolTest, picredraw: pictureRedrawTest, pagetools: pageToolsTest, rotatebm: rotateAndBookmarkTest,
   editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, picturewatermark: pictureWatermarkTest, bookmarkbuttons: bookmarkButtonsTest, preparetosend: prepareToSendTest, foldersearch: folderSearchTest, batchsteps: batchStepsTest, links: linksTest, shapes: shapesTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
 })) {

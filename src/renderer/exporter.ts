@@ -43,7 +43,7 @@ import { removeFromPage } from './other-marks';
 import type { EditorDoc } from './document';
 import { getFamily } from './custom-fonts';
 import {
-  activeFace, BASELINE, fitsStandardFont, LINE_HEIGHT, lineOffsets, lineRuns, lineWidth, loadFontMetrics, measureText,
+  activeFace, BASELINE, fitsStandardFont, LINE_HEIGHT, lineOffsets, lineRuns, lineWidth, loadFontMetrics, measureText, partlyCovered,
   needsShaping, prepareFonts, runWidth, shape, standardFontName, boxLines, TextRun,
 } from './fonts';
 import type { Face } from './custom-fonts';
@@ -352,8 +352,14 @@ class Writer {
     // rounded rectangle in pdf-lib's SVG convention (y down), around the centre
     const path = `M ${x0 + r} ${y0} H ${x0 + w - r} Q ${x0 + w} ${y0} ${x0 + w} ${y0 + r} V ${y0 + h - r} Q ${x0 + w} ${y0 + h} ${x0 + w - r} ${y0 + h} H ${x0 + r} Q ${x0} ${y0 + h} ${x0} ${y0 + h - r} V ${y0 + r} Q ${x0} ${y0} ${x0 + r} ${y0} Z`;
     page.drawSvgPath(path, { x: cx, y: cy, rotate: degrees(a.angle), color: c, opacity: 0.07, borderColor: c, borderWidth: L.border, borderOpacity: 0.92 });
-    const bold = await this.standard(StandardFonts.HelveticaBold);
-    const regular = await this.standard(StandardFonts.Helvetica);
+    // A stamp's label is words the person typed, and its date line is written
+    // in the machine's own language: on a Windows set to Arabic that date is
+    // Arabic, which the built-in Helvetica cannot encode, so the whole save
+    // failed with "WinAnsi cannot encode". standardFont falls back to the
+    // Unicode font for text the standard fonts cannot hold, so the stamp saves
+    // on any locale instead of stopping the file.
+    const bold = await this.standardFont({ font: 'sans', bold: true, italic: false, text: a.label, size: L.labelSize, color: a.color });
+    const regular = await this.standardFont({ font: 'sans', bold: false, italic: false, text: a.date ?? '', size: L.dateSize, color: a.color });
     const label = at(-L.labelWidth / 2, L.labelMid + L.labelSize * STAMP_BASELINE);
     page.drawText(a.label, { ...label, size: L.labelSize, font: bold, color: c, opacity: 0.92, rotate: degrees(a.angle) });
     if (a.date) {
@@ -396,7 +402,10 @@ class Writer {
   }
 
   async drawText(page: PDFPage, a: Annot & TextStyle & { x: number; y: number; angle: number }) {
-    if (needsShaping(a.text)) {
+    // Mixed scripts, or a face that holds only some of the line's letters (a
+    // subset the file was saved with): drawn run by run, so the words the
+    // person did not touch keep the face the file has for them.
+    if (needsShaping(a.text) || partlyCovered(a, a.text)) {
       await prepareFonts(a, a.text);
       return this.drawMixedText(page, a);
     }
@@ -602,12 +611,20 @@ function redactionJobs(doc: EditorDoc, pages: readonly PageRef[]): Map<string, R
     const rects = annots
       .flatMap((a) => (a.type === 'replace' ? [a.cover] : a.type === 'redact' && !picturesOnly(a) ? [a] : []))
       .map(box);
+    // The boxes that take the file's own comments, links and form fields with
+    // them: a redaction box and nothing else. What sits under one must not be
+    // left anywhere in the file, so everything touching it goes. A text edit's
+    // cover is a different matter: it takes out the words under it and leaves
+    // those annotations alone, because they are separate objects from the page's
+    // drawing, and someone changing a line means to change that line - not to
+    // delete a link, a comment or a form field that happens to sit over it.
+    const eraseAnnots = annots.flatMap((a) => (a.type === 'redact' && !a.objectDelete ? [a] : [])).map(box);
     const pictureRects = annots.filter(picturesOnly).map((a) => box(a as Box));
     // pictures the file drew, which the save moves instead of drawing again
     const placements = placementsOn(annots);
     if (!rects.length && !pictureRects.length && !placements.length) continue;
     const jobs = bySource.get(page.src) ?? [];
-    jobs.push({ page: page.index, rects, pictureRects, placements, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
+    jobs.push({ page: page.index, rects, eraseAnnots, pictureRects, placements, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
     bySource.set(page.src, jobs);
   }
   return bySource;
@@ -743,7 +760,10 @@ function marksClearOfRedactions(annots: readonly Annot[]): Annot[] {
  */
 function notesClearOfRedactions(annots: readonly Annot[]): NoteAnnot[] {
   const notes = annots.filter((a): a is NoteAnnot => a.type === 'note');
-  const boxes = annots.flatMap((a) => (a.type === 'replace' ? [a.cover] : a.type === 'redact' && !picturesOnly(a) ? [a] : []));
+  // only a redaction box does this: a comment over a line whose words were
+  // edited, or over a picture that was replaced, is somebody's note about the
+  // page, and the edit changed what is under it, not the note itself
+  const boxes = annots.flatMap((a) => (a.type === 'redact' && !a.objectDelete ? [a] : []));
   if (!boxes.length) return notes;
   const touches = (n: NoteAnnot) => boxes.some((b) => n.x <= b.x + b.w && n.x + n.w >= b.x && n.y <= b.y + b.h && n.y + n.h >= b.y);
   const dropped = new Set(notes.filter(touches));
