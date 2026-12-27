@@ -287,11 +287,20 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
   let drawing = 0;
   let plan: SheetPlan | null = null;
   /** The sheet on show: one canvas, drawn again where it is so the pane does not
-   * jump, with what it is made of under it. */
-  const sheetCanvas = h('canvas') as HTMLCanvasElement;
-  const sheetFacts = h('p', { class: 'print-facts' });
-  const sheetFigure = h('figure', { class: 'print-sheet laid-out', role: 'listitem' }, sheetCanvas, sheetFacts);
-  laidOut.append(sheetFigure);
+   * jump, with what it is made of under it. Made the first time a laid-out job is
+   * drawn, so a plain job's dialog holds nothing but its pages. */
+  let sheetCanvas: HTMLCanvasElement | null = null;
+  let sheetFacts: HTMLElement | null = null;
+  let sheetFigure: HTMLElement | null = null;
+  const sheetOnShow = () => {
+    if (!sheetFigure) {
+      sheetCanvas = h('canvas') as HTMLCanvasElement;
+      sheetFacts = h('p', { class: 'print-facts' });
+      sheetFigure = h('figure', { class: 'print-sheet laid-out', role: 'listitem' }, sheetCanvas, sheetFacts);
+      laidOut.append(sheetFigure);
+    }
+    return { canvas: sheetCanvas!, facts: sheetFacts!, figure: sheetFigure! };
+  };
 
   /** What the sheet on show is made of: the page's own size and the paper's, in
    * the units the window is already counting margins in. */
@@ -332,12 +341,13 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
     const pics = new Map<number, PagePicture>();
     for (const pg of onShow) if (pg !== null) pics.set(pg, await previewPicture(list[pg] ?? urls[pg], pg));
     if (run !== drawing) return;
-    drawSheet(sheetCanvas, plan, onShow, settings, only, PREVIEW_DPI * 2, (pg) => pics.get(pg) ?? null);
+    const { canvas, facts, figure } = sheetOnShow();
+    drawSheet(canvas, plan, onShow, settings, only, PREVIEW_DPI * 2, (pg) => pics.get(pg) ?? null);
     // a sheet with none of its pages being printed is still shown, faded, so the
     // preview keeps saying what the job will do
     const printing = new Set(chosen);
-    sheetFigure.classList.toggle('skipped', !onShow.some((pg) => pg !== null && printing.has(pg)));
-    sheetFacts.textContent = factsLine(onShow, plan.paper);
+    figure.classList.toggle('skipped', !onShow.some((pg) => pg !== null && printing.has(pg)));
+    facts.textContent = factsLine(onShow, plan.paper);
   };
   let pending = 0;
   const redraw = () => {
