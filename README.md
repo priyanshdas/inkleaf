@@ -1,7 +1,3 @@
-> **Fateblade’s personal fork** of [InkLeaf PDF](https://github.com/priyanshdas/inkleaf), created by Priyansh Das.
-> [PR #1](https://github.com/Fateblade/inkleaf/pull/1) proposes back and forward navigation through page jumps and an option to jump instantly to bookmarks.
-> The downloads below are upstream releases, not builds of this fork.
-
 <div align="center">
 
 <img src="website/icon-180.png" alt="Inkleaf" width="180">
