@@ -227,7 +227,8 @@ Cloud AI is the only thing in InkLeaf PDF that sends your document anywhere, and
 
 <br>
 
-- **The Android app** has its own native screens: your files first, a Tools tab and a Computer tab. Tap the pencil to annotate, edit text, sign or handle pages. It uses the same editing engine as the desktop, and has Ask this PDF with the built-in AI, Enhance pages, secure sharing, copying a PDF's own text and backups too.
+- **The Android app** has its own native screens. The PDFs on your phone are the first thing you see (once you allow it, or for one folder you pick), and changes save into the same file with a backup of how it was. Edit, Sign, Pages and Ask are one tap away in an open document. It uses the same editing engine as the desktop, and has Ask this PDF with the built-in AI, Enhance pages, secure sharing, copying a PDF's own text and backups too.
+- **Made to be used by everyone.** On the phone, screen readers (TalkBack) can name and use every button, text grows with your phone's text size, a high-contrast look follows the phone's setting or its own switch, and a connected keyboard has the same shortcuts as the desktop.
 - **Phone ↔ computer.** Pair a phone by scanning a QR code (Tools › Connect a Phone), then send PDFs either way with one tap. Files go straight between the two over your Wi-Fi, encrypted (AES-256-GCM): no cloud and no account.
 
 </details>
@@ -355,8 +356,7 @@ The Rust core ships precompiled, so you don't need Rust unless you change it. Ev
   while InkLeaf PDF is your default PDF app. PDFs locked with a password show
   InkLeaf PDF's icon and no preview. The right-click menu entries need the
   installed version; on Windows 11 they're under "Show more options".
-- **Search a folder and batch steps** are in the desktop app only: a phone
-  has no folders for them to walk through.
+- **Search a folder and batch steps** are in the desktop app only.
 - **Opening downloads** only works while InkLeaf PDF is running; switch on
   "Start InkLeaf PDF when I sign in" in Settings to have it always ready.
 - **PDF/A** output is PDF/A-2b. Files with transparency groups or unusual

@@ -11,6 +11,11 @@ export interface RedactJob {
   page: number;
   rects: { x0: number; y0: number; x1: number; y1: number }[];
   /**
+   * Boxes round edited or deleted words. What the page draws there goes, and
+   * the comments, links and form fields over it stay. `rects` takes those too.
+   */
+  editRects?: { x0: number; y0: number; x1: number; y1: number }[];
+  /**
    * Boxes that take pictures out and leave the rest of the page alone: a
    * deleted or replaced picture. Words under such a box stay in the file.
    */

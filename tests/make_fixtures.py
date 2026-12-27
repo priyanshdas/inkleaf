@@ -628,6 +628,68 @@ headings(out / "headings.pdf")
 flat_text(out / "flat-text.pdf")
 
 
+def saved_edits(path):
+    """For issue #68: a line with a link, a field, a comment and a highlight
+    over it, set in a font that holds only that line's letters, and a picture
+    written into the page itself beside one the page draws twice."""
+    import io
+
+    import pikepdf
+    from fontTools import subset
+    from PIL import Image
+    from reportlab.lib.utils import ImageReader
+
+    line = "Total due from the hotel"
+    c = canvas.Canvas(str(path), pagesize=(595, 842))
+    c.linkURL("https://example.com", (72, 755, 300, 775))
+    c.acroForm.textfield(name="f", x=200, y=757, width=60, height=14)
+    c.textAnnotation("Check this", (150, 757, 168, 775))
+    c.highlightAnnotation("hl", (100, 757, 140, 772))
+    red = Image.new("RGB", (20, 20), (200, 40, 40))
+    c.drawInlineImage(red, 100, 400, 80, 80)
+    c.drawImage(ImageReader(red), 300, 400, 80, 80)
+    c.drawImage(ImageReader(red), 300, 400, 80, 80)
+    c.showPage()
+    c.save()
+
+    options = subset.Options(retain_gids=True, name_IDs=["*"], layout_features=[])
+    font = subset.load_font("/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf", options)
+    cut = subset.Subsetter(options)
+    cut.populate(text=line)
+    cut.subset(font)
+    program = io.BytesIO()
+    font.save(program)
+    cmap, widths = font.getBestCmap(), font["hmtx"].metrics
+    glyph = {ch: font.getGlyphID(cmap[ord(ch)]) for ch in line}
+    em = 1000 / font["head"].unitsPerEm
+
+    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+        name = pikepdf.Name("/ABCDEF+DejaVuSerif")
+        letters = "\n".join(f"<{g:04X}> <{ord(ch):04X}>" for ch, g in glyph.items())
+        to_unicode = (
+            "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /X def /CMapType 2 def\n"
+            "1 begincodespacerange <0000> <FFFF> endcodespacerange\n"
+            f"{len(glyph)} beginbfchar\n{letters}\nendbfchar endcmap end end"
+        )
+        descriptor = pdf.make_indirect(pikepdf.Dictionary(
+            Type=pikepdf.Name.FontDescriptor, FontName=name, Flags=6, FontBBox=[-770, -347, 2105, 1109],
+            ItalicAngle=0, Ascent=939, Descent=-236, CapHeight=729, StemV=80, FontFile2=pdf.make_stream(program.getvalue())))
+        w = pikepdf.Array()
+        for ch, g in glyph.items():
+            w.append(g)
+            w.append(pikepdf.Array([round(widths[cmap[ord(ch)]][0] * em)]))
+        cid = pdf.make_indirect(pikepdf.Dictionary(
+            Type=pikepdf.Name.Font, Subtype=pikepdf.Name.CIDFontType2, BaseFont=name, CIDToGIDMap=pikepdf.Name.Identity,
+            CIDSystemInfo=pikepdf.Dictionary(Registry="Adobe", Ordering="Identity", Supplement=0), FontDescriptor=descriptor, W=w))
+        page = pdf.pages[0]
+        page.Resources.Font.FS = pikepdf.Dictionary(
+            Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type0, BaseFont=name, Encoding=pikepdf.Name("/Identity-H"),
+            DescendantFonts=[cid], ToUnicode=pdf.make_stream(to_unicode.encode()))
+        codes = "".join(f"{glyph[ch]:04X}" for ch in line)
+        page.contents_add(pdf.make_stream(f"BT /FS 14 Tf 72 760 Td <{codes}> Tj ET".encode()), prepend=True)
+        pdf.save(path)
+
+
 sample(out / "sample.pdf")
 objects(out / "objects.pdf")
 office(out)
@@ -648,4 +710,5 @@ subprocess.run(["qpdf", "--encrypt", "open-sesame", "owner-secret", "256", "--",
                 str(out / "sample.pdf"), str(out / "password.pdf")], check=True)
 headings(out / "headings.pdf")
 flat_text(out / "flat-text.pdf")
+saved_edits(out / "saved-edits.pdf")
 print("fixtures written to", out)

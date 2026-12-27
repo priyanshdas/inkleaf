@@ -3,6 +3,7 @@ import { t } from '../shared/i18n';
 import type { EditorDoc } from './document';
 import { cssFont, LINE_HEIGHT, measureText } from './fonts';
 import { roomAlong } from './geometry';
+import { keyOf } from './shortcuts';
 import type { CalloutAnnot, ReplaceAnnot, TextAnnot } from './types';
 import type { PageView, Viewer } from './viewer';
 
@@ -74,9 +75,10 @@ export class TextEditor {
         e.stopPropagation();
         this.finish(true);
       }
-      const mod = e.metaKey || e.ctrlKey;
-      const style = ({ b: 'bold', i: 'italic', u: 'underline' } as const)[e.key.toLowerCase() as 'b' | 'i' | 'u'];
-      if (mod && !e.altKey && !e.shiftKey && style) {
+      // read by keyOf, so these also work on a keyboard whose B types another
+      // alphabet's letter (Arabic, Russian, Greek…)
+      const style = ({ 'Mod+B': 'bold', 'Mod+I': 'italic', 'Mod+U': 'underline' } as const)[keyOf(e) as 'Mod+B' | 'Mod+I' | 'Mod+U'];
+      if (style) {
         e.preventDefault();
         this.onStyleKey?.(style);
       }

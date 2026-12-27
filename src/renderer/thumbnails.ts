@@ -286,7 +286,7 @@ export class Thumbnails extends EventTarget {
   private pageKey(id: string): string {
     const doc = this.doc!;
     const ref = doc.page(id)!;
-    const pdf = doc.sources.get(ref.src)!.pdf;
+    const pdf = doc.shownPdf(ref.src);
     if (!this.sourceIds.has(pdf)) this.sourceIds.set(pdf, ++this.sourceCounter);
     // other apps' marks deleted here are left out of the page's drawing
     const hidden = ref.src === doc.mainSource ? [...doc.deletedOthers()].sort().join() : '';
@@ -296,7 +296,7 @@ export class Thumbnails extends EventTarget {
   private async render(t: Thumb, id: string) {
     const doc = this.doc!;
     const ref = doc.page(id)!;
-    const page = await doc.sources.get(ref.src)!.pdf.getPage(ref.index + 1);
+    const page = await doc.shownPdf(ref.src).getPage(ref.index + 1);
     const { width } = doc.displaySize(ref);
     const ratio = window.devicePixelRatio || 1;
     const rotation = doc.displayRotation(ref);

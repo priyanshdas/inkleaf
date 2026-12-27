@@ -44,6 +44,9 @@ pub struct PageOutcome {
     /// draw them again at the top of its content: the object holding their
     /// bytes and the matrix to draw them through, in page space.
     pub lifted: Vec<(ObjectId, Matrix)>,
+    /// The same for inline pictures, which are bytes in the page's content
+    /// (BI to EI) rather than objects of their own.
+    pub lifted_inline: Vec<(Vec<u8>, Matrix)>,
     /// `q`s the page's content leaves open, closed before the lifted layer is
     /// drawn so no clip in force at the end of the page reaches it.
     pub unclosed_saves: usize,
@@ -162,6 +165,7 @@ fn redact_content(
     if depth == 0 {
         out.touched_mcids.extend(report.touched_mcids);
     }
+    let inline_removed = report.removed_inline_images;
     let own_changed = report.removed_glyphs + report.removed_inline_images > 0;
 
     // Each drawing that touches a box gets a cleaned copy under a new name,
@@ -210,9 +214,16 @@ fn redact_content(
         placements: walk.placements,
         used: &mut *walk.used,
         dropped: &dropped,
+        drop_inline: walk.pictures,
+        page_level: depth == 0,
     };
     let (rewritten, report) = redact::redact_stream_edits(data, &fonts, walk.rects, ctm, edits);
     out.placed += report.placed;
+    // the first pass counted the ones under a redaction box; the rest were
+    // deleted or replaced with Edit object
+    let inline_dropped = report.removed_inline_images.saturating_sub(inline_removed);
+    out.cleaned_images += inline_dropped;
+    out.lifted_inline.extend(report.lifted_inline.iter().cloned());
     if depth == 0 {
         out.unclosed_saves = report.unclosed_saves;
     }
@@ -240,7 +251,7 @@ fn redact_content(
         }
     }
     if renames.is_empty() && !dropped_name {
-        return ((own_changed || report.placed > 0 || !dropped.is_empty()).then_some(rewritten), None);
+        return ((own_changed || report.placed + inline_dropped > 0 || !dropped.is_empty()).then_some(rewritten), None);
     }
     let mut new_resources = resources.clone();
     new_resources.set("XObject", xobjects);
@@ -643,10 +654,9 @@ pub fn settle_own_marks(doc: &mut Document, page: ObjectId, drop: bool) {
 
 /// Redacts everything on one page under `rects`.
 pub fn redact_page(doc: &mut Document, page: ObjectId, rects: &[Rect]) -> PageOutcome {
-    redact_page_edits(doc, page, rects, &[], &[])
+    redact_page_edits(doc, page, &PageEdits { rects, ..PageEdits::default() })
 }
 
-/// Redacts under `rects` and draws the placed pictures somewhere else.
 /// Draws the page's moved pictures at the top of its content.
 ///
 /// A picture the user moved is no longer drawn where the page drew it: it is
@@ -655,8 +665,8 @@ pub fn redact_page(doc: &mut Document, page: ObjectId, rects: &[Rect]) -> PageOu
 /// the page draws can cover the moved copy, and being outside every `q` the page
 /// left open means no clip path around its old place reaches it either. The
 /// bytes drawn are the page's own picture object, so nothing is recompressed.
-fn lift_pictures(doc: &mut Document, page: ObjectId, lifted: &[(ObjectId, Matrix)], unclosed: usize) {
-    if lifted.is_empty() {
+fn lift_pictures(doc: &mut Document, page: ObjectId, lifted: &[(ObjectId, Matrix)], inline: &[(Vec<u8>, Matrix)], unclosed: usize) {
+    if lifted.is_empty() && inline.is_empty() {
         return;
     }
     let mut resources = page_resources(doc, page);
@@ -685,7 +695,15 @@ fn lift_pictures(doc: &mut Document, page: ObjectId, lifted: &[(ObjectId, Matrix
     if let Ok(p) = doc.get_object_mut(page).and_then(Object::as_dict_mut) {
         p.set("Resources", resources);
     }
-    append_content(doc, page, body.into_bytes());
+    let mut body = body.into_bytes();
+    for (raw, matrix) in inline {
+        body.extend_from_slice(b"q ");
+        body.extend_from_slice(redact::fmt_matrix(matrix).as_bytes());
+        body.extend_from_slice(b" cm ");
+        body.extend_from_slice(raw);
+        body.extend_from_slice(b" Q\n");
+    }
+    append_content(doc, page, body);
 }
 
 /// Adds a content stream to the end of a page's content, where a PDF draws it
@@ -713,8 +731,31 @@ fn append_content(doc: &mut Document, page: ObjectId, bytes: Vec<u8>) {
     }
 }
 
-pub fn redact_page_edits(doc: &mut Document, page: ObjectId, rects: &[Rect], pictures: &[Rect], placements: &[Placement]) -> PageOutcome {
+/// Everything one save changes in a page's own content.
+#[derive(Default)]
+pub struct PageEdits<'a> {
+    /// Redaction boxes: whatever touches one goes, comments, links and form
+    /// fields included.
+    pub rects: &'a [Rect],
+    /// Boxes round words that were edited, or words and shapes that were
+    /// deleted. What the page draws there goes. Comments, links and form
+    /// fields are objects of their own and stay (issue #68).
+    pub edits: &'a [Rect],
+    /// Boxes that take pictures out and leave everything else.
+    pub pictures: &'a [Rect],
+    /// Pictures to draw somewhere else.
+    pub placements: &'a [Placement],
+}
+
+/// Takes out what's under the boxes and draws the placed pictures somewhere else.
+pub fn redact_page_edits(doc: &mut Document, page: ObjectId, edits: &PageEdits) -> PageOutcome {
+    let PageEdits { rects: erase, pictures, placements, .. } = *edits;
     let mut out = PageOutcome::default();
+    if erase.is_empty() && edits.edits.is_empty() && pictures.is_empty() && placements.is_empty() {
+        return out;
+    }
+    let all: Vec<Rect> = erase.iter().chain(edits.edits).copied().collect();
+    let rects = all.as_slice();
     let mut used = vec![false; placements.len()];
     let resources = page_resources(doc, page);
     let content = doc.get_page_content(page);
@@ -737,8 +778,8 @@ pub fn redact_page_edits(doc: &mut Document, page: ObjectId, rects: &[Rect], pic
             p.set("Resources", res);
         }
     }
-    lift_pictures(doc, page, &out.lifted, out.unclosed_saves);
-    remove_annotations(doc, page, rects, &mut out);
+    lift_pictures(doc, page, &out.lifted, &out.lifted_inline, out.unclosed_saves);
+    remove_annotations(doc, page, erase, &mut out);
     let mcids = std::mem::take(&mut out.touched_mcids);
     strip_tag_text(doc, page, &mcids);
     if out.changed() {
@@ -875,7 +916,7 @@ mod tests {
         };
         // it sits at 250 400 100x100 and should move to 0 600 100x100
         let moves = [placement([250.0, 400.0, 350.0, 500.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &[], &moves);
+        let out = redact_page_edits(&mut doc, page, &PageEdits { placements: &moves, ..PageEdits::default() });
         assert_eq!(out.placed, 1);
         assert!(out.unplaced.is_empty());
         assert_eq!(out.removed_glyphs, 0);
@@ -901,7 +942,7 @@ mod tests {
         let content = doc.add_object(Stream::new(dictionary! {}, b"q 1 0 0 1 50 20 cm q 100 0 0 100 250 400 cm /Im Do Q Q".to_vec()));
         doc.get_object_mut(page).unwrap().as_dict_mut().unwrap().set("Contents", content);
         let moves = [placement([300.0, 420.0, 400.0, 520.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &[], &moves);
+        let out = redact_page_edits(&mut doc, page, &PageEdits { placements: &moves, ..PageEdits::default() });
         assert_eq!(out.placed, 1);
         let content = String::from_utf8(doc.get_page_content(page)).unwrap();
         assert!(!content.contains("/Im Do"), "{content}");
@@ -916,7 +957,7 @@ mod tests {
         let content = doc.add_object(Stream::new(dictionary! {}, b"q 250 400 20 20 re W n q 100 0 0 100 250 400 cm /Im Do Q".to_vec()));
         doc.get_object_mut(page).unwrap().as_dict_mut().unwrap().set("Contents", content);
         let moves = [placement([250.0, 400.0, 350.0, 500.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &[], &moves);
+        let out = redact_page_edits(&mut doc, page, &PageEdits { placements: &moves, ..PageEdits::default() });
         assert_eq!(out.placed, 1);
         assert_eq!(out.unclosed_saves, 1);
         let content = String::from_utf8(doc.get_page_content(page)).unwrap();
@@ -931,7 +972,7 @@ mod tests {
         let (mut doc, page) = sample();
         let before = doc.get_page_content(page);
         let moves = [placement([0.0, 0.0, 10.0, 10.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &[], &moves);
+        let out = redact_page_edits(&mut doc, page, &PageEdits { placements: &moves, ..PageEdits::default() });
         assert_eq!(out.placed, 0);
         assert_eq!(out.unplaced.len(), 1);
         assert_eq!(before, doc.get_page_content(page), "nothing is written when nothing moved");
@@ -958,7 +999,7 @@ mod tests {
         }
         // inside the form it sits at 0,0 100x100; drawn at 0,300 that is 0 300 100 400
         let moves = [placement([0.0, 300.0, 100.0, 400.0], [100.0, 0.0, 0.0, 100.0, 200.0, 500.0])];
-        let out = redact_page_edits(&mut doc, page, &[], &[], &moves);
+        let out = redact_page_edits(&mut doc, page, &PageEdits { placements: &moves, ..PageEdits::default() });
         assert_eq!(out.placed, 1, "the form is opened for a picture that has to move");
         // the page draws the picture itself now, above its own content
         let content = String::from_utf8(doc.get_page_content(page)).unwrap();
@@ -971,6 +1012,79 @@ mod tests {
         let form_content = doc.get_object(fresh.as_reference().unwrap()).unwrap().as_stream().unwrap().decompressed_content().unwrap();
         let form_content = String::from_utf8(form_content).unwrap();
         assert!(!form_content.contains("/Im Do"), "{form_content}");
+    }
+
+    #[test]
+    fn an_inline_picture_can_be_moved_and_deleted() {
+        let inline = "q 0 0 5 5 re W n 100 0 0 100 250 400 cm BI /W 1 /H 1 /CS /G /BPC 8 ID \u{1} EI Q";
+        let with_inline = |content: &str| {
+            let (mut doc, page) = sample();
+            let content = doc.add_object(Stream::new(dictionary! {}, content.as_bytes().to_vec()));
+            doc.get_object_mut(page).unwrap().as_dict_mut().unwrap().set("Contents", content);
+            (doc, page)
+        };
+        let moves = [placement([250.0, 400.0, 350.0, 500.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
+
+        // moved: drawn once, last, and outside the clip round its old place
+        let (mut doc, page) = with_inline(inline);
+        let out = redact_page_edits(&mut doc, page, &PageEdits { placements: &moves, ..PageEdits::default() });
+        assert_eq!((out.placed, out.unplaced.len()), (1, 0));
+        let content = String::from_utf8(doc.get_page_content(page)).unwrap();
+        assert_eq!(content.matches("BI ").count(), 1, "{content}");
+        assert!(content.contains("q 100 0 0 100 0 600 cm BI /W 1"), "{content}");
+
+        // a stencil keeps the colour set before it, so it moves where it stands
+        let (mut doc, page) = with_inline("q 1 0 0 rg 100 0 0 100 250 400 cm BI /W 1 /H 1 /IM true ID \u{1} EI Q");
+        let out = redact_page_edits(&mut doc, page, &PageEdits { placements: &moves, ..PageEdits::default() });
+        assert_eq!((out.placed, out.unplaced.len()), (1, 0));
+        let content = String::from_utf8(doc.get_page_content(page)).unwrap();
+        let (red, picture) = (content.find("1 0 0 rg").unwrap(), content.find("BI ").unwrap());
+        assert!(red < picture && content[picture..].trim_end().ends_with("EI Q Q"), "{content}");
+
+        // deleted with Edit object
+        let (mut doc, page) = with_inline(inline);
+        let gone = [Rect { x0: 250.0, y0: 400.0, x1: 350.0, y1: 500.0 }];
+        let out = redact_page_edits(&mut doc, page, &PageEdits { pictures: &gone, ..PageEdits::default() });
+        assert_eq!(out.cleaned_images, 1);
+        assert!(!String::from_utf8(doc.get_page_content(page)).unwrap().contains("BI "));
+    }
+
+    #[test]
+    fn a_picture_drawn_twice_in_one_place_moves_whole() {
+        let (mut doc, page) = sample();
+        let twice = b"q 100 0 0 100 250 400 cm /Im Do Q q 100 0 0 100 250 400 cm /Im Do Q q 50 0 0 50 0 0 cm /Im Do Q";
+        let content = doc.add_object(Stream::new(dictionary! {}, twice.to_vec()));
+        doc.get_object_mut(page).unwrap().as_dict_mut().unwrap().set("Contents", content);
+        let moves = [placement([250.0, 400.0, 350.0, 500.0], [100.0, 0.0, 0.0, 100.0, 0.0, 600.0])];
+        let out = redact_page_edits(&mut doc, page, &PageEdits { placements: &moves, ..PageEdits::default() });
+        assert_eq!(out.placed, 1);
+        let content = String::from_utf8(doc.get_page_content(page)).unwrap();
+        // the copy drawn somewhere else on the page isn't touched
+        assert_eq!(content.matches("/Im Do").count(), 1, "{content}");
+        assert_eq!(content.matches("/ImLift0 Do").count(), 1, "{content}");
+    }
+
+    #[test]
+    fn editing_words_keeps_the_link_over_them_and_redacting_does_not() {
+        let with_link = || {
+            let (mut doc, page) = sample();
+            let link = doc.add_object(dictionary! { "Type" => "Annot", "Subtype" => "Link",
+                "Rect" => vec![0.into(), 700.into(), 200.into(), 730.into()] });
+            doc.get_object_mut(page).unwrap().as_dict_mut().unwrap().set("Annots", vec![Object::Reference(link)]);
+            (doc, page)
+        };
+        let links = |doc: &Document, page| doc.get_dictionary(page).unwrap().get(b"Annots").unwrap().as_array().unwrap().len();
+        let boxes = [Rect { x0: 0.0, y0: 690.0, x1: 400.0, y1: 760.0 }];
+
+        let (mut doc, page) = with_link();
+        let out = redact_page_edits(&mut doc, page, &PageEdits { edits: &boxes, ..PageEdits::default() });
+        assert_eq!((out.removed_glyphs, out.removed_annots), (6, 0));
+        assert_eq!(links(&doc, page), 1);
+
+        let (mut doc, page) = with_link();
+        let out = redact_page(&mut doc, page, &boxes);
+        assert_eq!((out.removed_glyphs, out.removed_annots), (6, 1));
+        assert_eq!(links(&doc, page), 0);
     }
 
     #[test]

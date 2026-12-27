@@ -1,6 +1,6 @@
 # InkLeaf PDF Privacy Policy
 
-Last updated: 20 December 2026
+Last updated: 23 December 2026
 
 Short version: InkLeaf PDF doesn't collect anything about you. There's no
 account, no tracking, no analytics, no ads and no crash reports sent
@@ -23,7 +23,7 @@ own private storage on your phone (and nowhere else):
 
 - your settings, such as theme, auto-save and language;
 - a list of recently opened files, with a small picture of each first page;
-- backups made before auto-saving over a file, and crash-recovery copies
+- backups made before a file is saved over, and crash-recovery copies
   of unsaved work;
 - fonts, signatures and stamps you add;
 - language packs you've downloaded;
@@ -33,7 +33,10 @@ own private storage on your phone (and nowhere else):
   the system's secure storage on a phone);
 - API keys for the AI service you choose, if you add any, encrypted with
   your operating system's secure storage;
-- on a phone, the PDFs you open, save or receive, in InkLeaf PDF's own library;
+- on a phone, the PDFs you make, receive, or open from another app or the
+  file picker, in InkLeaf PDF's own library;
+- on an Android phone, whether you've let it list your PDFs, the folder you
+  picked if you picked one, and which of those PDFs you've opened;
 - the phones or computer you've paired, with the secret key each pair
   shares (encrypted with the system's secure storage where it has one);
 - which files you had open, and on which page, so they can reopen next
@@ -72,6 +75,25 @@ anywhere:
   taskbar button and tray icon. They come from InkLeaf PDF's own recent list
   (remove a file there and it goes from both). The taskbar's list also
   follows Windows' own setting for showing recently opened items.
+
+## PDFs on your Android phone
+
+The Files tab can list every PDF on your phone. That's up to you: InkLeaf PDF
+asks when you first open it, and "Not now" is fine. The app then works with
+the files you open yourself.
+
+- **What it asks for.** Android calls the permission "All files access"
+  (on Android 10 and earlier, access to storage). Android has no smaller
+  one for PDFs, but InkLeaf PDF only looks for PDFs. You can also pick a
+  single folder instead, which needs no permission.
+- **What it does with it.** It shows the names, folders, sizes and dates of
+  your PDFs, with a small picture of each first page. The list is made on
+  your phone each time, isn't kept, and is never sent anywhere.
+- **Opening and saving.** A PDF you open from the list stays where it is.
+  Changes are saved into that same file (by auto-save too, unless you switch
+  it off), and a copy of how it was goes into Backups first. PDFs you haven't opened are never changed.
+- **Taking it back.** Switch it off at any time in Android's settings, under
+  Apps › InkLeaf PDF.
 
 ## Scanners and cameras
 

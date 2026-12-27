@@ -2099,12 +2099,15 @@ html.mobile .side-tab-search { display: none; }
 /* --- scan to PDF --------------------------------------------------------------------- */
 .modal:has(.scan), .modal:has(.hub) { width: min(920px, 100%); }
 .scan { display: flex; flex-direction: column; gap: 10px; }
-.scan-bar { display: flex; align-items: center; gap: 8px; }
+.scan-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.scan-bar .btn { white-space: nowrap; }
 .scan-count { color: var(--ink-3); font-size: 12.5px; }
 .scan-stage {
   position: relative;
   height: min(52vh, 460px);
   display: grid;
+  /* the picture never grows past the frame */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   overflow: hidden;
   border-radius: var(--radius);
@@ -2114,12 +2117,20 @@ html.mobile .side-tab-search { display: none; }
 .scan-stage.flash { filter: brightness(1.8); }
 .scan-video { max-width: 100%; max-height: 100%; }
 .scan-canvas { touch-action: none; cursor: crosshair; }
+.scan-outline { position: absolute; pointer-events: none; }
+.scan-hint {
+  position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+  max-width: calc(100% - 24px); width: max-content; margin: 0; padding: 6px 14px;
+  border-radius: 999px; background: rgba(10, 20, 16, 0.78); color: #fff; font-size: 14px; text-align: center;
+}
+.scan-hint:empty { display: none; }
 .scan-empty { display: grid; justify-items: center; gap: 8px; max-width: 300px; color: #b9c9c1; text-align: center; }
 .scan-empty .icon { width: 34px; height: 34px; opacity: 0.8; }
 .scan-page-tools { display: flex; align-items: center; gap: 6px; }
 .scan-page-tools .field-hint { flex: 1; }
 .scan-page-tools .scan-mode { width: auto; height: 30px; font-size: 12.5px; }
 .scan-strip { display: flex; gap: 8px; min-height: 92px; padding: 4px 2px; overflow-x: auto; }
+.scan-strip:empty { display: none; }
 .scan-thumb {
   position: relative;
   flex: none;
@@ -2380,6 +2391,15 @@ html.mobile .thumb { width: 100%; }
 /* --- engine mode (Android) ---------------------------------------------------------------------
    The native app draws the bars, sheets and menus; this page only shows the PDF. Dialogs the
    editor still owns (the advanced tools' options) appear full screen, over the native screens. */
+
+/* High contrast on the phone (Settings, or the phone's own contrast setting). The native screens
+   have their own colours for it (Theme.kt); these are the editor's dialogs. */
+html.engine.more-contrast {
+  --line: var(--ink-2);
+  --line-strong: var(--ink);
+  --ink-2: color-mix(in srgb, var(--ink) 88%, var(--panel));
+  --ink-3: color-mix(in srgb, var(--ink) 80%, var(--panel));
+}
 
 html.engine {
   --rail-h: 0px;

@@ -60,6 +60,21 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="3.5.2" date="2026-12-27">
+      <description>
+        <p>Fixes for editing and saving, and scans that find the page by themselves.</p>
+        <ul>
+          <li>Changing a word no longer takes away the links, comments, highlights and form fields over it</li>
+          <li>A stamp with a date saves on computers set to Arabic, Hindi, Russian, Thai and other languages</li>
+          <li>Changing one word leaves the rest of the line in its own font</li>
+          <li>Highlights and see-through pen marks look the same after a file is opened again, and a moved mark leaves nothing behind</li>
+          <li>More kinds of pictures in a PDF can be moved, and one that can't be no longer stops the save</li>
+          <li>Keyboard shortcuts work on keyboards for other alphabets</li>
+          <li>Scan to PDF finds the page in a photo far more reliably, even white paper on a white table</li>
+          <li>Rotate PDF asks which pages to turn, and a new bookmark takes its name from the selected words</li>
+        </ul>
+      </description>
+    </release>
     <release version="3.5.0" date="2026-12-21">
       <description>
         <p>Edit the pictures already in a PDF, page tools, and batch work across folders.</p>

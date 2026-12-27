@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.priyanshdas.inkleaf
 
+import android.content.Context
 import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
+import android.view.View
 import android.webkit.WebView
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import io.github.priyanshdas.inkleaf.ui.Actions
 import io.github.priyanshdas.inkleaf.ui.Catalog
 import io.github.priyanshdas.inkleaf.ui.EngineState
+import io.github.priyanshdas.inkleaf.ui.FileAccess
 import io.github.priyanshdas.inkleaf.ui.LinkedComputer
 import io.github.priyanshdas.inkleaf.ui.Notice
 import io.github.priyanshdas.inkleaf.ui.OpenDoc
@@ -33,6 +36,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -115,6 +120,7 @@ object Engine : Actions {
             val before = state.value.engine
             val next = parseState(json)
             state.update { it.copy(engine = next) }
+            letScreenReadersIn()
             // a document came or went: the recent list may have changed
             if (before.docs.map { it.id } != next.docs.map { it.id }) scope.launch { refreshRecents() }
             // another document is shown: its page pictures don't apply any more
@@ -133,6 +139,7 @@ object Engine : Actions {
         runCatching { refreshSettings() }
         runCatching { refreshRecents() }
         runCatching { refreshLink() }
+        runCatching { call("setContrast", mapOf("high" to state.value.highContrast)) }
         runCatching { (call("state") as? JSONObject)?.let { onState(it) } }
     }
 
@@ -197,14 +204,105 @@ object Engine : Actions {
     override fun agree() {
         scope.launch {
             runCatching { call("agree") }
-            state.update { it.copy(needsAgreement = false) }
+            // first launch: next, offer to list the PDFs on the phone (unless that's allowed already)
+            val ask = files?.let { it.access() == FileAccess.None } == true
+            if (ask) files?.asking = true
+            state.update { it.copy(needsAgreement = false, askForFiles = ask) }
         }
     }
 
     override fun showLegal(kind: String) = send("run", mapOf("command" to kind))
     override fun openFile() = send("open")
     override fun newBlank() = send("new")
-    override fun openRecent(path: String) = send("openPath", mapOf("path" to path))
+    override fun openRecent(path: String) {
+        files?.allow(path)
+        send("openPath", mapOf("path" to path))
+    }
+
+    // --- the PDFs on the phone -------------------------------------------------------------------
+
+    private var files: PhoneFiles? = null
+    private var look: Context? = null
+    private var searching: kotlinx.coroutines.Job? = null
+    private val drawing = Mutex()
+    /** pictures asked for already, with the file's date: a changed file gets a new one */
+    private val drawn = HashMap<String, Long>()
+
+    /** Android's own questions, which only the activity can ask. */
+    var askForEverything: () -> Unit = {}
+    var askForFolder: () -> Unit = {}
+
+    fun useFiles(context: Context) {
+        val app = context.applicationContext
+        look = app
+        val phone = PhoneFiles(app)
+        files = phone
+        state.update { it.copy(askForFiles = phone.asking && phone.access() == FileAccess.None, highContrast = Contrast.wanted(app)) }
+        refreshFiles()
+    }
+
+    /** Looks again: at the start, on coming back to the app, and when more has been allowed. */
+    fun refreshFiles() {
+        val phone = files ?: return
+        val access = phone.access()
+        if (access != FileAccess.None) phone.asking = false
+        state.update {
+            it.copy(
+                access = access, folderName = phone.folderName(), askForFiles = it.askForFiles && access == FileAccess.None,
+                phoneFiles = if (access == it.access) it.phoneFiles else null,
+            )
+        }
+        searching?.cancel()
+        if (access == FileAccess.None) return
+        searching = scope.launch {
+            val found = withContext(Dispatchers.IO) { runCatching { phone.list() }.getOrDefault(emptyList()) }
+            state.update { it.copy(phoneFiles = found) }
+        }
+    }
+
+    override fun allowAllFiles() = askForEverything()
+    override fun chooseFolder() = askForFolder()
+
+    fun folderChosen(uri: android.net.Uri) {
+        runCatching { files?.useFolder(uri) }
+        refreshFiles()
+    }
+
+    override fun skipFiles() {
+        files?.asking = false
+        state.update { it.copy(askForFiles = false) }
+    }
+
+    override fun openPhoneFile(id: String) {
+        files?.allow(id)
+        send("openPath", mapOf("path" to id))
+    }
+
+    override fun requestThumb(id: String) {
+        val phone = files ?: return
+        val changed = state.value.phoneFiles?.firstOrNull { it.id == id }?.changedAt ?: return
+        if (drawn[id] == changed) return
+        drawn[id] = changed
+        scope.launch {
+            // one at a time: Android's PDF drawing isn't made for more, and the list stays smooth
+            val image = drawing.withLock { withContext(Dispatchers.IO) { phone.picture(id, 180)?.asImageBitmap() } } ?: return@launch
+            state.update {
+                val kept = if (it.thumbs.size < 400) it.thumbs else {
+                    // a very long list: let go of the pictures from its start (they're drawn again when needed)
+                    val old = it.thumbs.keys.filter { key -> key.startsWith(PhoneFiles.PREFIX) }.take(100).toSet()
+                    drawn.keys.removeAll(old)
+                    it.thumbs - old
+                }
+                it.copy(thumbs = kept + (id to image))
+            }
+        }
+    }
+
+    override fun setHighContrast(on: Boolean) {
+        look?.let { Contrast.choose(it, on) }
+        state.update { it.copy(highContrast = on) }
+        send("setContrast", mapOf("high" to on))
+    }
 
     override fun forgetRecent(path: String) {
         scope.launch {
@@ -244,6 +342,8 @@ object Engine : Actions {
     /** The reader's free space, in window pixels, becomes the engine's page area (in CSS pixels). */
     override fun pageArea(left: Int, top: Int, right: Int, bottom: Int) {
         val view = webView ?: return
+        pageShowing = true
+        letScreenReadersIn()
         val origin = IntArray(2)
         view.getLocationInWindow(origin)
         val fromTop = ((top - origin[1]) / density).toInt().coerceAtLeast(0)
@@ -251,6 +351,23 @@ object Engine : Actions {
         if (lastArea == Pair(fromTop, fromBottom)) return
         lastArea = Pair(fromTop, fromBottom)
         send("area", mapOf("top" to fromTop, "bottom" to fromBottom))
+    }
+
+    private var pageShowing = false
+
+    override fun hidePage() {
+        pageShowing = false
+        letScreenReadersIn()
+    }
+
+    /**
+     * The engine's page lies under every screen. Touch can't reach it through them, but a screen
+     * reader would: it'd read out a page nobody can see. So it's only there for screen readers
+     * while the page, or one of the editor's own dialogs, is what's showing.
+     */
+    private fun letScreenReadersIn() {
+        val open = pageShowing || state.value.engine.overlay
+        webView?.importantForAccessibility = if (open) View.IMPORTANT_FOR_ACCESSIBILITY_YES else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
 
     override fun setTheme(theme: ThemeChoice) {

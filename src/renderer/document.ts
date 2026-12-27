@@ -6,6 +6,8 @@ import { fileLinksIn, isLink, sameLink } from './link-targets';
 import { loadPdf, PageInfo, PDFDocumentProxy, readPageInfo } from './pdf';
 import { hideDeleted, otherMarksIn } from './other-marks';
 import { readOwnMarks } from './own-marks';
+import { core } from './core';
+import { placementSignature } from './placement';
 import type { Annot, Box, Decor, FormValue, LinkAnnot, LinkTarget, NoteAnnot, OtherAnnot, OutlineItem, PageRef, Snapshot } from './types';
 
 export interface Source {
@@ -186,6 +188,13 @@ export class EditorDoc extends EventTarget {
       }
     }
     if (this.history.length !== 1) return;
+    // a copy of the file to show that leaves its drawing of these marks out,
+    // made first so the marks are never on screen twice (projections.ts)
+    const bare = own && !this.xfaSaveBase ? await this.withoutOwnMarks(source.bytes) : null;
+    if (this.history.length !== 1 || this.sources.get(this.mainSource) !== source) {
+      void bare?.loadingTask.destroy();
+      return;
+    }
 
     const annots = { ...this.state.annots };
     for (const page of this.state.pages) {
@@ -202,8 +211,21 @@ export class EditorDoc extends EventTarget {
     }
     this.state = { ...this.state, annots, ...(own?.decor ? { decor: own.decor } : {}) };
     if (others.size) hideDeleted(source.pdf, () => this.deletedOthers());
+    if (bare) this.setProjection(this.mainSource, placementSignature(this, this.mainSource), bare);
     this.resetHistory();
     this.emit({ kind: 'all' });
+  }
+
+  /** The main file without its drawing of InkLeaf's marks, for showing only; null if that can't be made. */
+  private async withoutOwnMarks(bytes: Uint8Array): Promise<PDFDocumentProxy | null> {
+    const jobs = this.state.pages
+      .filter((p) => p.src === this.mainSource)
+      .map((p) => ({ page: p.index, rects: [], dropOwnMarks: true }));
+    try {
+      return await loadPdf((await core.redact(bytes, jobs)).pdf);
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -454,11 +476,17 @@ export class EditorDoc extends EventTarget {
     return this.projections.get(srcId)?.pdf ?? null;
   }
 
+  /** The file as the screen shows it: its display copy if it has one. */
+  shownPdf(srcId: string): PDFDocumentProxy {
+    return this.projections.get(srcId)?.pdf ?? this.sources.get(srcId)!.pdf;
+  }
+
   /** Installs a display copy; false when it is the one already showing. */
   setProjection(srcId: string, key: string, pdf: PDFDocumentProxy): boolean {
     const old = this.projections.get(srcId);
     if (old?.key === key) return false;
     old?.pdf.loadingTask.destroy();
+    if (srcId === this.mainSource && this.othersFound.size) hideDeleted(pdf, () => this.deletedOthers());
     this.projections.set(srcId, { key, pdf });
     return true;
   }

@@ -757,7 +757,7 @@ export class Viewer extends EventTarget {
     const rotation = doc.displayRotation(view.ref);
     // a display copy stands in for the source while a picture of its own is
     // drawn somewhere else (projections.ts)
-    const pdf = doc.projectionFor(view.ref.src) ?? doc.sources.get(view.ref.src)!.pdf;
+    const pdf = doc.shownPdf(view.ref.src);
     // a source swapped out (OCR), or a display copy put in its place, means
     // the page object is stale, and so is everything drawn from it
     if (view.pdfPage && view.pdfDoc === pdf) {

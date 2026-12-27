@@ -89,14 +89,15 @@ class TouchTest {
         assertEquals(0, page.touches)
     }
 
-    @Test fun theEditButtonIsNotThePage() {
-        // the round edit button sits in the bottom corner
-        tap(0.9f, 0.92f)
-        assertEquals(0, page.touches)
+    @Test fun theBottomBarKeepsItsTouches() {
+        for (x in listOf(0.12f, 0.37f, 0.62f)) {
+            tap(x, 0.965f)
+            assertEquals(0, page.touches)
+        }
     }
 
     @Test fun pageStillReachableWhileEditing() {
-        tap(0.9f, 0.92f) // open the edit sheet
+        tap(0.12f, 0.965f) // Edit, first in the bottom bar: opens the edit sheet
         tap(0.5f, 0.3f)
         assertEquals("the page above the sheet should still get touches", 1, page.touches)
         // and the sheet itself keeps its own: a tap on the sheet's lower part isn't a page touch
@@ -122,7 +123,7 @@ class TouchTest {
     }
 
     @Test fun theEditSheetPicksTools() {
-        tap(0.9f, 0.92f)
+        tap(0.12f, 0.965f)
         assertTrue("the sheet opens on the Annotate tools", asked.isEmpty())
     }
 }

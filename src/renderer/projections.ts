@@ -13,6 +13,11 @@
 // Nothing here is undoable or needs to be: undo only ever puts marks back, and
 // the display catches up with them like it catches up with any other change.
 // The file is never touched.
+//
+// Marks InkLeaf saved earlier need the same thing. They are drawn in the file
+// and drawn again live once they've been read back in, so the copy leaves the
+// file's drawing of them out. Without that a see-through mark shows darker
+// than it is, and a mark that's moved leaves its old self behind (issue #68).
 
 import { core } from './core';
 import type { EditorDoc } from './document';

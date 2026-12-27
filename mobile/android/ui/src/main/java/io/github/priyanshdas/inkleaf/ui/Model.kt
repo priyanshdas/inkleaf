@@ -72,6 +72,20 @@ data class EngineState(
 @Immutable
 data class RecentFile(val path: String, val name: String, val openedAt: Long)
 
+/** A PDF found on the phone. [id] is how the app asks for it back; [folder] is the name of the folder it's in. */
+@Immutable
+data class PhoneFile(val id: String, val name: String, val folder: String, val size: Long, val changedAt: Long)
+
+/** How much of the phone's storage Inkleaf may look through for PDFs. */
+enum class FileAccess {
+    /** nothing yet: only files opened by hand are listed */
+    None,
+    /** one folder the person picked */
+    Folder,
+    /** every PDF on the phone */
+    All,
+}
+
 @Immutable
 data class LinkedComputer(val id: String, val name: String, val online: Boolean)
 
@@ -85,9 +99,17 @@ data class UiState(
     val thumbs: Map<String, ImageBitmap> = emptyMap(),
     /** pictures of the open document's pages, by page index */
     val pageImages: Map<Int, ImageBitmap> = emptyMap(),
+    val access: FileAccess = FileAccess.None,
+    /** the picked folder's name, when [access] is one folder */
+    val folderName: String? = null,
+    /** first launch: ask to list the phone's PDFs before showing the home screen */
+    val askForFiles: Boolean = false,
+    /** PDFs on the phone, newest first; null until they've been looked for */
+    val phoneFiles: List<PhoneFile>? = null,
     val computer: LinkedComputer? = null,
     val needsAgreement: Boolean = false,
     val theme: ThemeChoice = ThemeChoice.System,
+    val highContrast: Boolean = false,
     val languageName: String = "English",
     val version: String = "",
 )
@@ -101,6 +123,17 @@ interface Actions {
     fun newBlank() {}
     fun openRecent(path: String) {}
     fun forgetRecent(path: String) {}
+
+    /** Asks Android to let Inkleaf list every PDF on the phone. */
+    fun allowAllFiles() {}
+    /** Lists the PDFs in a folder the person picks, for those who'd rather not allow everything. */
+    fun chooseFolder() {}
+    /** "Not now": goes on to the home screen, which offers it again quietly. */
+    fun skipFiles() {}
+    fun openPhoneFile(id: String) {}
+    /** Asks for a picture of a listed PDF's first page; it arrives in [UiState.thumbs]. */
+    fun requestThumb(id: String) {}
+
     fun activate(id: String) {}
     fun close(id: String, discard: Boolean) {}
 
@@ -127,6 +160,7 @@ interface Actions {
     fun hidePage() {}
 
     fun setTheme(theme: ThemeChoice) {}
+    fun setHighContrast(on: Boolean) {}
     fun chooseLanguage() {}
     fun forgetComputer(id: String) {}
     fun openLink(url: String) {}

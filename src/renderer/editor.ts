@@ -614,6 +614,19 @@ export class Editor extends EventTarget {
     });
   }
 
+  /**
+   * Takes away the marks that move the page's own picture in this box. Once the
+   * picture is deleted or replaced there is nothing left for them to move.
+   */
+  private dropMovesOf(pageId: string, box: Box) {
+    const same = (a: number, b: number) => Math.abs(a - b) <= 0.5;
+    for (const a of [...(this.doc?.annots(pageId) ?? [])]) {
+      if (a.type !== 'image' || !a.native) continue;
+      const at = a.native;
+      if (same(at.x, box.x) && same(at.y, box.y) && same(at.w, box.w) && same(at.h, box.h)) this.doc!.removeAnnot(pageId, a.id);
+    }
+  }
+
   deleteObject(): boolean {
     const sel = this.objectSelection;
     const doc = this.doc;
@@ -623,6 +636,7 @@ export class Editor extends EventTarget {
       id: newId('obj'), type: 'redact', x: box.x, y: box.y, w: box.w, h: box.h, color: '#000000', objectDelete: true,
       objectKind: sel.kind,
     });
+    if (sel.kind === 'image') this.dropMovesOf(sel.pageId, box);
     doc.commit();
     this.objectCache.delete(sel.pageId);
     this.setObjectSelection(null);
@@ -649,6 +663,7 @@ export class Editor extends EventTarget {
       id: newId('obj'), type: 'redact', x: box.x, y: box.y, w: box.w, h: box.h, color: '#000000', objectDelete: true,
       objectKind: 'image',
     });
+    this.dropMovesOf(sel.pageId, box);
     doc.commit();
     this.objectCache.delete(sel.pageId);
     this.setObjectSelection(null);

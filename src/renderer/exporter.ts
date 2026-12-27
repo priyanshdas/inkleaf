@@ -202,11 +202,13 @@ class Writer {
       }
       return { font: embedded, fakeBold: style.bold && !custom.face.bold, fakeItalic: style.italic && !custom.face.italic };
     }
-    if (style.family) {
-      const family = getFamily(style.family);
-      this.warnings.add(t('Some text couldn’t use {font} (it doesn’t have every letter typed), so it was saved in a standard font.', { font: family?.name ?? t('its chosen font') }));
-    }
+    if (style.family) this.missingLetters(style);
     return { font: await this.standardFont(style), fakeBold: false, fakeItalic: false };
+  }
+
+  private missingLetters(style: TextStyle) {
+    const family = getFamily(style.family);
+    this.warnings.add(t('Some text couldn’t use {font} (it doesn’t have every letter typed), so it was saved in a standard font.', { font: family?.name ?? t('its chosen font') }));
   }
 
   private async standardFont(style: TextStyle): Promise<PDFFont> {
@@ -269,7 +271,7 @@ class Writer {
         page.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: Math.max(0.5, a.size * UNDERLINE_THICKNESS), color: ink, opacity });
       }
     }
-    if (missing) this.warnings.add(t('Some text needs a language pack that couldn’t be downloaded, so it may not show correctly. Connect to the internet and save again.'));
+    if (missing) this.needsLanguagePack();
   }
 
   /**
@@ -338,6 +340,11 @@ class Writer {
   }
 
   async drawStamp(page: PDFPage, a: StampAnnot) {
+    // the words' fonts first: how wide they come out decides where they start
+    const boldStyle = { font: 'sans' as const, bold: true, italic: false };
+    const plainStyle = { font: 'sans' as const, bold: false, italic: false };
+    await prepareFonts(boldStyle, a.label);
+    if (a.date) await prepareFonts(plainStyle, a.date);
     const L = stampLayout(a);
     const c = color(a.color);
     const cx = a.x + a.w / 2, cy = a.y + a.h / 2;
@@ -352,14 +359,33 @@ class Writer {
     // rounded rectangle in pdf-lib's SVG convention (y down), around the centre
     const path = `M ${x0 + r} ${y0} H ${x0 + w - r} Q ${x0 + w} ${y0} ${x0 + w} ${y0 + r} V ${y0 + h - r} Q ${x0 + w} ${y0 + h} ${x0 + w - r} ${y0 + h} H ${x0 + r} Q ${x0} ${y0 + h} ${x0} ${y0 + h - r} V ${y0 + r} Q ${x0} ${y0} ${x0 + r} ${y0} Z`;
     page.drawSvgPath(path, { x: cx, y: cy, rotate: degrees(a.angle), color: c, opacity: 0.07, borderColor: c, borderWidth: L.border, borderOpacity: 0.92 });
-    const bold = await this.standard(StandardFonts.HelveticaBold);
-    const regular = await this.standard(StandardFonts.Helvetica);
-    const label = at(-L.labelWidth / 2, L.labelMid + L.labelSize * STAMP_BASELINE);
-    page.drawText(a.label, { ...label, size: L.labelSize, font: bold, color: c, opacity: 0.92, rotate: degrees(a.angle) });
-    if (a.date) {
-      const date = at(-L.dateWidth / 2, L.dateMid + L.dateSize * STAMP_BASELINE);
-      page.drawText(a.date, { ...date, size: L.dateSize, font: regular, color: c, opacity: 0.92, rotate: degrees(a.angle) });
-    }
+    // Drawn run by run like any other text. A stamp's date is written the way
+    // the computer writes dates, which can be in any alphabet, and the
+    // standard fonts only have Western European letters.
+    let missing = false;
+    const line = async (text: string, style: typeof boldStyle | typeof plainStyle, size: number, mid: number, width: number) => {
+      let cursor = -width / 2;
+      for (const run of lineRuns(style, text)) {
+        const { x, y } = at(cursor, mid + size * STAMP_BASELINE);
+        if (run.face?.bytes) {
+          await this.drawShapedRun(page, run, await this.faceFont(run.face), {
+            x, y, size, angle: a.angle, ink: c, opacity: 0.92, fakeBold: style.bold && !run.face.bold, fakeItalic: false,
+          });
+        } else if (run.text.trim()) {
+          if (run.pending) missing = true;
+          const font = await this.standardFont({ ...style, color: a.color, size, text: run.text });
+          page.drawText(run.text, { x, y, size, font, color: c, opacity: 0.92, rotate: degrees(a.angle) });
+        }
+        cursor += runWidth(style, run, size);
+      }
+    };
+    await line(a.label, boldStyle, L.labelSize, L.labelMid, L.labelWidth);
+    if (a.date) await line(a.date, plainStyle, L.dateSize, L.dateMid, L.dateWidth);
+    if (missing) this.needsLanguagePack();
+  }
+
+  private needsLanguagePack() {
+    this.warnings.add(t('Some text needs a language pack that couldn’t be downloaded, so it may not show correctly. Connect to the internet and save again.'));
   }
 
   async image(assetId: string): Promise<PDFImage | null> {
@@ -400,8 +426,13 @@ class Writer {
       await prepareFonts(a, a.text);
       return this.drawMixedText(page, a);
     }
-    const { font, fakeBold, fakeItalic } = await this.font(a);
     const lines = boxLines(a);
+    // the chosen font is missing some of the letters: drawn piece by piece
+    if (lines.some((line) => lineRuns(a, line).length > 1)) {
+      if (lines.some((line) => lineRuns(a, line).some((run) => !run.face && run.text.trim()))) this.missingLetters(a);
+      return this.drawMixedText(page, a);
+    }
+    const { font, fakeBold, fakeItalic } = await this.font(a);
     const { width, height } = measureText(a);
     const offsets = lineOffsets(a, width);
     const opacity = a.opacity ?? 1;
@@ -591,23 +622,33 @@ class Writer {
   }
 }
 
+/** A real redaction, not the box Edit object leaves over something it deleted. */
+function redacts(a: Annot): boolean {
+  return a.type === 'redact' && !a.objectDelete;
+}
+
 function redactionJobs(doc: EditorDoc, pages: readonly PageRef[]): Map<string, RedactJob[]> {
   const bySource = new Map<string, RedactJob[]>();
   for (const page of pages) {
     const annots = doc.annots(page.id);
     const box = (b: Box) => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h });
-    // A redaction box, and a box that deletes words or a shape, take out
-    // everything inside them. A box round a deleted or replaced picture takes
-    // the picture out and nothing else: the words it was drawn over stay.
-    const rects = annots
-      .flatMap((a) => (a.type === 'replace' ? [a.cover] : a.type === 'redact' && !picturesOnly(a) ? [a] : []))
+    // A redaction box takes out everything it touches, with the comments,
+    // links and form fields over it.
+    const rects = annots.filter(redacts).map((a) => box(a as Box));
+    // Edited words, and words or a shape deleted with Edit object, leave the
+    // page's drawing only. A link or a form field over them isn't part of what
+    // was changed, so it stays (issue #68).
+    const editRects = annots
+      .flatMap((a) => (a.type === 'replace' ? [a.cover] : a.type === 'redact' && a.objectDelete && !picturesOnly(a) ? [a] : []))
       .map(box);
+    // A box round a deleted or replaced picture takes the picture out and
+    // nothing else: the words it was drawn over stay.
     const pictureRects = annots.filter(picturesOnly).map((a) => box(a as Box));
     // pictures the file drew, which the save moves instead of drawing again
     const placements = placementsOn(annots);
-    if (!rects.length && !pictureRects.length && !placements.length) continue;
+    if (!rects.length && !editRects.length && !pictureRects.length && !placements.length) continue;
     const jobs = bySource.get(page.src) ?? [];
-    jobs.push({ page: page.index, rects, pictureRects, placements, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
+    jobs.push({ page: page.index, rects, editRects, pictureRects, placements, dropOwnMarks: doc.hasAdoptedMarks(page.id) });
     bySource.set(page.src, jobs);
   }
   return bySource;
@@ -730,7 +771,7 @@ async function decoratePage(page: PDFPage, ref: PageRef, doc: EditorDoc, writer:
  * placed on top of a box after it are drawn over it, as on screen.
  */
 function marksClearOfRedactions(annots: readonly Annot[]): Annot[] {
-  const boxes = annots.map((a, i) => (a.type === 'redact' && !picturesOnly(a) ? { i, b: a as Box } : null)).filter((x): x is { i: number; b: Box } => !!x);
+  const boxes = annots.map((a, i) => (redacts(a) ? { i, b: a as Box } : null)).filter((x): x is { i: number; b: Box } => !!x);
   if (!boxes.length) return [...annots];
   const touches = (a: Box, b: Box) => a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;
   return annots.filter((a, i) => a.type === 'redact' || !boxes.some((r) => r.i > i && touches(annotBounds(a), r.b)));
@@ -743,7 +784,7 @@ function marksClearOfRedactions(annots: readonly Annot[]): Annot[] {
  */
 function notesClearOfRedactions(annots: readonly Annot[]): NoteAnnot[] {
   const notes = annots.filter((a): a is NoteAnnot => a.type === 'note');
-  const boxes = annots.flatMap((a) => (a.type === 'replace' ? [a.cover] : a.type === 'redact' && !picturesOnly(a) ? [a] : []));
+  const boxes = annots.flatMap((a) => (redacts(a) ? [a as Box] : []));
   if (!boxes.length) return notes;
   const touches = (n: NoteAnnot) => boxes.some((b) => n.x <= b.x + b.w && n.x + n.w >= b.x && n.y <= b.y + b.h && n.y + n.h >= b.y);
   const dropped = new Set(notes.filter(touches));

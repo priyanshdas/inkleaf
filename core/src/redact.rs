@@ -175,6 +175,12 @@ pub struct StreamEdits<'a> {
     /// `Do` calls (by their order in the stream) that draw nothing any more: a
     /// picture that was deleted, or replaced by one drawn on top.
     pub dropped: &'a HashSet<usize>,
+    /// Boxes that take an inline picture (BI ... EI) out whole. These have no
+    /// `Do` to count, so they can't be listed in `dropped`.
+    pub drop_inline: &'a [Rect],
+    /// This is the page's own content, not a form it draws. An inline picture
+    /// can then be drawn again at the end of the page, with the same resources.
+    pub page_level: bool,
 }
 
 #[derive(Debug, Default, Clone, serde::Serialize)]
@@ -200,6 +206,9 @@ pub struct StreamReport {
     /// space.
     #[serde(skip)]
     pub lifted: Vec<(usize, Vec<u8>, Matrix)>,
+    /// The same for inline pictures: their bytes, BI to EI, and the matrix.
+    #[serde(skip)]
+    pub lifted_inline: Vec<(Vec<u8>, Matrix)>,
     /// `q`s the stream left open. A layer added after the stream has to close
     /// them, or it inherits whatever clip was in force where the stream ended.
     #[serde(skip)]
@@ -461,6 +470,17 @@ impl<'a> Redactor<'a> {
                         self.report.lifted.push((nth, name.clone(), matrix));
                         return Some(Vec::new());
                     }
+                    // Some files draw the same picture twice in one place. The
+                    // second drawing goes with the first, or the picture would
+                    // still be seen where it was.
+                    let twin = self.edits.placements.iter().enumerate().any(|(i, p)| {
+                        self.edits.used[i]
+                            && same_area(p.box4, area, 1.5)
+                            && self.report.lifted.iter().any(|(_, n, m)| *n == name && *m == p.matrix)
+                    });
+                    if twin {
+                        return Some(Vec::new());
+                    }
                 }
                 let fresh = renamed?;
                 let mut out = Vec::new();
@@ -475,6 +495,39 @@ impl<'a> Redactor<'a> {
                 if self.rects.iter().any(|r| r.overlaps(area)) {
                     self.report.removed_inline_images += 1;
                     return Some(Vec::new());
+                }
+                if self.edits.drop_inline.iter().any(|r| r.holds(area, 2.0)) {
+                    self.report.removed_inline_images += 1;
+                    return Some(Vec::new());
+                }
+                let hit = self
+                    .edits
+                    .placements
+                    .iter()
+                    .enumerate()
+                    .find(|(i, p)| !self.edits.used[*i] && same_area(p.box4, area, 1.5))
+                    .map(|(i, p)| (i, p.matrix));
+                if let Some((i, matrix)) = hit {
+                    let raw = &data[op.start..op.end];
+                    // A stencil is painted in the colour set just before it,
+                    // and one inside a form may use the form's resources, so
+                    // those two are moved where they stand in the stream.
+                    if self.edits.page_level && !is_stencil(raw) {
+                        self.edits.used[i] = true;
+                        self.report.placed += 1;
+                        self.report.lifted_inline.push((raw.to_vec(), matrix));
+                        return Some(Vec::new());
+                    }
+                    if let Some(back) = invert(&self.gs.ctm) {
+                        self.edits.used[i] = true;
+                        self.report.placed += 1;
+                        let mut out = b"q ".to_vec();
+                        out.extend_from_slice(fmt_matrix(&mul(&matrix, &back)).as_bytes());
+                        out.extend_from_slice(b" cm ");
+                        out.extend_from_slice(raw);
+                        out.extend_from_slice(b" Q");
+                        return Some(out);
+                    }
                 }
             }
             "BMC" | "BDC" => {
@@ -542,6 +595,18 @@ impl<'a> Redactor<'a> {
         }
         None
     }
+}
+
+/// Whether an inline picture is a stencil (/IM true): a shape to paint through.
+fn is_stencil(raw: &[u8]) -> bool {
+    // only the picture's settings, never its pixels
+    let end = raw
+        .windows(4)
+        .position(|w| w[0].is_ascii_whitespace() && &w[1..3] == b"ID" && w[3].is_ascii_whitespace())
+        .unwrap_or(raw.len());
+    let head = String::from_utf8_lossy(&raw[..end]).replace('/', " /");
+    let words: Vec<&str> = head.split_whitespace().collect();
+    words.windows(2).any(|w| (w[0] == "/IM" || w[0] == "/ImageMask") && w[1] == "true")
 }
 
 /// The MCID in a BDC's property list, if it has one written inline.
@@ -643,7 +708,7 @@ pub fn redact_stream_with(
     let images = HashSet::new();
     let mut used = Vec::new();
     let none = HashSet::new();
-    let edits = StreamEdits { renames, image_names: &images, placements: &[], used: &mut used, dropped: &none };
+    let edits = StreamEdits { renames, image_names: &images, placements: &[], used: &mut used, dropped: &none, drop_inline: &[], page_level: false };
     redact_stream_edits(data, fonts, rects, ctm, edits)
 }
 

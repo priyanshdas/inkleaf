@@ -136,6 +136,17 @@ reader leaves its middle clear, and the page shows through there.
 - `src/mobile/bridge.ts` gives the editor the phone's versions of the file,
   settings and link functions the desktop app gets from Electron.
 
+- `PhoneFiles.kt` finds the PDFs on the phone, and reads and saves the ones
+  the person opens. The editor reaches it through `PhonePlugin.kt`; it can't
+  list anything, and is turned away from files that weren't opened from the
+  list. Such a document's path starts with `phone:` (its own library's paths
+  start with `library/`).
+
+New screens should keep what `AccessibilityTest` checks: everything to press
+has a name and is at least 48 dp (`press`, `choice` and `onOff` in `Parts.kt`
+do most of it), heights grow with the text, and colours come from the theme,
+which has a high-contrast version.
+
 The native screens use the same translations as everything else: `tr("…")`
 and `msg("…")` in the Kotlin files are picked up by `scripts/i18n.mjs`.
 
@@ -148,8 +159,10 @@ Tests that need no phone:
 ```bash
 cd mobile/android
 ./gradlew :ui:testDebugUnitTest :app:testDebugUnitTest
-# pictures of every screen, in ui/build/shots/:
+# pictures of every screen (dark, high contrast, large text, tablet…), in ui/build/shots/:
 ./gradlew :ui:testDebugUnitTest -Droborazzi.test.record=true
+# opening and saving a PDF on the phone, through the real web code (run from the top folder):
+npm run test:phone
 ```
 
 You need the Android SDK (Android Studio installs it) and JDK 21:

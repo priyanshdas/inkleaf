@@ -52,6 +52,14 @@ interface InkleafFilesPlugin {
   addListener(event: 'incoming', handler: () => void): Promise<{ remove: () => void }>;
 }
 const Native = registerPlugin<InkleafFilesPlugin>('InkleafFiles');
+
+/** PDFs that stay where they are on the phone (see mobile/android/.../PhonePlugin.kt). Android only. */
+interface InkleafPhonePlugin {
+  exists(options: { id: string }): Promise<{ exists: boolean }>;
+  read(options: { id: string; offset: number; length: number }): Promise<{ data: string; size: number }>;
+  writePiece(options: { id: string; data: string; first: boolean; last: boolean }): Promise<void>;
+}
+const Phone = registerPlugin<InkleafPhonePlugin>('InkleafPhone');
 // the native Android screens drive the editor through this one (see src/renderer/engine.ts)
 (window as unknown as { inkleafNative: unknown }).inkleafNative = registerPlugin('InkleafEngine');
 
@@ -97,7 +105,47 @@ const store = {
   },
 };
 
+// A document's path is either in InkLeaf's own library ("library/Name.pdf") or a file elsewhere on
+// the phone, opened from the list of PDFs ("phone:…/Name.pdf"). The second kind is edited in place.
+const onPhone = (path: string) => path.startsWith('phone:');
+/** Big files cross to the native side a few megabytes at a time. A multiple of 3, so each piece is whole base64. */
+const PIECE = 3 * 1024 * 1024;
+
+async function readPhone(id: string): Promise<Uint8Array> {
+  try {
+    let out: Uint8Array | null = null;
+    for (let at = 0; ;) {
+      const { data, size } = await Phone.read({ id, offset: at, length: PIECE });
+      out ??= new Uint8Array(size);
+      const piece = fromBase64(data);
+      if (at + piece.length > out.length) throw new Error('The file changed while it was being read.');
+      out.set(piece, at);
+      at += piece.length;
+      if (at >= out.length) return out;
+      if (!piece.length) throw new Error('The file ended early.');
+    }
+  } catch (err) {
+    throw phoneError(err);
+  }
+}
+
+async function writePhone(id: string, bytes: Uint8Array) {
+  try {
+    for (let at = 0; at === 0 || at < bytes.length; at += PIECE) {
+      await Phone.writePiece({ id, data: toBase64(bytes.subarray(at, at + PIECE)), first: at === 0, last: at + PIECE >= bytes.length });
+    }
+  } catch (err) {
+    throw phoneError(err);
+  }
+}
+
+function phoneError(err: unknown): Error {
+  if ((err as { code?: string })?.code === 'gone') return new Error(t('That PDF isn’t there any more. It may have been moved or deleted.'));
+  return err instanceof Error ? err : new Error(String(err));
+}
+
 async function readData(path: string): Promise<Uint8Array> {
+  if (onPhone(path)) return readPhone(path);
   const { data } = await Filesystem.readFile({ path, directory: Directory.Data });
   return typeof data === 'string' ? fromBase64(data) : new Uint8Array(await data.arrayBuffer());
 }
@@ -108,6 +156,7 @@ async function writeData(path: string, bytes: Uint8Array) {
 
 async function exists(path: string): Promise<boolean> {
   try {
+    if (onPhone(path)) return (await Phone.exists({ id: path })).exists;
     await Filesystem.stat({ path, directory: Directory.Data });
     return true;
   } catch {
@@ -158,6 +207,22 @@ async function pick(types: string[], multiple: boolean): Promise<PickedFile[]> {
 }
 
 const cancelled = (err: unknown) => /cancel/i.test(String((err as Error)?.message ?? err));
+
+// --- backups ------------------------------------------------------------------------------------
+
+/** Files on the phone already backed up since the app started: auto-save and Save both ask. */
+const backedUp = new Set<string>();
+
+async function backUp(path: string) {
+  if (onPhone(path) ? backedUp.has(path) : !path.startsWith(`${LIBRARY}/`) || !(await exists(path))) return;
+  const data = await readData(path);
+  const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  await writeData(`${BACKUPS}/${id}.pdf`, data);
+  const list = [{ id, name: baseName(path), savedAt: Date.now(), size: data.length }, ...store.get<BackupEntry[]>('backups', [])];
+  for (const old of list.splice(40)) await Filesystem.deleteFile({ path: `${BACKUPS}/${old.id}.pdf`, directory: Directory.Data }).catch(() => {});
+  store.set('backups', list);
+  backedUp.add(path);
+}
 
 // --- recent files -----------------------------------------------------------------------------
 
@@ -456,8 +521,14 @@ const api: InkleafApi & {
   clearSearchIndex: async () => undefined,
 
   async save(path, data) {
-    if (!path.startsWith(`${LIBRARY}/`)) throw new Error('InkLeaf PDF can only save into its own library here.');
-    await writeData(path, data);
+    if (onPhone(path)) {
+      // this is the person's own file, not a copy: keep how it was, the first time it's saved over
+      await backUp(path);
+      await writePhone(path, data);
+    } else {
+      if (!path.startsWith(`${LIBRARY}/`)) throw new Error('InkLeaf PDF can only save into its own library here.');
+      await writeData(path, data);
+    }
     remember(path, baseName(path));
   },
   async saveAs(data, suggestedName) {
@@ -624,13 +695,7 @@ const api: InkleafApi & {
   // (by auto-save, say), a copy goes into backups, the newest 40 kept, so a
   // bad change can still be undone after the app closes.
   async backupOriginal(path) {
-    if (!path.startsWith(`${LIBRARY}/`) || !(await exists(path))) return;
-    const data = await readData(path);
-    const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    await writeData(`${BACKUPS}/${id}.pdf`, data);
-    const list = [{ id, name: baseName(path), savedAt: Date.now(), size: data.length }, ...store.get<BackupEntry[]>('backups', [])];
-    for (const old of list.splice(40)) await Filesystem.deleteFile({ path: `${BACKUPS}/${old.id}.pdf`, directory: Directory.Data }).catch(() => {});
-    store.set('backups', list);
+    await backUp(path);
   },
   openBackups() {},
   async listBackups() {

@@ -93,6 +93,10 @@ pub struct RedactJob {
     /// Zero-based page index.
     pub page: usize,
     pub rects: Vec<Rect>,
+    /// Boxes round edited or deleted words: what the page draws there goes,
+    /// and comments, links and form fields over it stay.
+    #[serde(default, rename = "editRects")]
+    pub edit_rects: Vec<Rect>,
     /// Boxes that take pictures out and leave the rest of the page alone: the
     /// white box a replaced or deleted picture carries. Words under such a box
     /// stay in the file (exporter.ts, `pictureRects`).
@@ -125,11 +129,13 @@ pub fn redact(bytes: &[u8], jobs: &[RedactJob]) -> CoreResult<(Vec<u8>, RedactRe
 
     // Merge jobs per page so each page is gone through once.
     let mut by_page: BTreeMap<usize, Vec<Rect>> = BTreeMap::new();
+    let mut edit_boxes: BTreeMap<usize, Vec<Rect>> = BTreeMap::new();
     let mut picture_boxes: BTreeMap<usize, Vec<Rect>> = BTreeMap::new();
     let mut moves: BTreeMap<usize, Vec<crate::redact::Placement>> = BTreeMap::new();
     let mut drop_marks: BTreeMap<usize, bool> = BTreeMap::new();
     for job in jobs {
         by_page.entry(job.page).or_default().extend(job.rects.iter().copied());
+        edit_boxes.entry(job.page).or_default().extend(job.edit_rects.iter().copied());
         picture_boxes.entry(job.page).or_default().extend(job.picture_rects.iter().copied());
         moves.entry(job.page).or_default().extend(job.placements.iter().cloned());
         *drop_marks.entry(job.page).or_default() |= job.drop_own_marks;
@@ -146,14 +152,19 @@ pub fn redact(bytes: &[u8], jobs: &[RedactJob]) -> CoreResult<(Vec<u8>, RedactRe
         let no_moves: Vec<crate::redact::Placement> = Vec::new();
         let placements = moves.get(&page_index).unwrap_or(&no_moves);
         let pictures = picture_boxes.get(&page_index).unwrap_or(&no_rects);
-        let outcome = redact_doc::redact_page_edits(&mut doc, page_id, &rects, pictures, placements);
-        if !outcome.unplaced.is_empty() {
-            problems.push(format!(
-                "{} picture{} it was asked to move {} not where it was said to be",
-                outcome.unplaced.len(),
-                if outcome.unplaced.len() == 1 { "" } else { "s" },
-                if outcome.unplaced.len() == 1 { "was" } else { "were" }
-            ));
+        let edits = edit_boxes.get(&page_index).unwrap_or(&no_rects);
+        let outcome = redact_doc::redact_page_edits(
+            &mut doc,
+            page_id,
+            &redact_doc::PageEdits { rects: &rects, edits, pictures, placements },
+        );
+        // A picture that can't be moved stays where the file has it, and the
+        // save goes on: stopping here would lose every other change as well.
+        // Nothing is left behind that should have been taken out.
+        match outcome.unplaced.len() {
+            0 => {}
+            1 => report.warnings.push(format!("Page {}: a picture couldn't be moved, so it stays where it was.", page_index + 1)),
+            n => report.warnings.push(format!("Page {}: {n} pictures couldn't be moved, so they stay where they were.", page_index + 1)),
         }
         report.placed_images += outcome.placed;
         for font in &outcome.skipped_fonts {

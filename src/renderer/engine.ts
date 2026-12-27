@@ -128,7 +128,7 @@ async function pageImage(index: number, width: number): Promise<string> {
   const doc = host.active()?.doc;
   const ref = doc?.pages[index];
   if (!doc || !ref) throw new Error('No such page');
-  const page = await doc.sources.get(ref.src)!.pdf.getPage(ref.index + 1);
+  const page = await doc.shownPdf(ref.src).getPage(ref.index + 1);
   const rotation = doc.displayRotation(ref);
   const viewport = pageViewport(page, width / doc.displaySize(ref).width, rotation, ref.crop);
   const canvas = document.createElement('canvas');
@@ -206,6 +206,8 @@ const commands: Record<string, (args: Args) => unknown> = {
   linkForget: (a) => window.inkleaf.linkForget(String(a.id)),
   setTheme: (a) => window.inkleaf.setTheme(a.theme as 'system' | 'light' | 'dark'),
   theme: () => window.inkleaf.theme(),
+  /** High contrast, for the dialogs the editor draws itself. */
+  setContrast: (a) => void document.documentElement.classList.toggle('more-contrast', a.high === true),
   languageChoice: () => window.inkleaf.languageChoice(),
   setLanguage: (a) => window.inkleaf.setLanguage(String(a.choice)),
   /** Closes whatever dialog of the editor's own is open, as the back button would. */

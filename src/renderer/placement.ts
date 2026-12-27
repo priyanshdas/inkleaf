@@ -57,35 +57,48 @@ export function picturesOnly(a: Annot): boolean {
  * What the Edit object tool has taken off a page: pictures, which leave what
  * they were drawn over alone, and words or shapes, which go with their box.
  */
-export function removalsOn(annots: readonly Annot[]): { rects: Rect[]; pictureRects: Rect[] } {
-  const rects: Rect[] = [];
+export function removalsOn(annots: readonly Annot[]): { editRects: Rect[]; pictureRects: Rect[] } {
+  const editRects: Rect[] = [];
   const pictureRects: Rect[] = [];
   for (const a of annots) {
     if (a.type !== 'redact' || !a.objectDelete) continue;
-    (picturesOnly(a) ? pictureRects : rects).push(rect(a));
+    (picturesOnly(a) ? pictureRects : editRects).push(rect(a));
   }
-  return { rects, pictureRects };
+  return { editRects, pictureRects };
 }
 
 export interface SourceJob {
   page: number;
   rects: Rect[];
+  editRects: Rect[];
   pictureRects: Rect[];
   placements: Placement[];
+  /** The page's saved marks are drawn live on top, so the page leaves its own drawing of them out. */
+  dropOwnMarks?: boolean;
+}
+
+/** What working out a source's display copy needs from a document. */
+interface Marked {
+  pages: readonly PageRef[];
+  annots(pageId: string): readonly Annot[];
+  hasAdoptedMarks(pageId: string): boolean;
 }
 
 /**
  * What one source needs moved or taken out, by the file's own page number:
  * the same pass the save runs, so the screen can show the result straight away.
  */
-export function sourcePlacements(doc: { pages: readonly PageRef[]; annots(pageId: string): readonly Annot[] }, srcId: string): SourceJob[] {
+export function sourcePlacements(doc: Marked, srcId: string): SourceJob[] {
   const jobs: SourceJob[] = [];
   for (const page of doc.pages) {
     if (page.src !== srcId) continue;
     const annots = doc.annots(page.id);
     const placements = placementsOn(annots);
-    const { rects, pictureRects } = removalsOn(annots);
-    if (placements.length || rects.length || pictureRects.length) jobs.push({ page: page.index, rects, pictureRects, placements });
+    const { editRects, pictureRects } = removalsOn(annots);
+    const dropOwnMarks = doc.hasAdoptedMarks(page.id);
+    if (placements.length || editRects.length || pictureRects.length || dropOwnMarks) {
+      jobs.push({ page: page.index, rects: [], editRects, pictureRects, placements, ...(dropOwnMarks ? { dropOwnMarks } : {}) });
+    }
   }
   return jobs;
 }
@@ -93,9 +106,9 @@ export function sourcePlacements(doc: { pages: readonly PageRef[]; annots(pageId
 /**
  * Identifies what a source's display copy should show, so a copy made earlier
  * can be told apart from one the marks have since made out of date. Empty when
- * nothing on that source has moved.
+ * nothing on that source has moved and none of its marks were read back in.
  */
-export function placementSignature(doc: { pages: readonly PageRef[]; annots(pageId: string): readonly Annot[] }, srcId: string): string {
+export function placementSignature(doc: Marked, srcId: string): string {
   const jobs = sourcePlacements(doc, srcId);
   return jobs.length ? JSON.stringify(jobs) : '';
 }

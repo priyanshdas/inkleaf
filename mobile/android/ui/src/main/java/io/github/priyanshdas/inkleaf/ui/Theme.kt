@@ -20,14 +20,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Inkleaf's look, as on the desktop app and the website: a deep leaf-green frame
-// around a calm, warm-paper workspace, where the page is the brightest thing.
-// Green means "active". Nothing else is coloured.
+// Inkleaf's look on the phone: warm paper with ink on it, and leaf green for the one thing to
+// press and for whatever is on. The deep green of the desktop app and the website is kept for
+// the welcome screen and the bar above an open document.
+//
+// Every pair of text and background here reaches 4.5:1 or better (7:1 in high contrast), and
+// the edges of things you can press reach 3:1. ContrastTest checks them.
 
 /** Colours Material's scheme has no name for. */
 @Immutable
 data class InkleafColors(
-    /** the deep green of headers, the reader's bars and the edit sheet */
+    /** the deep green behind the welcome screen and the reader's top bar */
     val frame: Color,
     val frameHigh: Color,
     val onFrame: Color,
@@ -45,12 +48,12 @@ private val Light = InkleafColors(
     frame = Color(0xFF123B2F),
     frameHigh = Color(0xFF1C4A3C),
     onFrame = Color(0xFFF4F1EA),
-    onFrameMuted = Color(0xFF9DBBAE),
+    onFrameMuted = Color(0xFFB4CCC1),
     leaf = Color(0xFF74D4A4),
     reader = Color(0xFFE5E1D7),
     paper = Color(0xFFF4F1EA),
     line = Color(0xFFE1DDD3),
-    muted = Color(0xFF66736C),
+    muted = Color(0xFF57635D),
 )
 
 private val Dark = InkleafColors(
@@ -62,7 +65,29 @@ private val Dark = InkleafColors(
     reader = Color(0xFF0B1814),
     paper = Color(0xFF111C18),
     line = Color(0xFF26332E),
-    muted = Color(0xFF93A39B),
+    muted = Color(0xFFA3B2AA),
+)
+
+private val LightContrast = Light.copy(
+    frame = Color(0xFF05241A),
+    onFrame = Color.White,
+    onFrameMuted = Color(0xFFE4F2EB),
+    leaf = Color(0xFF9BF0C6),
+    reader = Color(0xFFD9D9D9),
+    paper = Color.White,
+    line = Color(0xFF3B4641),
+    muted = Color(0xFF26302B),
+)
+
+private val DarkContrast = Dark.copy(
+    frame = Color.Black,
+    onFrame = Color.White,
+    onFrameMuted = Color(0xFFE4F2EB),
+    leaf = Color(0xFF9BF0C6),
+    reader = Color.Black,
+    paper = Color.Black,
+    line = Color(0xFFB9C6BF),
+    muted = Color(0xFFE0E8E4),
 )
 
 private val LightScheme: ColorScheme = lightColorScheme(
@@ -85,7 +110,7 @@ private val LightScheme: ColorScheme = lightColorScheme(
     surfaceContainer = Color(0xFFFFFFFF),
     surfaceContainerHigh = Color(0xFFF0EDE5),
     surfaceContainerHighest = Color(0xFFE9E5DC),
-    outline = Color(0xFFC2CBC5),
+    outline = Color(0xFF7E8A84),
     outlineVariant = Light.line,
     error = Color(0xFFC4314B),
 )
@@ -110,10 +135,57 @@ private val DarkScheme: ColorScheme = darkColorScheme(
     surfaceContainer = Color(0xFF17251F),
     surfaceContainerHigh = Color(0xFF1C2B25),
     surfaceContainerHighest = Color(0xFF22322B),
-    outline = Color(0xFF3A4540),
+    outline = Color(0xFF72817A),
     outlineVariant = Dark.line,
     error = Color(0xFFFF8A9B),
 )
+
+private val LightContrastScheme = LightScheme.copy(
+    primary = Color(0xFF07472F),
+    primaryContainer = Color(0xFF07472F),
+    onPrimaryContainer = Color.White,
+    secondaryContainer = Color(0xFFE3EDE7),
+    onSecondaryContainer = Color(0xFF05241A),
+    background = LightContrast.paper,
+    onBackground = Color.Black,
+    surface = LightContrast.paper,
+    onSurface = Color.Black,
+    onSurfaceVariant = Color(0xFF1D2521),
+    surfaceContainer = Color.White,
+    surfaceContainerLow = Color.White,
+    surfaceContainerHigh = Color(0xFFF2F2F2),
+    outline = Color(0xFF1D2521),
+    outlineVariant = LightContrast.line,
+    error = Color(0xFF8E0F28),
+)
+
+private val DarkContrastScheme = DarkScheme.copy(
+    primary = Color(0xFF9BF0C6),
+    onPrimary = Color.Black,
+    primaryContainer = Color(0xFF9BF0C6),
+    onPrimaryContainer = Color.Black,
+    secondaryContainer = Color(0xFF12281F),
+    onSecondaryContainer = Color.White,
+    background = DarkContrast.paper,
+    onBackground = Color.White,
+    surface = DarkContrast.paper,
+    onSurface = Color.White,
+    onSurfaceVariant = Color(0xFFE6ECE9),
+    surfaceContainer = Color.Black,
+    surfaceContainerLow = Color.Black,
+    surfaceContainerHigh = Color(0xFF1A1A1A),
+    outline = Color(0xFFE6ECE9),
+    outlineVariant = DarkContrast.line,
+    error = Color(0xFFFFB3BE),
+)
+
+/** The colours for a look: Material's own, and Inkleaf's extra ones. */
+internal fun inkleafColors(dark: Boolean, highContrast: Boolean): Pair<ColorScheme, InkleafColors> = when {
+    dark && highContrast -> DarkContrastScheme to DarkContrast
+    dark -> DarkScheme to Dark
+    highContrast -> LightContrastScheme to LightContrast
+    else -> LightScheme to Light
+}
 
 val InstrumentSans = FontFamily(
     Font(R.font.instrument_sans_regular, FontWeight.Normal),
@@ -126,19 +198,20 @@ private fun style(size: Int, weight: FontWeight, line: Int, tracking: Double = 0
     fontFamily = InstrumentSans, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp, letterSpacing = tracking.sp,
 )
 
+// sizes are in sp, so all of them grow with the phone's own text size; nothing is under 13
 private val InkleafType = Typography(
-    displaySmall = style(34, FontWeight.Bold, 40, -0.6),
-    headlineMedium = style(26, FontWeight.Bold, 32, -0.4),
-    headlineSmall = style(22, FontWeight.SemiBold, 28, -0.3),
+    displaySmall = style(34, FontWeight.Bold, 41, -0.6),
+    headlineMedium = style(29, FontWeight.Bold, 36, -0.5),
+    headlineSmall = style(23, FontWeight.SemiBold, 30, -0.3),
     titleLarge = style(20, FontWeight.SemiBold, 26, -0.2),
-    titleMedium = style(16, FontWeight.SemiBold, 22),
-    titleSmall = style(14, FontWeight.SemiBold, 20),
-    bodyLarge = style(16, FontWeight.Normal, 23),
-    bodyMedium = style(14, FontWeight.Normal, 20),
-    bodySmall = style(12, FontWeight.Normal, 16),
-    labelLarge = style(14, FontWeight.SemiBold, 20),
-    labelMedium = style(12, FontWeight.SemiBold, 16, 0.1),
-    labelSmall = style(11, FontWeight.SemiBold, 14, 0.6),
+    titleMedium = style(17, FontWeight.SemiBold, 23, -0.1),
+    titleSmall = style(16, FontWeight.Medium, 22),
+    bodyLarge = style(17, FontWeight.Normal, 25),
+    bodyMedium = style(16, FontWeight.Normal, 23),
+    bodySmall = style(14, FontWeight.Normal, 20),
+    labelLarge = style(15, FontWeight.SemiBold, 20),
+    labelMedium = style(13, FontWeight.SemiBold, 18),
+    labelSmall = style(13, FontWeight.Medium, 17),
 )
 
 private val InkleafShapes = Shapes(
@@ -151,6 +224,9 @@ private val InkleafShapes = Shapes(
 
 val LocalInkleafColors = staticCompositionLocalOf { Light }
 
+/** High contrast is on: shapes get outlines, since they can't rely on soft tints. */
+val LocalHighContrast = staticCompositionLocalOf { false }
+
 /** Shortcut for the extra colours: Inkleaf.colors.frame */
 object Inkleaf {
     val colors: InkleafColors
@@ -158,9 +234,9 @@ object Inkleaf {
 }
 
 @Composable
-fun InkleafTheme(dark: Boolean, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalInkleafColors provides if (dark) Dark else Light) {
-        val scheme = if (dark) DarkScheme else LightScheme
+fun InkleafTheme(dark: Boolean, highContrast: Boolean = false, content: @Composable () -> Unit) {
+    val (scheme, extra) = inkleafColors(dark, highContrast)
+    CompositionLocalProvider(LocalInkleafColors provides extra, LocalHighContrast provides highContrast) {
         MaterialTheme(colorScheme = scheme, typography = InkleafType, shapes = InkleafShapes) {
             // text is ink-on-paper by default (or paper-on-ink in the dark)
             CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides scheme.onBackground, content = content)

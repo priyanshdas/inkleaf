@@ -190,6 +190,28 @@ and fitted to InkLeaf PDF.
       built in
 - [x] Translated into all 30 languages
 
+## Next for 3.x: after 3.5.0
+
+- [x] **A calmer Android app**: fewer things on each screen, larger text, and
+      lists in place of walls of cards
+  - [x] The PDFs on your phone, listed from the first launch once you allow
+        it (or just one folder), with search, sorting and first-page pictures
+  - [x] Open one from the list and save into the same file, with a backup
+  - [x] Edit, Sign, Pages and Ask in a bar under an open document
+- [x] **Accessibility on Android**: names and states for TalkBack on every
+      button, text up to the phone's largest size, 48 dp targets, a
+      high-contrast look, and keyboard shortcuts
+- [x] **Live scanning.** The camera outlines the page as you point it and takes
+      the picture by itself once it's held still (you can switch that off).
+      Finding the page goes by its edges now, so white paper on a white table
+      works too. All of it runs on your own device.
+- [x] **Edits keep everything else on the page** ([#68](https://github.com/priyanshdas/inkleaf/issues/68)):
+      links, comments, highlights and form fields over a changed word, the
+      line's own font, and see-through marks after reopening. Dated stamps save
+      in every language, and more kinds of pictures can be moved.
+- [x] Rotate PDF asks which pages to turn (#65)
+- [x] A new bookmark takes its name from the selected text (#64)
+
 ## Next
 
 - [ ] **Flathub.** InkLeaf PDF has been submitted; the reviewers asked to look

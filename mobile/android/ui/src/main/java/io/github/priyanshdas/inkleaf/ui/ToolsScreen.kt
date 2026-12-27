@@ -2,34 +2,25 @@
 package io.github.priyanshdas.inkleaf.ui
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -99,18 +90,17 @@ val HUB = listOf(
 )
 
 @Composable
-fun ToolsScreen(state: UiState, onTool: (HubTool) -> Unit, modifier: Modifier = Modifier) {
-    var query by remember { mutableStateOf("") }
+fun ToolsScreen(state: UiState, onTool: (HubTool) -> Unit, modifier: Modifier = Modifier, searchFocus: FocusRequester = remember { FocusRequester() }) {
+    var query by rememberSaveable { mutableStateOf("") }
     val catalog = LocalCatalog.current
     val doc = state.engine.activeDoc
     Column(modifier.fillMaxSize()) {
-        FrameHeader(title = tr("Tools")) {
-            SearchField(query, { query = it }, tr("Find a tool…"))
+        ScreenHeader(tr("Tools")) {
+            SearchField(query, { query = it }, tr("Find a tool…"), searchFocus)
             if (doc != null) {
-                Spacer(Modifier.height(10.dp))
                 Text(
-                    tr("Working on {name}", "name" to doc.name),
-                    style = MaterialTheme.typography.bodySmall, color = Inkleaf.colors.onFrameMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    tr("Working on {name}", "name" to doc.name), Modifier.padding(top = 4.dp, bottom = 2.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -120,47 +110,25 @@ fun ToolsScreen(state: UiState, onTool: (HubTool) -> Unit, modifier: Modifier = 
                 q.isEmpty() || "${catalog.translate(t.title)} ${catalog.translate(t.detail)} ${t.title}".lowercase().contains(q)
             }
         }.filter { it.second.isNotEmpty() }
-        LazyVerticalGrid(
-            GridCells.Adaptive(160.dp),
-            Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 14.dp, end = 14.dp, bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (groups.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(tr("No tool matches that."), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (groups.isEmpty()) {
+            Text(tr("No tool matches that."), Modifier.padding(horizontal = EDGE, vertical = 24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        // one column of groups on a phone, side by side on a tablet
+        LazyVerticalStaggeredGrid(StaggeredGridCells.Adaptive(340.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            items(groups, key = { it.first.name }) { (group, tools) ->
+                Column {
+                    SectionLabel(tr(group.name))
+                    Group {
+                        for (tool in tools) {
+                            val hint = if (!tool.standalone && doc == null) tr("Opens a PDF first") else null
+                            ListRow(
+                                tool.icon, tr(tool.title), tr(tool.detail),
+                                Modifier.semantics { if (hint != null) onClick(label = hint, action = null) },
+                            ) { onTool(tool) }
+                        }
+                    }
                 }
             }
-            for ((group, tools) in groups) {
-                item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel(tr(group.name), Modifier.padding(top = 8.dp)) }
-                items(tools, key = { group.name + it.title }) { tool -> ToolCard(tool, needsDoc = !tool.standalone && doc == null) { onTool(tool) } }
-            }
         }
-    }
-}
-
-@Composable
-private fun ToolCard(tool: HubTool, needsDoc: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .height(124.dp)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
-                Lc(tool.icon, null, tint = MaterialTheme.colorScheme.primary, size = 20.dp)
-            }
-            Spacer(Modifier.weight(1f))
-            if (needsDoc) Lc(R.drawable.lc_folder_open, tr("Opens a PDF first"), tint = Inkleaf.colors.muted, size = 16.dp)
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(tr(tool.title), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(tr(tool.detail), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

@@ -1254,6 +1254,105 @@ img.save(sys.argv[1], quality=90)
   await quit(app, win);
 }
 
+/** Scan to PDF with a camera: finds the page, outlines it and takes it by itself, once each. */
+async function liveScanTest() {
+  console.log('\nScanning with the camera: pages are found and taken by themselves');
+  // what the camera sees: an empty desk, a page with a red square, the desk, a page with a blue one
+  const camera = path.join(out, 'desk.mjpeg');
+  py(`
+import io, random, sys
+from PIL import Image, ImageDraw, ImageFilter
+random.seed(4)
+W, H = 640, 480
+desk = Image.new('RGB', (W, H), (214, 210, 202))
+d = ImageDraw.Draw(desk)
+for x in range(0, W, 110): d.line([(x, 0), (x + 14, H)], fill=(170, 164, 154), width=2)
+def page(colour, angle):
+    sheet = Image.new('RGB', (520, 736), (250, 250, 248))
+    p = ImageDraw.Draw(sheet)
+    for y in range(80, 660, 34): p.rectangle([50, y, 470 - (y * 7) % 130, y + 9], fill=(60, 60, 60))
+    p.rectangle([180, 260, 340, 420], fill=colour)
+    mask = Image.new('L', sheet.size, 255)
+    k = dict(expand=True, resample=Image.BICUBIC)
+    sheet, mask = sheet.rotate(angle, **k), mask.rotate(angle, **k)
+    size = (int(sheet.width * 0.55), int(sheet.height * 0.55))
+    return sheet.resize(size, Image.LANCZOS), mask.resize(size, Image.LANCZOS)
+def frame(what, n):
+    im = desk.copy()
+    if what:
+        # a hand is never quite still
+        at = ((W - what[0].width) // 2 + random.randint(-1, 1), (H - what[0].height) // 2 + random.randint(-1, 1))
+        im.paste(what[0], at, what[1])
+    b = io.BytesIO()
+    im.filter(ImageFilter.GaussianBlur(0.7)).save(b, 'JPEG', quality=88)
+    return b.getvalue()
+red, blue = page((200, 30, 30), 7), page((30, 50, 200), -9)
+with open(sys.argv[1], 'wb') as f:
+    for what, frames in ((None, 40), (red, 150), (None, 40), (blue, 150)):
+        for n in range(frames): f.write(frame(what, n))
+`, camera);
+  const { app, win, errors } = await launch(null, { args: ['--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${camera}`] });
+  await win.evaluate(() => { void window.__inkleaf.run('scan-to-pdf'); });
+  await win.waitForSelector('.scan');
+  await win.click('.scan button:has-text("Use camera")');
+  await win.waitForSelector('.scan-outline');
+  check('taking the picture by itself is on to begin with, and can be switched off', await win.isChecked('.scan-auto-box'));
+  // the outline is drawn round the page while it's in view
+  const drawn = await win.waitForFunction(() => {
+    const c = document.querySelector('.scan-outline');
+    if (!c?.width) return false;
+    const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+    let n = 0;
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 150) n++;
+    return n > 500;
+  }, null, { timeout: 20000 }).then(() => true, () => false);
+  check('the page is outlined in the camera’s picture', drawn);
+  if (shots) {
+    await win.screenshot({ path: path.join(shots, 'scan-live.png') });
+    await win.setViewportSize({ width: 400, height: 860 });
+    await win.waitForTimeout(400);
+    await win.screenshot({ path: path.join(shots, 'scan-live-narrow.png') });
+    await win.setViewportSize({ width: 1280, height: 860 });
+  }
+  await win.waitForFunction(() => document.querySelectorAll('.scan-thumb').length >= 1, null, { timeout: 20000 });
+  check('and it says to put the next page in view', /next page/.test(await win.textContent('.scan-hint')), await win.textContent('.scan-hint'));
+  await win.waitForFunction(() => document.querySelectorAll('.scan-thumb').length >= 2, null, { timeout: 30000 });
+  // off: the page is still found, but nothing is taken without the button
+  await win.uncheck('.scan-auto-box');
+  await win.waitForTimeout(300);
+  const had = await win.locator('.scan-thumb').count();
+  await win.waitForFunction(() => /Page found/.test(document.querySelector('.scan-hint')?.textContent ?? ''), null, { timeout: 20000 });
+  await win.waitForTimeout(1500);
+  check('switched off, it waits for the button', (await win.locator('.scan-thumb').count()) === had, `${had}`);
+  await win.waitForFunction(() => /Page found/.test(document.querySelector('.scan-hint')?.textContent ?? ''), null, { timeout: 20000 });
+  await win.click('.scan button:has-text("Take picture")');
+  await win.waitForFunction((n) => document.querySelectorAll('.scan-thumb').length === n + 1, had, { timeout: 10000 });
+  await modalButton(win, 'Make PDF');
+  await win.waitForFunction(() => window.__inkleaf.tabCount() === 1, null, { timeout: 30000 });
+  await waitForPages(win);
+  const file = path.join(out, 'live-scan.pdf');
+  await save(win, file);
+  // each page is cut to the paper: its corners are paper, and its square sits where it was printed
+  const pages = JSON.parse(py(`
+import glob, json, subprocess, sys
+from PIL import Image
+base = sys.argv[1][:-4]
+subprocess.run(['pdftoppm', '-r', '40', '-png', sys.argv[1], base], check=True)
+found = []
+for name in sorted(glob.glob(base + '-*.png')):
+    im = Image.open(name).convert('RGB')
+    w, h = im.size
+    r, g, b = im.getpixel((w // 2, int(h * 340 / 736)))
+    corners = [im.getpixel((int(w * x), int(h * y))) for x in (0.03, 0.97) for y in (0.03, 0.97)]
+    found.append({'square': 'red' if r > b + 60 else 'blue' if b > r + 60 else 'none', 'paper': all(min(c) > 225 for c in corners), 'shape': round(h / w, 2)})
+print(json.dumps(found))
+`, file));
+  check('each page is taken once, in order: the red one, then the blue one', pages[0]?.square === 'red' && pages[1]?.square === 'blue', JSON.stringify(pages));
+  check('cut to the paper and straightened', pages.every((p) => p.paper && Math.abs(p.shape - 736 / 520) < 0.05), JSON.stringify(pages));
+  check('no errors in the renderer', errors.length === 0, errors.join('\n      '));
+  await quit(app, win);
+}
+
 async function languagesTest() {
   console.log('\nWriting every script, language packs, translation over the page');
   const { app, win, errors } = await launch(null, { env: { INKLEAF_AI_MOCK: '1' } });
@@ -2386,6 +2485,201 @@ async function ownMarksTest() {
   const merged1 = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => a.type !== 'other' && a.type !== 'note').length; });
   check('marks another app has merged into the page aren’t read back (so never shown twice)', merged1 === 0, String(merged1));
   await quit(app, win);
+}
+
+/** Issue #68: edits that lost something else on the page, refused to save, or showed a saved mark twice. */
+async function savedEditsTest() {
+  console.log('\nEditing and saving keeps everything else as it was (#68)');
+  const file = path.join(fixtures, 'saved-edits.pdf');
+  const kinds = (f) => py(`
+import sys, pikepdf
+pdf = pikepdf.open(sys.argv[1])
+print(','.join(sorted(str(a.Subtype)[1:] for a in pdf.pages[0].get('/Annots', []))))
+`, f);
+  /** The colour of a spot on page 1 of a saved file, as "r,g,b". */
+  const colourIn = (f, x, y) => {
+    const png = path.join(out, 'spot');
+    execFileSync('pdftoppm', ['-r', '72', '-l', '1', '-png', '-singlefile', f, png]);
+    return py(`
+import sys
+from PIL import Image
+print(','.join(map(str, Image.open(sys.argv[1]).convert('RGB').getpixel((int(sys.argv[2]), 842 - int(sys.argv[3]))))))
+`, `${png}.png`, String(x), String(y));
+  };
+  /** The same on screen. */
+  const colourAt = async (win, x, y) => {
+    const p = await at(win, 0, x, y);
+    await win.waitForTimeout(300);
+    const png = path.join(out, 'spot-screen.png');
+    await win.screenshot({ path: png, clip: { x: Math.round(p.x), y: Math.round(p.y), width: 2, height: 2 } });
+    return py(`
+import sys
+from PIL import Image
+print(','.join(map(str, Image.open(sys.argv[1]).convert('RGB').getpixel((0, 0)))))
+`, png);
+  };
+  const near = (a, b) => a.split(',').every((v, i) => Math.abs(Number(v) - Number(b.split(',')[i])) <= 6);
+
+  // one word changed in a line with a link, a field, a comment and a highlight over it
+  let { app, win, errors } = await launch(file);
+  await waitForPages(win);
+  const before = kinds(file);
+  await win.click('[data-tool="edit-text"]');
+  let p = await at(win, 0, 82, 764);
+  await win.mouse.move(p.x, p.y);
+  await win.waitForTimeout(150);
+  await win.mouse.click(p.x, p.y);
+  await win.waitForSelector('.text-editor');
+  await win.waitForFunction(() => { const d = window.__inkleaf.getDoc(); return !!d.annots(d.pages[0].id).find((a) => a.type === 'replace')?.family; }, null, { timeout: 5000 }).catch(() => {});
+  // Ctrl+B on a keyboard that types another alphabet
+  const bold = () => win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).find((a) => a.type === 'replace').bold; });
+  const press = (key) => win.evaluate((k) => {
+    document.querySelector('.text-editor').dispatchEvent(new KeyboardEvent('keydown', { key: k, code: 'KeyB', ctrlKey: true, bubbles: true, cancelable: true }));
+  }, key);
+  await press('لا');
+  const arabic = await bold();
+  await press('и');
+  check('Ctrl+B works on an Arabic and a Russian keyboard', arabic === true && (await bold()) === false);
+  // but a keyboard that only has its Latin letters in other places goes by the
+  // letter: this is Ctrl+B on a Dvorak keyboard, where B is typed with the N key
+  await win.evaluate(() => {
+    document.querySelector('.text-editor').dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyN', ctrlKey: true, bubbles: true, cancelable: true }));
+  });
+  const dvorak = await bold();
+  await press('b');
+  check('and goes by the letter on a keyboard that has it somewhere else', dvorak === true && (await bold()) === false);
+  const line = await win.inputValue('.text-editor');
+  await win.fill('.text-editor', line.replace('due', 'paid'));
+  await win.keyboard.press('Escape');
+  const edited = path.join(out, 'saved-edits-text.pdf');
+  await save(win, edited);
+  check('the word is changed in the file', /Total paid from the hotel/.test(text(edited)) && !/due/.test(text(edited)), text(edited).trim());
+  check('and the link, field, comment and highlight over it are still there', kinds(edited) === before && before === 'Highlight,Link,Text,Widget', `${before} -> ${kinds(edited)}`);
+  // "p" isn't among the letters this file's font came with; the others keep their font
+  const fonts = py(`
+import sys, pypdf
+seen = {}
+def visit(text, cm, tm, font, size):
+    if text.strip() and font: seen.setdefault(font['/BaseFont'], '')
+    if text.strip() and font: seen[font['/BaseFont']] += text.strip()
+pypdf.PdfReader(sys.argv[1]).pages[0].extract_text(visitor_text=visit)
+print(';'.join(k + '=' + v for k, v in seen.items()))
+`, edited);
+  check('the words left alone keep the file’s own font', /DejaVuSerif[^;]*=[^;]*hotel/.test(fonts), fonts);
+  // a redaction box still takes all of it
+  await win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    d.addAnnot(d.pages[0].id, { id: 'gone', type: 'redact', x: 60, y: 750, w: 300, h: 30, color: '#000000' });
+    d.commit();
+  });
+  const redacted = path.join(out, 'saved-edits-redacted.pdf');
+  await save(win, redacted);
+  check('a redaction still takes out the words and everything over them', kinds(redacted) === '' && !/Total|hotel/.test(text(redacted)), kinds(redacted));
+  check('no errors', errors.length === 0, errors.join('\n'));
+  await quit(app, win);
+
+  // stamps dated the way computers in other languages write dates
+  ({ app, win, errors } = await launch(file));
+  await waitForPages(win);
+  for (const locale of ['ar-EG', 'hi-IN', 'ru-RU', 'th-TH']) {
+    const stamped = path.join(out, `saved-edits-stamp-${locale}.pdf`);
+    const date = await win.evaluate((l) => {
+      const d = window.__inkleaf.getDoc();
+      const id = d.pages[0].id;
+      for (const a of [...d.annots(id)]) if (a.type === 'stamp') d.removeAnnot(id, a.id);
+      const date = new Date(2026, 11, 25).toLocaleDateString(l, { day: 'numeric', month: 'short', year: 'numeric' });
+      d.addAnnot(id, { id: `stamp-${l}`, type: 'stamp', x: 60, y: 100, w: 200, h: 60, label: 'PAID', color: '#1f8a5b', date, angle: 0 });
+      d.commit();
+      return date;
+    }, locale);
+    const failed = await save(win, stamped).then(() => '', (e) => String(e));
+    // letters without joining or combining, which every reader copies back the same
+    const word = locale === 'ru-RU' ? 'дек' : 'PAID';
+    check(`a stamp dated “${date}” saves`, !failed && text(stamped).includes(word) && text(stamped).includes('PAID'), failed || text(stamped).trim());
+  }
+
+  // see-through marks look the same after reopening, and a moved one leaves nothing behind
+  await win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    const id = d.pages[0].id;
+    for (const a of [...d.annots(id)]) if (a.type === 'stamp') d.removeAnnot(id, a.id);
+    d.addAnnot(id, { id: 'h1', type: 'markup', kind: 'highlight', color: '#80c0ff', x: 90, y: 550, w: 200, h: 20, lines: [{ x: 90, y: 550, w: 200, h: 20 }], angle: 0 });
+    d.addAnnot(id, { id: 'i1', type: 'ink', points: [[100, 300], [300, 300]], color: '#ff0000', width: 20, opacity: 0.25 });
+    d.addAnnot(id, { id: 'r1', type: 'rect', x: 400, y: 250, w: 60, h: 40, color: '#0000ff', width: 6, fill: null });
+    d.commit();
+  });
+  const drawn = [await colourAt(win, 200, 560), await colourAt(win, 200, 300)];
+  const marked = path.join(out, 'saved-edits-marks.pdf');
+  await save(win, marked);
+  check('no errors', errors.length === 0, errors.join('\n'));
+  await quit(app, win);
+  ({ app, win, errors } = await launch(marked));
+  await waitForPages(win);
+  await win.waitForFunction(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).some((a) => a.type === 'ink'); }, null, { timeout: 8000 });
+  await win.waitForTimeout(800);
+  const again = [await colourAt(win, 200, 560), await colourAt(win, 200, 300)];
+  check('a highlight and a 25% pen are no darker after reopening', near(drawn[0], again[0]) && near(drawn[1], again[1]), `${drawn.join(' ')} -> ${again.join(' ')}`);
+  await win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    const id = d.pages[0].id;
+    d.updateAnnot(id, { ...d.annots(id).find((a) => a.type === 'rect'), y: 180 });
+    d.commit();
+  });
+  await win.waitForTimeout(800);
+  check('a mark moved after reopening leaves nothing where it was', await colourAt(win, 430, 290) === '255,255,255', await colourAt(win, 430, 290));
+  // twice more through saving: nothing is lost on the way
+  const twice = path.join(out, 'saved-edits-marks-2.pdf');
+  await save(win, twice);
+  check('no errors', errors.length === 0, errors.join('\n'));
+  await quit(app, win);
+  ({ app, win, errors } = await launch(twice));
+  await waitForPages(win);
+  await win.waitForFunction(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).some((a) => a.type === 'ink'); }, null, { timeout: 8000 }).catch(() => {});
+  const left = await win.evaluate(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).filter((a) => ['markup', 'ink', 'rect'].includes(a.type)).length; });
+  check('and every mark is still there after a second save', left === 3, String(left));
+  await quit(app, win);
+
+  // a picture that was picked up to move, then deleted with Edit object
+  ({ app, win, errors } = await launch(file));
+  await waitForPages(win);
+  await win.evaluate(() => {
+    const { getDoc, editor } = window.__inkleaf;
+    const d = getDoc();
+    const id = d.pages[0].id;
+    const box = { x: 300, y: 400, w: 80, h: 80 };
+    const at = { ...box, y: 200 };
+    d.addAnnot(id, { id: 'moved', type: 'image', ...at, angle: 0, assetId: 'none', native: box });
+    editor.objectSelection = { pageId: id, box, kind: 'image' };
+    editor.deleteObject();
+  });
+  check('deleting a picture takes its move with it', await win.evaluate(() => {
+    const d = window.__inkleaf.getDoc();
+    return !d.annots(d.pages[0].id).some((a) => a.id === 'moved');
+  }));
+  const without = path.join(out, 'saved-edits-picture-gone.pdf');
+  await save(win, without);
+  check('and the picture is out of the file', colourIn(without, 340, 440) === '255,255,255' && colourIn(without, 340, 240) === '255,255,255', colourIn(without, 340, 440));
+  await quit(app, win);
+
+  // pictures written straight into the page, or drawn twice in one place
+  for (const [name, x] of [['a picture written into the page itself', 140], ['a picture the page draws twice', 340]]) {
+    ({ app, win, errors } = await launch(file));
+    await waitForPages(win);
+    await win.click('#rail [data-tool="select"]');
+    p = await at(win, 0, x, 440);
+    await win.mouse.click(p.x, p.y);
+    await win.waitForFunction(() => { const d = window.__inkleaf.getDoc(); return d.annots(d.pages[0].id).some((a) => a.type === 'image'); }, null, { timeout: 5000 });
+    const from = await at(win, 0, x, 440);
+    const to = await pos(win, 0, x, 300);
+    await drag(win, from, to);
+    await win.waitForTimeout(300);
+    const moved = path.join(out, `saved-edits-picture-${x}.pdf`);
+    const failed = await save(win, moved).then(() => '', (e) => String(e));
+    check(`${name} can be moved and saved`, !failed && near(colourIn(moved, x, 300), '200,40,40'), failed || colourIn(moved, x, 300));
+    check('and nothing of it stays behind', !failed && colourIn(moved, x, 440) === '255,255,255', failed || colourIn(moved, x, 440));
+    check('no errors', errors.length === 0, errors.join('\n'));
+    await quit(app, win);
+  }
 }
 
 /** Other apps' marks: picked up, deletable, gone from the saved file (issue #42). */
@@ -6877,7 +7171,7 @@ async function pageToolsTest() {
 // ONLY=fonts (or editing, forms, protected, v2, ocr, pagedelete, editstyle, readonly, thumbanchor, extractsplit, noop, findpages, findreplace, findcjk, readingplace, placeinpage, selectacross, openmany, taborder, textwrap, shortcuts, handwriting, picturewatermark, bookmarkbuttons, preparetosend, foldersearch, batchsteps, links, shapes, scaninsert, recoveryrace) runs just that part
 const only = process.env.ONLY;
 for (const [name, test] of Object.entries({
-  imagemove: imageMoveTest, objecttool: objectToolTest, picredraw: pictureRedrawTest, pagetools: pageToolsTest, rotatebm: rotateAndBookmarkTest,
+  imagemove: imageMoveTest, objecttool: objectToolTest, picredraw: pictureRedrawTest, pagetools: pageToolsTest, rotatebm: rotateAndBookmarkTest, savededits: savedEditsTest, livescan: liveScanTest,
   editing: editingTest, forms: formTest, protected: protectedTest, fonts: fontTest, v2: v2Test, ocr: ocrAndCompressTest, autosave: autosaveTest, convert: convertTest, tools: moreToolsTest, languages: languagesTest, ui: uiLanguageTest, ai: aiProvidersTest, link: linkTest, enhance: enhanceTest, defaultapp: defaultAppTest, share: shareTest, rail: railTest, selecttext: selectTextTest, builtin: builtinAiTest, scanner: scannerTest, desktop: desktopTest, ribbon: ribbonTest, pagedelete: pageDeleteTest, editstyle: editStyleTest, readonly: readOnlyFolderTest, thumbanchor: thumbAnchorTest, extractsplit: extractSplitCleanUpTest, pageleak: excludedPageLeakTest, redactleak: redactionLeakTest, narrowpanel: narrowPanelTest, imageangle: imageAngleTest, community: communityAndInstallerTest, getstarted: getStartedTest, textmarks: textMarkTest, bookmarklist: bookmarkListTest, paste: pastePictureTest, ownmarks: ownMarksTest, repeatmark: repeatMarkTest, toner: tonerTest, printlayout: printLayoutTest, repeatedparts: repeatedPartsTest, othermarks: otherMarksTest, xfa: xfaTest, xfadata: xfaDataTest, xfascripts: xfaScriptsTest, xfaflow: xfaFlowTest, realforms: realFormsTest, signatures: signaturesTest, storeprompt: storePromptTest, hybrid: hybridFormTest, pdf20: pdf20Test, pdf20samples: pdf20SamplesTest, noop: noopPageEditTest, findpages: findAfterPageChangeTest, findreplace: findReplaceTest, findcjk: findCjkTest, readingplace: readingPlaceTest, placeinpage: placeInPageTest, selectacross: selectAcrossTest, openmany: openManyTest, taborder: tabOrderTest, textwrap: textBoxWrapTest, shortcuts: shortcutsTest, handwriting: handwritingTest, picturewatermark: pictureWatermarkTest, bookmarkbuttons: bookmarkButtonsTest, preparetosend: prepareToSendTest, foldersearch: folderSearchTest, batchsteps: batchStepsTest, links: linksTest, shapes: shapesTest, scaninsert: scanInsertFailTest, recoveryrace: recoveryRaceTest,
 })) {
   if (!only || only.split(',').includes(name)) await test();

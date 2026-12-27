@@ -2,20 +2,22 @@
 // Scan to PDF: scan pages on a scanner or all-in-one printer, take pictures
 // of paper with a webcam, or pick photos from a phone; straighten each page
 // from its four corners, clean it up so it looks scanned rather than
-// photographed, and make a PDF (or add the pages to the open one).
+// photographed, and make a PDF (or add the pages to the open one). With the
+// camera on, the page is outlined as it's found and taken by itself once it's
+// held still (page-finder.ts).
 
 import { t } from '../shared/i18n';
 import { embeddable } from './tools';
 import { h, icon, modal, toast } from './ui';
+import { FIND_SIZE, findQuad, looksOf, PageFollower, sharpen, type Pt, type Quad } from './page-finder';
 
 type Mode = 'original' | 'document' | 'bw';
-type Pt = { x: number; y: number };
 
 interface ScanPage {
   id: number;
   source: ImageBitmap;
   /** Corners in source pixels: top-left, top-right, bottom-right, bottom-left. */
-  corners: [Pt, Pt, Pt, Pt];
+  corners: Quad;
   mode: Mode;
   /** Quarter turns applied after straightening. */
   turns: number;
@@ -31,64 +33,42 @@ let nextId = 1;
 
 // --- finding the page -------------------------------------------------------------------
 
+const wholeOf = (w: number, hgt: number): Quad => [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: hgt }, { x: 0, y: hgt }];
+const scaled = (q: Quad, k: number) => q.map((p) => ({ x: p.x * k, y: p.y * k })) as Quad;
+
+/** A small copy of a picture to look for the page in. */
+function smallCopy(source: ImageBitmap | HTMLVideoElement, width: number, height: number, longest: number, canvas = new OffscreenCanvas(1, 1)) {
+  const scale = Math.min(1, longest / Math.max(width, height));
+  const w = Math.max(8, Math.round(width * scale)), hgt = Math.max(8, Math.round(height * scale));
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== hgt) canvas.height = hgt;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  ctx.imageSmoothingQuality = 'medium';
+  ctx.drawImage(source, 0, 0, w, hgt);
+  return { data: ctx.getImageData(0, 0, w, hgt).data, w, h: hgt, scale };
+}
+
 /**
- * Guesses where the sheet of paper is: paper is usually the big, bright
- * thing in the photo. Brightness is split into light and dark with Otsu's
- * method, then the corners are the light pixels furthest out along each
- * diagonal. When nothing convincing turns up, the whole photo is used.
+ * Where the page is in a photo. `hint` is where the camera's outline had it a
+ * moment ago. When nothing looks like a page, the whole photo is used.
  */
-export function findPage(bitmap: ImageBitmap): [Pt, Pt, Pt, Pt] {
-  const whole: [Pt, Pt, Pt, Pt] = [{ x: 0, y: 0 }, { x: bitmap.width, y: 0 }, { x: bitmap.width, y: bitmap.height }, { x: 0, y: bitmap.height }];
-  const scale = Math.min(1, 320 / Math.max(bitmap.width, bitmap.height));
-  const w = Math.max(1, Math.round(bitmap.width * scale)), hgt = Math.max(1, Math.round(bitmap.height * scale));
-  const canvas = new OffscreenCanvas(w, hgt);
-  const ctx = canvas.getContext('2d')!;
-  ctx.drawImage(bitmap, 0, 0, w, hgt);
-  const { data } = ctx.getImageData(0, 0, w, hgt);
-  const lum = new Uint8Array(w * hgt);
-  const hist = new Array(256).fill(0);
-  for (let i = 0; i < lum.length; i++) {
-    lum[i] = (data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114) | 0;
-    hist[lum[i]]++;
-  }
-  // Otsu
-  let sum = 0;
-  for (let i = 0; i < 256; i++) sum += i * hist[i];
-  let sumB = 0, wB = 0, best = 0, threshold = 128;
-  for (let t = 0; t < 256; t++) {
-    wB += hist[t];
-    if (!wB) continue;
-    const wF = lum.length - wB;
-    if (!wF) break;
-    sumB += t * hist[t];
-    const between = wB * wF * (sumB / wB - (sum - sumB) / wF) ** 2;
-    if (between > best) [best, threshold] = [between, t];
-  }
-  let light = 0;
-  const tl = { s: Infinity, x: 0, y: 0 }, tr = { s: -Infinity, x: 0, y: 0 }, br = { s: -Infinity, x: 0, y: 0 }, bl = { s: Infinity, x: 0, y: 0 };
-  for (let y = 0; y < hgt; y++) {
-    for (let x = 0; x < w; x++) {
-      if (lum[y * w + x] <= threshold) continue;
-      light++;
-      if (x + y < tl.s) Object.assign(tl, { s: x + y, x, y });
-      if (x + y > br.s) Object.assign(br, { s: x + y, x, y });
-      if (x - y > tr.s) Object.assign(tr, { s: x - y, x, y });
-      if (x - y < bl.s) Object.assign(bl, { s: x - y, x, y });
-    }
-  }
-  const share = light / lum.length;
-  // a page that fills almost everything, or hardly anything, isn't a find
-  if (share < 0.15 || share > 0.93) return whole;
-  const quad = [tl, tr, br, bl].map((p) => ({ x: p.x / scale, y: p.y / scale })) as [Pt, Pt, Pt, Pt];
-  const area = Math.abs(quad.reduce((a, p, i) => { const q = quad[(i + 1) % 4]; return a + p.x * q.y - q.x * p.y; }, 0)) / 2;
-  if (area < bitmap.width * bitmap.height * 0.12) return whole;
-  return quad;
+export function findPage(bitmap: ImageBitmap, hint?: Quad | null): Quad {
+  const { width, height } = bitmap;
+  const small = smallCopy(bitmap, width, height, FIND_SIZE);
+  const found = findQuad(small.data, small.w, small.h);
+  const rough = found ? scaled(found, 1 / small.scale) : hint;
+  if (!rough) return wholeOf(width, height);
+  // again on a bigger copy, so the corners are exact
+  const big = smallCopy(bitmap, width, height, 1024);
+  const near = Math.ceil((big.scale / small.scale) * 1.5);
+  const exact = scaled(sharpen(big.data, big.w, big.h, scaled(rough, big.scale), near), 1 / big.scale);
+  return exact.map((p) => ({ x: Math.max(0, Math.min(width, p.x)), y: Math.max(0, Math.min(height, p.y)) })) as Quad;
 }
 
 // --- straightening ------------------------------------------------------------------------
 
 /** The homography taking the unit square to the quad (Heckbert's method). */
-function squareToQuad([p0, p1, p2, p3]: [Pt, Pt, Pt, Pt]) {
+function squareToQuad([p0, p1, p2, p3]: Quad) {
   const dx1 = p1.x - p2.x, dx2 = p3.x - p2.x, dy1 = p1.y - p2.y, dy2 = p3.y - p2.y;
   const sx = p0.x - p1.x + p2.x - p3.x, sy = p0.y - p1.y + p2.y - p3.y;
   let g = 0, hh = 0;
@@ -317,8 +297,10 @@ function loadStored(): Stored {
   }
 }
 
+const AUTO_KEY = 'inkleaf.scan-auto';
+
 /** The part of a scan that's the chosen paper size, from the glass's top corner where paper goes. */
-function paperCorners(s: ScannerSettings, bitmap: ImageBitmap, dpi: number): [Pt, Pt, Pt, Pt] {
+function paperCorners(s: ScannerSettings, bitmap: ImageBitmap, dpi: number): Quad {
   let w = bitmap.width, hgt = bitmap.height;
   const mm = s.size === 'custom'
     ? [s.width, s.height].map((v) => (s.unit === 'in' ? v * 25.4 : v))
@@ -345,6 +327,23 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
   const video = h('video', { class: 'scan-video', autoplay: true, muted: true, playsinline: true }) as HTMLVideoElement;
   const editCanvas = h('canvas', { class: 'scan-canvas' }) as HTMLCanvasElement;
   const stage = h('div', { class: 'scan-stage' }, h('div', { class: 'scan-empty' }, icon('scan-line'), h('p', {}, t('Point your camera at a page, or add photos you’ve already taken.'))));
+  // the outline over the camera's picture, and what to do next
+  const outline = h('canvas', { class: 'scan-outline', 'aria-hidden': 'true' }) as HTMLCanvasElement;
+  const hint = h('p', { class: 'scan-hint', role: 'status' });
+  const auto = h('input', { type: 'checkbox', class: 'scan-auto-box' }) as HTMLInputElement;
+  const autoRow = h('label', { class: 'check scan-auto', hidden: true }, auto, h('span', {}, t('Take the picture by itself when the page is held still')));
+  try {
+    auto.checked = localStorage.getItem(AUTO_KEY) !== 'off';
+  } catch {
+    auto.checked = true;
+  }
+  auto.addEventListener('change', () => {
+    try {
+      localStorage.setItem(AUTO_KEY, auto.checked ? 'on' : 'off');
+    } catch {
+      // only a convenience
+    }
+  });
   const strip = h('div', { class: 'scan-strip' });
   const count = h('span', { class: 'scan-count' }, t('No pages yet'));
 
@@ -483,8 +482,85 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
   const stopCamera = () => {
     stream?.getTracks().forEach((t) => t.stop());
     stream = null;
+    clearTimeout(lookTimer);
     captureBtn.hidden = true;
+    autoRow.hidden = true;
     cameraBtn.hidden = false;
+  };
+
+  // --- the camera: find the page, outline it, take it when it's still ---
+  let lookTimer = 0;
+  let follower = new PageFollower();
+  let taking = false;
+  /** Where the page is now, in the video's own pixels. */
+  let inView: Quad | null = null;
+  const lookCanvas = new OffscreenCanvas(1, 1);
+
+  const drawOutline = (quad: Quad | null, steady: number, taken: boolean) => {
+    const dpr = window.devicePixelRatio || 1;
+    const { offsetLeft: left, offsetTop: top, offsetWidth: w, offsetHeight: hgt } = video;
+    Object.assign(outline.style, { left: `${left}px`, top: `${top}px`, width: `${w}px`, height: `${hgt}px` });
+    outline.width = Math.round(w * dpr);
+    outline.height = Math.round(hgt * dpr);
+    if (!quad || !video.videoWidth) return;
+    const ctx = outline.getContext('2d')!;
+    const k = outline.width / video.videoWidth;
+    const pts = scaled(quad, k);
+    ctx.beginPath();
+    pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.closePath();
+    ctx.lineJoin = 'round';
+    if (!taken) {
+      ctx.fillStyle = `rgba(147, 230, 193, ${0.12 + steady * 0.25})`;
+      ctx.fill();
+    }
+    // a dark line under the light one, so it shows on white paper too
+    for (const [width, colour] of [[6, 'rgba(10, 40, 28, 0.7)'], [3, taken ? '#ffffff' : '#93e6c1']] as const) {
+      ctx.lineWidth = width * dpr;
+      ctx.strokeStyle = colour;
+      ctx.stroke();
+    }
+  };
+
+  const say = (text: string) => {
+    // only when it changes, or a screen reader would repeat it all day
+    if (hint.textContent !== text) hint.textContent = text;
+  };
+
+  const look = () => {
+    if (!stream) return;
+    const began = performance.now();
+    if (video.videoWidth && !document.hidden && !taking) {
+      const small = smallCopy(video, video.videoWidth, video.videoHeight, FIND_SIZE, lookCanvas);
+      const found = findQuad(small.data, small.w, small.h);
+      const seen = follower.see(found, found && looksOf(small.data, small.w, small.h, found), Math.max(small.w, small.h), began);
+      inView = seen.quad && scaled(seen.quad, 1 / small.scale);
+      drawOutline(inView, auto.checked ? seen.steady : 0, seen.taken);
+      if (seen.taken) say(t('Got it. Put the next page in view.'));
+      else if (!seen.quad) say(t('Point the camera at a page.'));
+      else if (auto.checked) say(t('Hold still…'));
+      else say(t('Page found. Press Take picture.'));
+      if (auto.checked && seen.steady >= 1) void takePicture();
+    }
+    // slower phones look less often, so the picture never stutters
+    lookTimer = window.setTimeout(look, Math.max(50, Math.min(300, (performance.now() - began) * 1.5)));
+  };
+
+  const takePicture = async () => {
+    if (!stream || !video.videoWidth || taking) return;
+    taking = true;
+    try {
+      const at = inView;
+      const bitmap = await createImageBitmap(video);
+      follower.took();
+      say(t('Got it. Put the next page in view.'));
+      stage.classList.add('flash');
+      setTimeout(() => stage.classList.remove('flash'), 180);
+      await addBitmap(bitmap, { corners: findPage(bitmap, at) });
+      // the camera stays on for the next page; the strip shows what was taken
+    } finally {
+      taking = false;
+    }
   };
 
   const findScanners = async () => {
@@ -661,7 +737,7 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
   }
 
   const addBitmap = async (bitmap: ImageBitmap, from?: Partial<ScanPage>) => {
-    const p: ScanPage = { id: nextId++, source: bitmap, corners: findPage(bitmap), mode: (mode.value as Mode) || 'document', turns: 0, brightness: 0, contrast: 0, thumb: '', ...from };
+    const p: ScanPage = { id: nextId++, source: bitmap, corners: from?.corners ?? findPage(bitmap), mode: (mode.value as Mode) || 'document', turns: 0, brightness: 0, contrast: 0, thumb: '', ...from };
     pages.push(p);
     await updateThumb(p);
     return p;
@@ -680,19 +756,19 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
     scannerBar.hidden = true;
     scannerBtn.hidden = !hasScanner;
     video.srcObject = stream;
-    stage.replaceChildren(video);
+    stage.replaceChildren(video, outline, hint);
     cameraBtn.hidden = true;
     captureBtn.hidden = false;
+    autoRow.hidden = false;
+    follower = new PageFollower();
+    inView = null;
+    hint.textContent = '';
+    drawOutline(null, 0, false);
     refreshStrip();
+    clearTimeout(lookTimer);
+    look();
   });
-  captureBtn.addEventListener('click', async () => {
-    if (!stream || !video.videoWidth) return;
-    const bitmap = await createImageBitmap(video);
-    stage.classList.add('flash');
-    setTimeout(() => stage.classList.remove('flash'), 180);
-    await addBitmap(bitmap);
-    // the camera stays on for the next page; the strip shows what was taken
-  });
+  captureBtn.addEventListener('click', () => void takePicture());
   photosBtn.addEventListener('click', async () => {
     const files = await window.inkleaf.pickImages();
     let last: ScanPage | null = null;
@@ -738,6 +814,7 @@ export async function scanDialog(options: { insert?: boolean } = {}): Promise<Sc
     h('div', { class: 'scan-bar' }, scannerBtn, cameraBtn, captureBtn, photosBtn, h('span', { class: 'spacer' }), count),
     scannerBar,
     stage,
+    autoRow,
     pageTools,
     strip,
     h('label', { class: 'check' }, ocr, h('span', {}, t('Recognise the text afterwards, so it can be searched and copied'))),

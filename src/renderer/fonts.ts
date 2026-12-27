@@ -170,8 +170,19 @@ const runCache = new Map<string, TextRun[]>();
 /** Splits a line into runs in visual (left to right) order. */
 export function lineRuns(style: StyleLike, line: string): TextRun[] {
   if (!needsShaping(line)) {
-    const custom = activeFace({ ...style, text: line });
-    return [{ text: line, face: custom?.face ?? null, rtl: false }];
+    const face = chosenFace(style);
+    if (!face || covers(face, line)) return [{ text: line, face, rtl: false }];
+    // A PDF often holds only the letters it uses, so the words typed may need
+    // one its font doesn't have. That letter goes in the standard font and the
+    // rest keep theirs, which is also what the screen shows.
+    const runs: TextRun[] = [];
+    for (const ch of line) {
+      const has = face.coverage?.has(ch.codePointAt(0)!) ? face : null;
+      const last = runs[runs.length - 1];
+      if (last && last.face === has) last.text += ch;
+      else runs.push({ text: ch, face: has, rtl: false });
+    }
+    return runs;
   }
   const chosen = chosenFace(style);
   const key = `${chosen?.key ?? ''}|${style.bold ? 1 : 0}${style.italic ? 1 : 0}|${hanScript()}|${line}`;

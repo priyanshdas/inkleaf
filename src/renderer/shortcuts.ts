@@ -119,10 +119,12 @@ export function keyOf(e: KeyboardEvent): string {
   if (e.shiftKey) mods.push('Shift');
   // with Alt (or on a Mac's Option) the key gives a special letter, and with
   // Shift a digit gives a symbol, so letters and digits are read from where
-  // they are on the keyboard; other keys go by what they type
+  // they are on the keyboard. So are the keys of a layout that types another
+  // alphabet: Ctrl and the key marked B is Ctrl+B on an Arabic or Russian
+  // keyboard too. Other keys go by what they type
   let main = e.key;
   if (/^Digit\d$/.test(e.code) && (e.altKey || e.shiftKey || main.length !== 1)) main = e.code.slice(5);
-  else if (/^Key[A-Z]$/.test(e.code) && (e.altKey || main.length !== 1 || !/\p{L}/u.test(main))) main = e.code.slice(3);
+  else if (/^Key[A-Z]$/.test(e.code) && (e.altKey || main.length !== 1 || !/\p{Script=Latin}/u.test(main))) main = e.code.slice(3);
   if (main === ' ') main = 'Space';
   return normalKey([...mods, main].join('+'));
 }
