@@ -695,6 +695,9 @@ w.write(sys.argv[2])
       });
     };
   });
+  // the caption is written with the sheet, after its pages are ready
+  const waitCaption = (re) => win.waitForFunction((src) => new RegExp(src).test(document.querySelector('.print-sheet-caption')?.textContent ?? ''), re.source, { timeout: 15000 }).then(() => true, () => false);
+
   await win.evaluate(() => { void window.__inkleaf.run('print'); });
   await win.waitForSelector('.print-dialog .print-sheet img', { timeout: 30000 });
   check('print shows a preview of every page', (await win.locator('.print-sheet').count()) === 3);
@@ -2857,6 +2860,9 @@ async function tonerTest() {
     }
     return { toner, dark, colour, src: img.src };
   });
+  // the caption is written with the sheet, after its pages are ready
+  const waitCaption = (re) => win.waitForFunction((src) => new RegExp(src).test(document.querySelector('.print-sheet-caption')?.textContent ?? ''), re.source, { timeout: 15000 }).then(() => true, () => false);
+
   await win.evaluate(() => { void window.__inkleaf.run('print'); });
   await win.waitForSelector('.print-dialog .print-sheet img', { timeout: 30000 });
   check('the preview offers to save toner, off at first', (await win.inputValue('.print-toner')) === 'off');
@@ -2926,6 +2932,9 @@ async function printLayoutTest() {
   const waitSheets = (n) => win.waitForFunction((n) => document.querySelectorAll('.print-laid-out:not([hidden]) .print-sheet canvas').length === 1
     && (document.querySelector('.print-paper-note')?.textContent ?? '').startsWith(`${n} sheet`), n, { timeout: 15000 }).then(() => true, () => false);
 
+  // the caption is written with the sheet, after its pages are ready
+  const waitCaption = (re) => win.waitForFunction((src) => new RegExp(src).test(document.querySelector('.print-sheet-caption')?.textContent ?? ''), re.source, { timeout: 15000 }).then(() => true, () => false);
+
   await win.evaluate(() => { void window.__inkleaf.run('print'); });
   await win.waitForSelector('.print-dialog .print-sheet img', { timeout: 30000 });
   check('the layout starts as usual: each page on its own sheet', (await win.inputValue('.print-per-sheet')) === '1' && await win.locator('.print-laid-out').isHidden());
@@ -2934,6 +2943,10 @@ async function printLayoutTest() {
   check('two pages per sheet puts 3 pages on 2 sheets', await waitSheets(2), await win.textContent('.print-paper-note'));
   check('and says so', /2 sheets/.test(await win.textContent('.print-paper-note')), await win.textContent('.print-paper-note'));
   check('two pages a sheet turn the paper sideways', /landscape/.test(await win.textContent('.print-paper-note')));
+  await win.click('.print-next');
+  check('the arrow steps to the second sheet and says what is on it', await waitCaption(/Sheet 2 of 2 · pages 3/), await win.textContent('.print-sheet-caption'));
+  await win.click('.print-prev');
+  check('and back to the first', await waitCaption(/Sheet 1 of 2 · pages 1–2/), await win.textContent('.print-sheet-caption'));
   if (shots) await win.screenshot({ path: path.join(shots, 'print-2up.png') });
 
   await win.selectOption('.print-per-sheet', '4');
@@ -2941,6 +2954,9 @@ async function printLayoutTest() {
 
   await win.check('.print-booklet');
   check('a booklet of 3 pages takes 2 sides (one left blank)', await waitSheets(2));
+  await win.click('.print-next');
+  check('a booklet steps by side and names the face of the paper', await waitCaption(/Side 2 of 2 · sheet 1, back/), await win.textContent('.print-sheet-caption'));
+  await win.click('.print-prev');
   check('the booklet tip says how to print it', await win.locator('.print-booklet-hint').isVisible());
   check('pages per sheet is off for a booklet', await win.locator('.print-per-sheet').isDisabled());
   if (shots) await win.screenshot({ path: path.join(shots, 'print-booklet.png') });
