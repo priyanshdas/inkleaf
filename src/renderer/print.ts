@@ -13,7 +13,7 @@ import { parseRanges } from './page-tools';
 import { loadPdf } from './pdf';
 import {
   DEFAULT_SETTINGS, PAPER_MM, drawSheet, isPlain, localPaper, planSheets, rememberSettings, rememberedSettings,
-  scaledPages, sheetCaption, usesInches, type PagePicture, type PerSheet, type PrintSettings, type SheetPlan,
+  scaledPages, usesInches, type PagePicture, type PerSheet, type PrintSettings, type SheetPlan,
 } from './print-layout';
 import { rememberedToner, rememberToner, tonerPicture, type TonerMode } from './toner';
 import { h, modal } from './ui';
@@ -286,6 +286,36 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
   };
   let drawing = 0;
   let plan: SheetPlan | null = null;
+  /** The sheet on show: one canvas, drawn again where it is so the pane does not
+   * jump, with what it is made of under it. Made the first time a laid-out job is
+   * drawn, so a plain job's dialog holds nothing but its pages. */
+  let sheetCanvas: HTMLCanvasElement | null = null;
+  let sheetFacts: HTMLElement | null = null;
+  let sheetFigure: HTMLElement | null = null;
+  const sheetOnShow = () => {
+    if (!sheetFigure) {
+      sheetCanvas = h('canvas') as HTMLCanvasElement;
+      sheetFacts = h('p', { class: 'print-facts' });
+      sheetFigure = h('figure', { class: 'print-sheet laid-out', role: 'listitem' }, sheetCanvas, sheetFacts);
+      laidOut.append(sheetFigure);
+    }
+    return { canvas: sheetCanvas!, facts: sheetFacts!, figure: sheetFigure! };
+  };
+
+  /** What the sheet on show is made of: the page's own size and the paper's, in
+   * the units the window is already counting margins in. */
+  const factsLine = (sheet: (number | null)[], paper: SheetPlan['paper']): string => {
+    const page = sheet.find((pg): pg is number => pg !== null) ?? current;
+    const size = sizes[page] ?? { w: 595, h: 842 };
+    const showPt = (pt: number) => (inches() ? Math.round((pt / 72) * 100) / 100 : Math.round((pt / 72) * 25.4 * 10) / 10);
+    const showMm = (mm: number) => (inches() ? Math.round((mm / 25.4) * 100) / 100 : Math.round(mm * 10) / 10);
+    return t('Document: {w} × {h} {unit} · Paper: {pw} × {ph} {unit}', {
+      w: String(showPt(size.w)), h: String(showPt(size.h)),
+      pw: String(showMm(paper.w)), ph: String(showMm(paper.h)),
+      unit: inches() ? t('inches') : t('mm'),
+    });
+  };
+
   const drawPreview = async () => {
     const run = ++drawing;
     const plain = isPlain(settings);
@@ -302,17 +332,22 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
     previewSize.textContent = t('{count, plural, one {# sheet} other {# sheets}} of {paper}, {orientation}', {
       count: plan.sheets.length, paper: p.name, orientation: p.landscape ? t('landscape') : t('portrait'),
     });
-    const figures: HTMLElement[] = [];
-    for (const sheet of plan.sheets) {
-      const pics = new Map<number, PagePicture>();
-      for (const pg of sheet) if (pg !== null) pics.set(pg, await previewPicture(list[pg] ?? urls[pg], pg));
-      if (run !== drawing) return;
-      const canvas = document.createElement('canvas');
-      drawSheet(canvas, plan, sheet, settings, only, PREVIEW_DPI * 2, (pg) => pics.get(pg) ?? null);
-      figures.push(h('figure', { class: 'print-sheet laid-out', role: 'listitem' }, canvas, h('figcaption', {}, sheetCaption(sheet))));
-    }
+    // One sheet, as large as the pane: the first sheet of the job, drawn as the
+    // paper it will print on. Stepping to another sheet is the next change, and
+    // a preview that opened on a sheet other than the one the job starts with
+    // would be one more thing to explain.
+    const onShow = plan.sheets[0];
+    if (!onShow) return;
+    const pics = new Map<number, PagePicture>();
+    for (const pg of onShow) if (pg !== null) pics.set(pg, await previewPicture(list[pg] ?? urls[pg], pg));
     if (run !== drawing) return;
-    laidOut.replaceChildren(...figures);
+    const { canvas, facts, figure } = sheetOnShow();
+    drawSheet(canvas, plan, onShow, settings, only, PREVIEW_DPI * 2, (pg) => pics.get(pg) ?? null);
+    // a sheet with none of its pages being printed is still shown, faded, so the
+    // preview keeps saying what the job will do
+    const printing = new Set(chosen);
+    figure.classList.toggle('skipped', !onShow.some((pg) => pg !== null && printing.has(pg)));
+    facts.textContent = factsLine(onShow, plan.paper);
   };
   let pending = 0;
   const redraw = () => {

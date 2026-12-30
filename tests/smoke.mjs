@@ -2920,15 +2920,18 @@ async function printLayoutTest() {
     await app.evaluate(() => { globalThis.__printed = undefined; });
     return p;
   };
-  const sheets = () => win.locator('.print-laid-out .print-sheet').count();
-  const waitSheets = (n) => win.waitForFunction((n) => document.querySelectorAll('.print-laid-out:not([hidden]) .print-sheet canvas').length === n, n, { timeout: 15000 }).then(() => true, () => false);
+  // the preview draws one sheet, large: the number of sheets the job has is in
+  // the note under the layout, so a step waits for the sheet on show to be drawn
+  // and for the note to count the sheets
+  const waitSheets = (n) => win.waitForFunction((n) => document.querySelectorAll('.print-laid-out:not([hidden]) .print-sheet canvas').length === 1
+    && (document.querySelector('.print-paper-note')?.textContent ?? '').startsWith(`${n} sheet`), n, { timeout: 15000 }).then(() => true, () => false);
 
   await win.evaluate(() => { void window.__inkleaf.run('print'); });
   await win.waitForSelector('.print-dialog .print-sheet img', { timeout: 30000 });
   check('the layout starts as usual: each page on its own sheet', (await win.inputValue('.print-per-sheet')) === '1' && await win.locator('.print-laid-out').isHidden());
 
   await win.selectOption('.print-per-sheet', '2');
-  check('two pages per sheet puts 3 pages on 2 sheets', await waitSheets(2), String(await sheets()));
+  check('two pages per sheet puts 3 pages on 2 sheets', await waitSheets(2), await win.textContent('.print-paper-note'));
   check('and says so', /2 sheets/.test(await win.textContent('.print-paper-note')), await win.textContent('.print-paper-note'));
   check('two pages a sheet turn the paper sideways', /landscape/.test(await win.textContent('.print-paper-note')));
   if (shots) await win.screenshot({ path: path.join(shots, 'print-2up.png') });
