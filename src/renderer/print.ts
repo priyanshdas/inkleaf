@@ -286,6 +286,110 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
   };
   let drawing = 0;
   let plan: SheetPlan | null = null;
+  /** The sheet on show: one canvas, drawn again where it is so the pane does not
+   * jump, with what it is made of under it. Made the first time a laid-out job is
+   * drawn, so a plain job's dialog holds nothing but its pages. */
+  let sheetCanvas: HTMLCanvasElement | null = null;
+  let sheetFacts: HTMLElement | null = null;
+  let sheetFigure: HTMLElement | null = null;
+  const sheetOnShow = () => {
+    if (!sheetFigure) {
+      sheetCanvas = h('canvas') as HTMLCanvasElement;
+      sheetFacts = h('p', { class: 'print-facts' });
+      sheetFigure = h('figure', { class: 'print-sheet laid-out', role: 'listitem' }, sheetCanvas, sheetFacts);
+      laidOut.append(sheetFigure);
+    }
+    return { canvas: sheetCanvas!, facts: sheetFacts!, figure: sheetFigure! };
+  };
+
+  /** What the sheet on show is made of: the page's own size and the paper's, in
+   * the units the window is already counting margins in. */
+  const factsLine = (sheet: (number | null)[], paper: SheetPlan['paper']): string => {
+    const page = sheet.find((pg): pg is number => pg !== null) ?? current;
+    const size = sizes[page] ?? { w: 595, h: 842 };
+    const showPt = (pt: number) => (inches() ? Math.round((pt / 72) * 100) / 100 : Math.round((pt / 72) * 25.4 * 10) / 10);
+    const showMm = (mm: number) => (inches() ? Math.round((mm / 25.4) * 100) / 100 : Math.round(mm * 10) / 10);
+    return t('Document: {w} × {h} {unit} · Paper: {pw} × {ph} {unit}', {
+      w: String(showPt(size.w)), h: String(showPt(size.h)),
+      pw: String(showMm(paper.w)), ph: String(showMm(paper.h)),
+      unit: inches() ? t('inches') : t('mm'),
+    });
+  };
+
+  // --- stepping through what the preview shows --------------------------------
+  /** Which sheet (a laid-out job) or page (a plain one) the preview is on. */
+  let shown = 0;
+  const pageNumber = h('input', { class: 'field-input print-page-number', type: 'text', inputmode: 'numeric', 'aria-label': t('Page') }) as HTMLInputElement;
+  const totalText = h('b', { class: 'print-total' });
+  const previous = h('button', { class: 'btn small print-prev', type: 'button', 'aria-label': t('Previous page'), title: t('Previous page') }, '‹');
+  const nextButton = h('button', { class: 'btn small print-next', type: 'button', 'aria-label': t('Next page'), title: t('Next page') }, '›');
+  const slider = h('input', { class: 'print-slider', type: 'range', min: '1', max: '1', value: '1', 'aria-label': t('Page') }) as HTMLInputElement;
+  const sheetLine = h('p', { class: 'print-sheet-caption' });
+  const nav = h('div', { class: 'print-preview-nav' },
+    h('div', { class: 'print-pager' }, previous, h('div', { class: 'print-counter' }, pageNumber, h('span', { class: 'print-of' }, '/', totalText)), nextButton),
+    slider,
+    sheetLine);
+
+  /** How many of them there are: the sheets of a laid-out job, the pages of a
+   * plain one. */
+  const hereTotal = () => (isPlain(settings) ? total : Math.max(1, plan?.sheets.length ?? 1));
+
+  /** What is on show, in words: which sheet, and the pages on it, with the face
+   * of the paper for a booklet. A plain job shows every page and numbers them
+   * already, so it has no line of its own. */
+  const lineFor = (sheet: (number | null)[], at: number): string => {
+    const pages = sheetCaption(sheet);
+    const count = Math.max(1, plan?.sheets.length ?? 1);
+    if (!settings.booklet) return t('Sheet {n} of {total} · pages {pages}', { n: at + 1, total: count, pages });
+    return t('Side {n} of {total} · sheet {sheet}, {side} · pages {pages}', {
+      n: at + 1, total: count, sheet: Math.floor(at / 2) + 1, side: at % 2 === 0 ? t('front') : t('back'), pages,
+    });
+  };
+
+  /** The counter, the arrows and the slider, for the thing on show. */
+  const showHere = () => {
+    const count = hereTotal();
+    shown = Math.max(0, Math.min(shown, count - 1));
+    if (document.activeElement !== pageNumber) pageNumber.value = String(shown + 1);
+    totalText.textContent = String(count);
+    slider.max = String(count);
+    slider.value = String(shown + 1);
+    previous.disabled = shown <= 0;
+    nextButton.disabled = shown >= count - 1;
+  };
+
+  /** Marks the page on show, in a job that shows every page at once. */
+  const markPage = () => {
+    sheets.forEach((figure, i) => figure.classList.toggle('current', i === shown));
+  };
+
+  /** Goes to one of them and draws it. */
+  const goTo = (index: number) => {
+    shown = Math.max(0, Math.min(index, hereTotal() - 1));
+    if (isPlain(settings)) {
+      markPage();
+      sheets[shown]?.scrollIntoView({ block: 'nearest' });
+      showHere();
+      return;
+    }
+    void drawPreview();
+  };
+
+  previous.addEventListener('click', () => goTo(shown - 1));
+  nextButton.addEventListener('click', () => goTo(shown + 1));
+  slider.addEventListener('input', () => goTo(Number(slider.value) - 1));
+  const commitPage = () => {
+    const typed = Number(pageNumber.value);
+    goTo(Number.isFinite(typed) && typed >= 1 ? Math.round(typed) - 1 : shown);
+    showHere();
+  };
+  pageNumber.addEventListener('change', commitPage);
+  pageNumber.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    commitPage();
+  });
+
   const drawPreview = async () => {
     const run = ++drawing;
     const plain = isPlain(settings);
@@ -293,6 +397,9 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
     laidOut.hidden = plain;
     if (plain) {
       previewSize.textContent = '';
+      sheetLine.hidden = true;
+      markPage();
+      showHere();
       return;
     }
     plan = planSheets(chosen, settings, sizes);
@@ -302,17 +409,24 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
     previewSize.textContent = t('{count, plural, one {# sheet} other {# sheets}} of {paper}, {orientation}', {
       count: plan.sheets.length, paper: p.name, orientation: p.landscape ? t('landscape') : t('portrait'),
     });
-    const figures: HTMLElement[] = [];
-    for (const sheet of plan.sheets) {
-      const pics = new Map<number, PagePicture>();
-      for (const pg of sheet) if (pg !== null) pics.set(pg, await previewPicture(list[pg] ?? urls[pg], pg));
-      if (run !== drawing) return;
-      const canvas = document.createElement('canvas');
-      drawSheet(canvas, plan, sheet, settings, only, PREVIEW_DPI * 2, (pg) => pics.get(pg) ?? null);
-      figures.push(h('figure', { class: 'print-sheet laid-out', role: 'listitem' }, canvas, h('figcaption', {}, sheetCaption(sheet))));
-    }
+    // One sheet, as large as the pane, drawn as the paper it will print on: the
+    // sheet the arrows, the number and the slider are on. It opens on the first
+    // sheet of the job.
+    showHere();
+    const onShow = plan.sheets[shown] ?? plan.sheets[0];
+    if (!onShow) return;
+    const pics = new Map<number, PagePicture>();
+    for (const pg of onShow) if (pg !== null) pics.set(pg, await previewPicture(list[pg] ?? urls[pg], pg));
     if (run !== drawing) return;
-    laidOut.replaceChildren(...figures);
+    const { canvas, facts, figure } = sheetOnShow();
+    drawSheet(canvas, plan, onShow, settings, only, PREVIEW_DPI * 2, (pg) => pics.get(pg) ?? null);
+    // a sheet with none of its pages being printed is still shown, faded, so the
+    // preview keeps saying what the job will do
+    const printing = new Set(chosen);
+    figure.classList.toggle('skipped', !onShow.some((pg) => pg !== null && printing.has(pg)));
+    facts.textContent = factsLine(onShow, plan.paper);
+    sheetLine.hidden = false;
+    sheetLine.textContent = lineFor(onShow, shown);
   };
   let pending = 0;
   const redraw = () => {
@@ -444,7 +558,7 @@ async function choosePages(urls: string[], sizes: { w: number; h: number }[], cu
   const answer = await modal({
     title: t('Print preview'),
     wide: true,
-    body: h('div', { class: 'print-dialog' }, h('div', { class: 'print-previews' }, pages, laidOut), pagesForm),
+    body: h('div', { class: 'print-dialog' }, h('div', { class: 'print-previews' }, pages, laidOut, nav), pagesForm),
     buttons: [{ label: t('Cancel'), value: 'cancel' }, { label: t('Print…'), value: 'print', primary: true }],
     validate: async (value) => {
       if (value !== 'print') return true;
